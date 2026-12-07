@@ -14,7 +14,128 @@
       "harness/checks/**"
     ]
   },
-  "checks": [],
+  "checks": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s0_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "snapshot-immutable",
+      "ref": "PR-01@v1",
+      "rule": "PR-01@v1",
+      "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s0_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "independent-class",
+      "ref": "API-001@v1",
+      "rule": "PR-02@v1",
+      "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s0_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "task-publish-and-discover",
+      "ref": "API-002@v1",
+      "rule": "PR-01@v1",
+      "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s0_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "claim-no-reentry",
+      "ref": "API-003@v1",
+      "rule": "PR-05@v1",
+      "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s0_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "analyze-and-parse-error",
+      "ref": "PR-05@v1",
+      "rule": "PR-05@v1",
+      "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s0_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "role-isolation",
+      "ref": "PR-02@v1",
+      "rule": "PR-02@v1",
+      "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s0_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "analyzer-subsystem-boundary",
+      "ref": "ADR-001@v1",
+      "rule": "PR-05@v1",
+      "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s0_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "ui-s0-workbench-tokens",
+      "ref": "PR-UI-01@v1",
+      "rule": "PR-UI-01@v1",
+      "tier": "smoke"
+    }
+  ],
   "enabled_capabilities": [],
   "extractors": [],
   "layout_version": 3,
@@ -22,11 +143,20 @@
   "modules": {
     "MOD-ANALYZER@v1": "backend/app/engine",
     "MOD-AUTH@v1": "backend/app/modules/auth",
-    "MOD-ISSUE@v1": "backend/app/modules/issues",
-    "MOD-REVIEW@v1": "backend/app/modules/reviews",
+    "MOD-ISSUE@v1": {
+      "path": "backend/app/modules/issues",
+      "state": "planned"
+    },
+    "MOD-REVIEW@v1": {
+      "path": "backend/app/modules/reviews",
+      "state": "planned"
+    },
     "MOD-SPACE@v1": "backend/app/modules/workspaces",
     "MOD-TASK@v1": "backend/app/modules/tasks"
   },
+  "ui_scan_roots": [
+    "frontend/src"
+  ],
   "scaffold": {
     "ci": true,
     "date": "2026-12-06",

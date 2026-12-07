@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.models import RuleItem, RuleSet
+from app.db.models import PaperTask, RuleItem, RuleSet
 from app.db.session import get_db
 from app.schemas.rules import (
     RuleItemResponse,
@@ -84,19 +84,22 @@ def update_rule_item(
     rule_item_id: UUID, request: RuleItemUpdate, db: Annotated[Session, Depends(get_db)]
 ) -> RuleItemResponse:
     with db.begin():
-        item = db.get(RuleItem, rule_item_id, with_for_update=True)
+        item = db.get(RuleItem, rule_item_id)
         if item is None:
             raise HTTPException(status_code=404, detail="规则项不存在")
+        rule_set = db.get(RuleSet, item.rule_set_id, with_for_update=True)
+        if db.scalar(select(PaperTask.id).where(PaperTask.source_rule_set_id == rule_set.id).limit(1)) is not None:
+            raise HTTPException(403, "该模板已关联任务，请由教秘通过 /api/v2/spec-templates/... 修改。")
+        db.refresh(item)
         changes = request.model_dump(exclude_unset=True)
         if "params" in changes:
             changes["params"] = item.params | changes["params"]
             try:
-                validate_rule_params(item.rule_code, changes["params"])
+                validate_rule_params(item.rule_code, changes["params"], applies_to=item.applies_to)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         for key, value in changes.items():
             setattr(item, key, value)
         if changes:
-            rule_set = db.get(RuleSet, item.rule_set_id)
             rule_set.updated_at = datetime.now(timezone.utc)
         return RuleItemResponse.model_validate(item)

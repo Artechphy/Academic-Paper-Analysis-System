@@ -779,7 +779,14 @@ def references(doc, params):
     for ref in doc.references:
         location = _location(paragraphs.get(ref.paragraph_index)) or _location(section="references", excerpt=ref.raw_text)
         match = re.match(params["number_pattern"], ref.raw_text)
-        number = int(match[1]) if match and match.lastindex and match[1].isdecimal() else None
+        digits = match.group(1) if match is not None and match.lastindex is not None else None
+        number = None
+        if digits and digits.isdecimal():
+            try:
+                number = int(digits)
+            except ValueError:
+                # Python rejects decimal strings exceeding its integer conversion limit.
+                pass
         if number is None or params["require_consecutive_numbers"] and number != expected_index:
             expected = (f"第 {expected_index} 条参考文献的编号匹配 {params['number_pattern']}"
                         if params["require_consecutive_numbers"] else f"编号匹配 {params['number_pattern']}")

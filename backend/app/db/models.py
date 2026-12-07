@@ -33,7 +33,7 @@ class RuleSet(Base):
     __table_args__ = (
         UniqueConstraint("code", "version", name="uq_rule_sets_code_version"),
         CheckConstraint(
-            "degree_level IN ('master', 'doctor', 'general')",
+            "degree_level IN ('bachelor', 'master', 'doctor', 'course', 'general')",
             name="ck_rule_sets_degree_level",
         ),
         Index(
@@ -136,6 +136,10 @@ class CheckRun(Base):
     batch_id: Mapped[UUID | None] = mapped_column(ForeignKey("check_batches.id", ondelete="SET NULL"))
     paper_id: Mapped[UUID] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"))
     rule_set_id: Mapped[UUID] = mapped_column(ForeignKey("rule_sets.id"))
+    spec_snapshot_id: Mapped[UUID | None] = mapped_column(ForeignKey("spec_snapshots.id"))
+    workspace_version_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("paper_versions.id", name="fk_check_runs_workspace_version", use_alter=True)
+    )
     verdict: Mapped[str] = mapped_column(String(16))
     score: Mapped[Decimal] = mapped_column(Numeric(5, 2), server_default=text("100.00"))
     error_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
@@ -227,3 +231,138 @@ class RevisionFeedback(Base):
         CheckConstraint("author IN ('user', 'agent')", name="ck_revision_feedbacks_author"),
         Index("ix_revision_feedbacks_session_created", session_id, created_at),
     )
+
+
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("role IN ('student', 'mentor', 'secretary')", name="ck_users_role"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    username: Mapped[str] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+    display_name: Mapped[str] = mapped_column(String(64))
+    role: Mapped[str] = mapped_column(String(16))
+    student_no: Mapped[str | None] = mapped_column(String(32), unique=True)
+    department: Mapped[str | None] = mapped_column(String(128))
+    is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ClassGroup(Base):
+    __tablename__ = "class_groups"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'archived')", name="ck_class_groups_status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(String(128))
+    mentor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    invite_code: Mapped[str] = mapped_column(String(32), unique=True)
+    invite_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), server_default="active")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ClassMembership(Base):
+    __tablename__ = "class_memberships"
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'removed')", name="ck_class_memberships_status"),
+        UniqueConstraint("class_id", "student_id", name="uq_class_memberships_class_student"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    class_id: Mapped[UUID] = mapped_column(ForeignKey("class_groups.id", ondelete="CASCADE"))
+    student_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(String(16), server_default="active")
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SpecSnapshot(Base):
+    __tablename__ = "spec_snapshots"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    source_rule_set_id: Mapped[UUID | None] = mapped_column(ForeignKey("rule_sets.id", ondelete="SET NULL"))
+    code: Mapped[str] = mapped_column(String(64))
+    version: Mapped[str] = mapped_column(String(32))
+    name: Mapped[str] = mapped_column(String(128))
+    degree_level: Mapped[str] = mapped_column(String(32))
+    manual_checklist: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    rules_payload: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    sha256: Mapped[str] = mapped_column(CHAR(64))
+    created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaperTask(Base):
+    __tablename__ = "paper_tasks"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft', 'published', 'closed', 'completed', 'archived')",
+                        name="ck_paper_tasks_status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    title: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str | None] = mapped_column(Text)
+    academic_term: Mapped[str | None] = mapped_column(String(64))
+    degree_level: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16), server_default="draft")
+    source_rule_set_id: Mapped[UUID] = mapped_column(ForeignKey("rule_sets.id"))
+    active_spec_snapshot_id: Mapped[UUID | None] = mapped_column(ForeignKey("spec_snapshots.id"))
+    target_class_ids: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    submit_deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    review_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    submission_policy: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    rubric_config: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    template_files: Mapped[list[Any]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class PaperWorkspace(Base):
+    __tablename__ = "paper_workspaces"
+    __table_args__ = (
+        CheckConstraint("status IN ('in_progress', 'submitted', 'revision_requested', 'reviewed')",
+                        name="ck_paper_workspaces_status"),
+        UniqueConstraint("task_id", "student_id", name="uq_paper_workspaces_task_student"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"))
+    student_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    class_id: Mapped[UUID | None] = mapped_column(ForeignKey("class_groups.id"))
+    mentor_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewer_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(24), server_default="in_progress")
+    latest_version_no: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    latest_valid_version_id: Mapped[UUID | None] = mapped_column(Uuid)
+    claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class PaperVersion(Base):
+    __tablename__ = "paper_versions"
+    __table_args__ = (
+        CheckConstraint("analysis_status IN ('pending', 'running', 'completed', 'failed')",
+                        name="ck_paper_versions_analysis_status"),
+        UniqueConstraint("workspace_id", "version_no", name="uq_paper_versions_workspace_no"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("paper_workspaces.id", ondelete="CASCADE"))
+    version_no: Mapped[int] = mapped_column(Integer)
+    paper_id: Mapped[UUID] = mapped_column(ForeignKey("papers.id"))
+    spec_snapshot_id: Mapped[UUID] = mapped_column(ForeignKey("spec_snapshots.id"))
+    analysis_status: Mapped[str] = mapped_column(String(16), server_default="pending")
+    check_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("check_runs.id"))
+    rulebook_summary: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    parse_error: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    is_void: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    uploaded_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -1,0 +1,12 @@
+"""S0 platform routes."""
+
+from fastapi import APIRouter
+
+from app.modules.auth.router import router as auth_router
+from app.modules.tasks.router import router as tasks_router
+from app.modules.workspaces.router import router as workspaces_router
+
+router = APIRouter(prefix="/api/v2")
+router.include_router(auth_router)
+router.include_router(tasks_router)
+router.include_router(workspaces_router)

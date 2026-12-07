@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
-from app.db.models import RuleItem, RuleSet
+from app.db.models import RuleItem, RuleSet, User
 
 
 @dataclass(frozen=True)
@@ -328,11 +328,35 @@ def seed_builtin_templates(session: Session) -> None:
         )
 
 
+def seed_s0_demo_users(session: Session) -> None:
+    from app.config import settings
+    from app.modules.auth.security import hash_password
+
+    accounts = (
+        ("sec_lin", "林教秘", "secretary", None),
+        ("mentor_chen", "陈教授", "mentor", None),
+        ("stu_zhang", "张明", "student", "20220101"),
+        ("stu_li", "李华", "student", "20220102"),
+    )
+    names = [item[0] for item in accounts]
+    existing = set(session.scalars(select(User.username).where(User.username.in_(names))))
+    insert = sqlite_insert if session.get_bind().dialect.name == "sqlite" else postgresql_insert
+    for username, display_name, role, student_no in accounts:
+        if username not in existing:
+            session.execute(insert(User).values(
+                username=username, display_name=display_name, role=role, student_no=student_no,
+                password_hash=hash_password(settings.s0_demo_password),
+            ).on_conflict_do_nothing())
+
+
 def main() -> None:
+    from app.config import settings
     from app.db.session import SessionLocal
 
     with SessionLocal.begin() as session:
         seed_builtin_templates(session)
+        if settings.demo_accounts_enabled:
+            seed_s0_demo_users(session)
 
 
 if __name__ == "__main__":

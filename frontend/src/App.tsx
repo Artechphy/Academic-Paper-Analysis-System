@@ -1,582 +1,1050 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  AlertCircle,
-  CheckCircle2,
+  BookOpen,
+  ClipboardList,
+  FileText,
+  KeyRound,
+  LogOut,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  PanelRightClose,
+  PanelRightOpen,
   Plus,
-  RefreshCw,
+  SlidersHorizontal,
+  Upload,
+  Users,
   X,
 } from 'lucide-react';
+import { ApiError, apiV2, getStoredToken, setStoredToken } from './api/v2';
+import { LoginView } from './components/LoginView';
+import { ModalDialog } from './components/ModalDialog';
 import {
-  ApiError,
-  checkBatch,
-  getBatch,
-  getCheckRun,
-  getHealth,
-  getRuleSet,
-  getStatsOverview,
-  listBatches,
-  listRuleSets,
-  recheckPaper,
-} from './api/client';
-import { createOrResumeRevision } from './api/revisions';
-import { AppSidebar, type ActiveTab } from './components/AppSidebar';
-import { BatchOverviewBar } from './components/BatchOverviewBar';
-import { ResultsTable } from './components/ResultsTable';
-import { RevisionWorkspace } from './components/RevisionWorkspace';
-import { RuleTemplatesView } from './components/RuleTemplatesView';
-import { StatsView } from './components/StatsView';
-import { EmptyBatchCard, UploadModal } from './components/UploadModal';
-import { ViolationDrawer } from './components/ViolationDrawer';
+  CreateTaskForm,
+  MentorClassesView,
+  SecretarySpecsView,
+  SecretaryTasksView,
+  SnapshotInspectBody,
+  StudentTasksView,
+} from './components/RoleViews';
+import { WorkspaceInspector, WorkspaceReaderView } from './components/WorkspaceReaderView';
 import type {
-  BatchDetail,
-  BatchSummary,
-  CheckRunDetail,
-  CheckRunSummary,
-  HealthResponse,
-  RuleItemResponse,
-  RuleSetDetail,
-  RuleSetResponse,
-  StatsOverview,
-  Verdict,
-} from './types/api';
-import type { RevisionSessionDetail } from './types/revisions';
-import { formatDateTime } from './utils/format';
+  Account,
+  ClassGroup,
+  DegreeLevel,
+  PaperTask,
+  RuleItem,
+  SpecSnapshot,
+  SpecTemplate,
+  SpecTemplateDetail,
+  VersionDetail,
+  WorkspaceSummary,
+} from './types/v2';
 
-interface ToastState {
-  kind: 'success' | 'error';
-  message: string;
-}
+type ActiveView =
+  | 'student-tasks'
+  | 'workspace-reader'
+  | 'mentor-classes'
+  | 'secretary-tasks'
+  | 'secretary-specs';
 
-function toSummary(detail: CheckRunDetail): CheckRunSummary {
-  const { ir_summary: _ir, violations: _v, manual_checklist: _mc, ...summary } = detail;
-  return summary;
-}
+const ROLE_LABEL: Record<Account['role'], string> = {
+  student: '学生',
+  mentor: '导师',
+  secretary: '教秘',
+};
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('workbench');
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [uploadModalOpen, setUploadModalOpen] = useState(false);
-  const [toast, setToast] = useState<ToastState | null>(null);
+  const [user, setUser] = useState<Account | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
 
-  // Health
-  const [health, setHealth] = useState<HealthResponse | null>(null);
-  const [healthError, setHealthError] = useState(false);
-  const [checkingHealth, setCheckingHealth] = useState(false);
+  const [view, setView] = useState<ActiveView>('student-tasks');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
 
-  // Rule sets & Rule templates view
-  const [ruleSets, setRuleSets] = useState<RuleSetResponse[]>([]);
-  const [selectedRuleSetId, setSelectedRuleSetId] = useState('');
-  const [ruleSetDetail, setRuleSetDetail] = useState<RuleSetDetail | null>(null);
-  const [loadingRuleDetail, setLoadingRuleDetail] = useState(false);
+  const [classes, setClasses] = useState<ClassGroup[]>([]);
+  const [selectedClassId, setSelectedClassId] = useState<string | null>(null);
+  const [classMembers, setClassMembers] = useState<Account[]>([]);
+  const [tasks, setTasks] = useState<PaperTask[]>([]);
+  const [templates, setTemplates] = useState<SpecTemplate[]>([]);
+  const [selectedTemplateDetail, setSelectedTemplateDetail] = useState<SpecTemplateDetail | null>(null);
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
 
-  // Batches & results
-  const [batches, setBatches] = useState<BatchSummary[]>([]);
-  const [selectedBatchId, setSelectedBatchId] = useState('');
-  const [batchDetail, setBatchDetail] = useState<BatchDetail | null>(null);
-  const [loadingBatch, setLoadingBatch] = useState(false);
-  const [submittingBatch, setSubmittingBatch] = useState(false);
-  const [verdictFilter, setVerdictFilter] = useState<Verdict | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [activeSnapshot, setActiveSnapshot] = useState<SpecSnapshot | null>(null);
+  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+  const [versionDetail, setVersionDetail] = useState<VersionDetail | null>(null);
+  const [loadingVersion, setLoadingVersion] = useState(false);
+  const [activeViolationId, setActiveViolationId] = useState<string | null>(null);
 
-  // Recheck & Violation drawer
-  const [recheckOverrides, setRecheckOverrides] = useState<Record<string, CheckRunSummary>>({});
-  const [recheckingPaperId, setRecheckingPaperId] = useState<string | null>(null);
-  const [violationDrawerOpen, setViolationDrawerOpen] = useState(false);
-  const [activeCheckRun, setActiveCheckRun] = useState<CheckRunDetail | null>(null);
-  const [loadingCheckRun, setLoadingCheckRun] = useState(false);
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
-  // Stats overview
-  const [statsOverview, setStatsOverview] = useState<StatsOverview | null>(null);
-  const [loadingStats, setLoadingStats] = useState(false);
+  // Dialog states
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [inviteCode, setInviteCode] = useState('');
+  const [createClassOpen, setCreateClassOpen] = useState(false);
+  const [newClassName, setNewClassName] = useState('');
+  const [importClassId, setImportClassId] = useState<string | null>(null);
+  const [importText, setImportText] = useState('');
+  const [createTaskOpen, setCreateTaskOpen] = useState(false);
+  const [cloneSpecOpen, setCloneSpecOpen] = useState(false);
+  const [cloneCode, setCloneCode] = useState('');
+  const [cloneName, setCloneName] = useState('');
+  const [cloneDegree, setCloneDegree] = useState<DegreeLevel>('bachelor');
+  const [cloneSourceId, setCloneSourceId] = useState('');
+  const [inspectSnapshot, setInspectSnapshot] = useState<SpecSnapshot | null>(null);
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [uploadNote, setUploadNote] = useState('');
+  const [uploading, setUploading] = useState(false);
 
-  // Revision studio
-  const [activeRevisionSession, setActiveRevisionSession] =
-    useState<RevisionSessionDetail | null>(null);
-  const [openingRevisionRunId, setOpeningRevisionRunId] = useState<string | null>(null);
+  const drawerRef = useRef<HTMLDialogElement>(null);
 
-  const showToast = useCallback((kind: 'success' | 'error', message: string) => {
-    setToast({ kind, message });
+  const notify = useCallback((message: string) => {
+    setToast(message);
   }, []);
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 4500);
+    const timer = window.setTimeout(() => setToast(null), 2600);
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  // Debounce search input
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedQuery(searchQuery), 240);
-    return () => window.clearTimeout(timer);
-  }, [searchQuery]);
+  const loadRoleData = useCallback(async (account: Account) => {
+    const [clsList, taskList] = await Promise.all([apiV2.listClasses(), apiV2.listTasks()]);
+    setClasses(clsList);
+    setTasks(taskList);
 
-  const refreshHealth = useCallback(async () => {
-    setCheckingHealth(true);
-    try {
-      const data = await getHealth();
-      setHealth(data);
-      setHealthError(false);
-    } catch {
-      setHealth(null);
-      setHealthError(true);
-    } finally {
-      setCheckingHealth(false);
-    }
-  }, []);
-
-  const refreshStats = useCallback(async () => {
-    setLoadingStats(true);
-    try {
-      const data = await getStatsOverview();
-      setStatsOverview(data);
-    } catch {
-      // Keep previous stats if transient failure
-    } finally {
-      setLoadingStats(false);
-    }
-  }, []);
-
-  // Initial bootstrap
-  useEffect(() => {
-    void refreshHealth();
-    void refreshStats();
-
-    void (async () => {
-      try {
-        const [sets, batchList] = await Promise.all([listRuleSets(), listBatches()]);
-        setRuleSets(sets);
-        const preferred =
-          sets.find((s) => s.is_default) ??
-          sets.find((s) => s.code === 'fjnu_master_2019') ??
-          sets[0];
-        if (preferred) setSelectedRuleSetId(preferred.id);
-
-        setBatches(batchList);
-        if (batchList.length > 0) {
-          setSelectedBatchId(batchList[0].id);
-        }
-      } catch (err) {
-        showToast(
-          'error',
-          err instanceof ApiError ? err.message : '初始化数据加载失败，请确认后端服务与数据库已启动',
-        );
+    if (account.role === 'secretary') {
+      const tplList = await apiV2.listSpecTemplates();
+      setTemplates(tplList);
+      setWorkspaces([]);
+      if (tplList[0]) {
+        setCloneSourceId((prev) => prev || tplList[0].id);
       }
-    })();
-  }, [refreshHealth, refreshStats, showToast]);
+      return;
+    }
 
-  // Load selected batch when batchId / filters change
+    const wsList = await apiV2.listWorkspaces();
+    setWorkspaces(wsList);
+    if (account.role === 'mentor' && clsList[0]) {
+      setSelectedClassId((prev) => prev ?? clsList[0].id);
+    }
+  }, []);
+
+  // Restore session on reload
   useEffect(() => {
-    if (!selectedBatchId) {
-      setBatchDetail(null);
+    const token = getStoredToken();
+    if (!token) {
+      setAuthChecking(false);
+      return;
+    }
+    apiV2
+      .me()
+      .then((account) => {
+        setUser(account);
+        setView(
+          account.role === 'secretary'
+            ? 'secretary-tasks'
+            : account.role === 'mentor'
+              ? 'mentor-classes'
+              : 'student-tasks'
+        );
+        return loadRoleData(account);
+      })
+      .catch(() => {
+        setStoredToken(null);
+      })
+      .finally(() => setAuthChecking(false));
+  }, [loadRoleData]);
+
+  // Load class members when mentor selects a class
+  useEffect(() => {
+    if (!user || user.role !== 'mentor' || !selectedClassId) return;
+    apiV2
+      .listClassMembers(selectedClassId)
+      .then(setClassMembers)
+      .catch(() => setClassMembers([]));
+  }, [user, selectedClassId]);
+
+  const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
+
+  // Load snapshot metadata when opening workspace
+  useEffect(() => {
+    if (!activeWorkspace?.active_spec_snapshot_id) {
+      setActiveSnapshot(null);
+      return;
+    }
+    apiV2
+      .getSpecSnapshot(activeWorkspace.active_spec_snapshot_id)
+      .then(setActiveSnapshot)
+      .catch(() => setActiveSnapshot(null));
+  }, [activeWorkspace?.active_spec_snapshot_id]);
+
+  // Load version detail + auto-poll while pending/running
+  useEffect(() => {
+    if (!activeWorkspaceId || !selectedVersionId) {
+      setVersionDetail(null);
       return;
     }
     let cancelled = false;
-    setLoadingBatch(true);
-    void (async () => {
+    let pollTimer: number | null = null;
+
+    async function fetchVersion(initial: boolean) {
+      if (initial) setLoadingVersion(true);
       try {
-        const detail = await getBatch(selectedBatchId, {
-          verdict: verdictFilter,
-          q: debouncedQuery,
-        });
-        if (!cancelled) {
-          setBatchDetail(detail);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          showToast('error', err instanceof ApiError ? err.message : '获取批次详情失败');
-        }
-      } finally {
-        if (!cancelled) setLoadingBatch(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedBatchId, verdictFilter, debouncedQuery, showToast]);
-
-  // Load rule set detail when viewing RuleTemplatesView or switching selected rule set
-  useEffect(() => {
-    if (activeTab !== 'rules' || !selectedRuleSetId) return;
-    let cancelled = false;
-    setLoadingRuleDetail(true);
-    void (async () => {
-      try {
-        const detail = await getRuleSet(selectedRuleSetId);
-        if (!cancelled) setRuleSetDetail(detail);
-      } catch (err) {
-        if (!cancelled) {
-          showToast('error', err instanceof ApiError ? err.message : '加载规则配置详情失败');
-        }
-      } finally {
-        if (!cancelled) setLoadingRuleDetail(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [activeTab, selectedRuleSetId, showToast]);
-
-  const handleSelectBatch = (batchId: string) => {
-    setViolationDrawerOpen(false);
-    setRecheckOverrides({});
-    setSelectedBatchId(batchId);
-  };
-
-  const handleSubmitBatch = async (files: File[], batchName: string): Promise<boolean> => {
-    if (!selectedRuleSetId) return false;
-    setSubmittingBatch(true);
-    try {
-      const created = await checkBatch(files, selectedRuleSetId, batchName);
-      setRecheckOverrides({});
-      setVerdictFilter(null);
-      setSearchQuery('');
-      setDebouncedQuery('');
-      setBatchDetail(created);
-      setSelectedBatchId(created.id);
-      setActiveTab('workbench');
-
-      const summary: BatchSummary = {
-        id: created.id,
-        name: created.name,
-        rule_set_id: created.rule_set_id,
-        status: created.status,
-        created_at: created.created_at,
-        completed_at: created.completed_at,
-        total_count: created.total_count,
-        pass_count: created.pass_count,
-        fail_count: created.fail_count,
-        error_count: created.error_count,
-        pass_rate: created.pass_rate,
-        avg_score: created.avg_score,
-        avg_duration_ms: created.avg_duration_ms,
-      };
-      setBatches((prev) => [summary, ...prev.filter((b) => b.id !== created.id)]);
-      void refreshStats();
-      showToast(
-        'success',
-        `已完成「${created.name}」检测：共 ${created.total_count} 篇（合格 ${created.pass_count} / 问题 ${created.fail_count} / 异常 ${created.error_count}）`,
-      );
-      return true;
-    } catch (err) {
-      showToast('error', err instanceof ApiError ? err.message : '批量检测失败');
-      return false;
-    } finally {
-      setSubmittingBatch(false);
-    }
-  };
-
-  const handleInspectRun = async (runId: string) => {
-    setViolationDrawerOpen(true);
-    setLoadingCheckRun(true);
-    try {
-      const detail = await getCheckRun(runId);
-      setActiveCheckRun(detail);
-    } catch (err) {
-      showToast('error', err instanceof ApiError ? err.message : '读取检测详情失败');
-      setViolationDrawerOpen(false);
-    } finally {
-      setLoadingCheckRun(false);
-    }
-  };
-
-  const handleRecheck = async (paperId: string, ruleSetId: string, reparse = false) => {
-    setRecheckingPaperId(paperId);
-    try {
-      const detail = await recheckPaper(paperId, ruleSetId, reparse);
-      const summary = toSummary(detail);
-      setRecheckOverrides((prev) => ({ ...prev, [paperId]: summary }));
-      if (violationDrawerOpen && activeCheckRun?.paper_id === paperId) {
-        setActiveCheckRun(detail);
-      }
-      void refreshStats();
-      const targetName = ruleSets.find((r) => r.id === ruleSetId)?.name ?? '目标模板';
-      showToast(
-        'success',
-        reparse
-          ? `已重新解析原文件并完成检测（${targetName}）`
-          : `已基于快照免重解析重检（${targetName}）`,
-      );
-    } catch (err) {
-      showToast('error', err instanceof ApiError ? err.message : '重检失败');
-    } finally {
-      setRecheckingPaperId(null);
-    }
-  };
-
-  const handleRuleUpdated = (updated: RuleItemResponse) => {
-    setRuleSetDetail((prev) =>
-      prev
-        ? {
-            ...prev,
-            rule_items: prev.rule_items.map((item) =>
-              item.id === updated.id ? updated : item,
-            ),
+        const detail = await apiV2.getVersion(activeWorkspaceId!, selectedVersionId!);
+        if (cancelled) return;
+        setVersionDetail(detail);
+        if (detail.analysis_status === 'pending' || detail.analysis_status === 'running') {
+          pollTimer = window.setTimeout(() => fetchVersion(false), 1200);
+        } else {
+          // Refresh workspace summary so version status & latest_valid_version_id stay in sync.
+          const updated = await apiV2.getWorkspace(activeWorkspaceId!);
+          if (!cancelled) {
+            setWorkspaces((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
           }
-        : prev,
-    );
-    showToast('success', `已保存规则「${updated.name}」配置`);
-  };
-
-  const handleRuleSetCreated = (created: RuleSetDetail) => {
-    const { manual_checklist: _mc, rule_items: _items, ...summary } = created;
-    setRuleSets((prev) => [summary, ...prev]);
-    setSelectedRuleSetId(created.id);
-    setRuleSetDetail(created);
-    showToast('success', `已克隆并切换至模板「${created.name}」`);
-  };
-
-  const handleOpenRevision = async (runId: string) => {
-    setOpeningRevisionRunId(runId);
-    try {
-      const session = await createOrResumeRevision(runId);
-      setViolationDrawerOpen(false);
-      setActiveRevisionSession(session);
-    } catch (err) {
-      showToast('error', err instanceof ApiError ? err.message : '打开论文修订工作台失败');
-    } finally {
-      setOpeningRevisionRunId(null);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          notify(err instanceof ApiError ? err.message : '加载版本详情失败');
+        }
+      } finally {
+        if (!cancelled && initial) setLoadingVersion(false);
+      }
     }
-  };
 
-  const backendUnavailable = healthError || (health !== null && health.status !== 'ok');
-  const activeBatchSummary = batches.find((b) => b.id === selectedBatchId);
-  const activeBatchRuleSetName = activeBatchSummary
-    ? (ruleSets.find((r) => r.id === activeBatchSummary.rule_set_id)?.name ?? null)
-    : null;
+    fetchVersion(true);
+    return () => {
+      cancelled = true;
+      if (pollTimer !== null) window.clearTimeout(pollTimer);
+    };
+  }, [activeWorkspaceId, selectedVersionId, notify]);
 
-  const toastNode = toast && (
-    <div
-      role="status"
-      className={`fixed right-5 bottom-5 z-50 flex max-w-md items-center gap-2.5 rounded-xl border px-4 py-3 text-xs font-medium shadow-lg ${
-        toast.kind === 'success'
-          ? 'border-[#BBF7D0] bg-[#ECFDF5] text-[#15803D]'
-          : 'border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C]'
-      }`}
-    >
-      {toast.kind === 'success' ? (
-        <CheckCircle2 className="h-4 w-4 shrink-0" />
-      ) : (
-        <AlertCircle className="h-4 w-4 shrink-0" />
-      )}
-      <span className="flex-1">{toast.message}</span>
-      <button
-        type="button"
-        onClick={() => setToast(null)}
-        aria-label="关闭通知"
-        className="rounded p-0.5 opacity-70 hover:opacity-100"
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
-    </div>
-  );
+  async function handleAuthenticated(account: Account) {
+    setUser(account);
+    setView(
+      account.role === 'secretary'
+        ? 'secretary-tasks'
+        : account.role === 'mentor'
+          ? 'mentor-classes'
+          : 'student-tasks'
+    );
+    try {
+      await loadRoleData(account);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : '加载数据失败');
+    }
+  }
 
-  // Immersive Full-Screen Studio Mode
-  if (activeRevisionSession) {
+  function handleLogout() {
+    setStoredToken(null);
+    setUser(null);
+    setWorkspaces([]);
+    setClasses([]);
+    setTasks([]);
+    setTemplates([]);
+    setActiveWorkspaceId(null);
+    setSelectedVersionId(null);
+    setVersionDetail(null);
+  }
+
+  function openWorkspace(workspaceId: string) {
+    const ws = workspaces.find((w) => w.id === workspaceId);
+    setActiveWorkspaceId(workspaceId);
+    setActiveViolationId(null);
+    if (ws && ws.versions.length > 0) {
+      setSelectedVersionId(ws.versions[ws.versions.length - 1].id);
+    } else {
+      setSelectedVersionId(null);
+    }
+    setView('workspace-reader');
+    drawerRef.current?.close();
+  }
+
+  async function handleClaimTask(taskId: string) {
+    setBusyTaskId(taskId);
+    try {
+      const ws = await apiV2.claimTask(taskId);
+      setWorkspaces((prev) => [ws, ...prev.filter((item) => item.id !== ws.id)]);
+      setTasks((prev) =>
+        prev.map((t) => (t.id === taskId ? { ...t, claimed_workspace_id: ws.id } : t))
+      );
+      setActiveWorkspaceId(ws.id);
+      setSelectedVersionId(null);
+      setView('workspace-reader');
+      notify('已认领任务并创建个人论文工作空间');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : '认领失败');
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
+
+  async function handleJoinClass(e: FormEvent) {
+    e.preventDefault();
+    if (!inviteCode.trim() || !user) return;
+    try {
+      await apiV2.joinClass(inviteCode.trim());
+      setJoinOpen(false);
+      setInviteCode('');
+      await loadRoleData(user);
+      notify('已加入指导班级');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : '加入班级失败');
+    }
+  }
+
+  async function handleCreateClass(e: FormEvent) {
+    e.preventDefault();
+    if (!newClassName.trim() || !user) return;
+    try {
+      const created = await apiV2.createClass(newClassName.trim());
+      setCreateClassOpen(false);
+      setNewClassName('');
+      await loadRoleData(user);
+      setSelectedClassId(created.id);
+      notify(`已创建班级「${created.name}」`);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : '创建班级失败');
+    }
+  }
+
+  async function handleImportMembers(e: FormEvent) {
+    e.preventDefault();
+    if (!importClassId || !importText.trim() || !user) return;
+    const rows = importText
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.split(',').map((s) => s.trim()))
+      .filter((parts) => parts.length >= 3 && parts[0] !== 'student_no')
+      .map(([student_no, username, display_name]) => ({ student_no, username, display_name }));
+    if (rows.length === 0) {
+      notify('请按「学号,账号,姓名」格式每行输入一位学生');
+      return;
+    }
+    try {
+      const res = await apiV2.importClassMembers(importClassId, rows);
+      setImportClassId(null);
+      setImportText('');
+      await loadRoleData(user);
+      setClassMembers(await apiV2.listClassMembers(importClassId));
+      notify(`导入完成：新增 ${res.added_count} 人，跳过 ${res.skipped_count} 人`);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : '名单导入失败');
+    }
+  }
+
+  async function handlePublishTask(taskId: string) {
+    setBusyTaskId(taskId);
+    try {
+      const updated = await apiV2.publishTask(taskId);
+      setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
+      notify('任务已发布并固化不可变规范快照');
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : '发布失败');
+    } finally {
+      setBusyTaskId(null);
+    }
+  }
+
+  async function handleUploadVersion(e: FormEvent) {
+    e.preventDefault();
+    if (!activeWorkspaceId || !uploadFile) return;
+    setUploading(true);
+    try {
+      const accepted = await apiV2.uploadVersion(activeWorkspaceId, uploadFile, uploadNote);
+      const updated = await apiV2.getWorkspace(activeWorkspaceId);
+      setWorkspaces((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+      setSelectedVersionId(accepted.version_id);
+      setUploadOpen(false);
+      setUploadFile(null);
+      setUploadNote('');
+      notify(`已受理 v${accepted.version_no}，后台正在执行格式分析`);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : '上传失败');
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleCloneTemplate(e: FormEvent) {
+    e.preventDefault();
+    if (!cloneCode.trim() || !cloneName.trim() || !cloneSourceId || !user) return;
+    try {
+      const created = await apiV2.cloneSpecTemplate({
+        code: cloneCode.trim(),
+        version: '1.0.0',
+        name: cloneName.trim(),
+        degree_level: cloneDegree,
+        source_rule_set_id: cloneSourceId,
+      });
+      setCloneSpecOpen(false);
+      setCloneCode('');
+      setCloneName('');
+      await loadRoleData(user);
+      setSelectedTemplateDetail(created);
+      notify(`已创建规范模板「${created.name}」`);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : '创建模板失败');
+    }
+  }
+
+  async function handleToggleRule(templateId: string, rule: RuleItem) {
+    try {
+      const updated = await apiV2.patchTemplateRule(templateId, rule.id, { enabled: !rule.enabled });
+      setSelectedTemplateDetail((prev) =>
+        prev && prev.id === templateId
+          ? { ...prev, rule_items: prev.rule_items.map((r) => (r.id === updated.id ? updated : r)) }
+          : prev
+      );
+      notify(`已${updated.enabled ? '启用' : '停用'}规则 ${updated.rule_code}`);
+    } catch (err) {
+      notify(err instanceof ApiError ? err.message : '更新规则失败');
+    }
+  }
+
+  if (authChecking) {
     return (
-      <>
-        <RevisionWorkspace
-          session={activeRevisionSession}
-          onSessionChange={setActiveRevisionSession}
-          onBack={() => setActiveRevisionSession(null)}
-          onNotify={showToast}
-        />
-        {toastNode}
-      </>
+      <main className="login-stage">
+        <div className="empty-state">正在恢复登录状态…</div>
+      </main>
     );
   }
 
-  return (
-    <div className="flex min-h-screen bg-white text-[#18181B]">
-      <AppSidebar
-        activeTab={activeTab}
-        onTabChange={(tab) => {
-          setViolationDrawerOpen(false);
-          setActiveTab(tab);
-        }}
-        batches={batches}
-        selectedBatchId={selectedBatchId}
-        onSelectBatch={handleSelectBatch}
-        health={health}
-        healthError={healthError}
-        checkingHealth={checkingHealth}
-        onRefreshHealth={() => void refreshHealth()}
-        mobileOpen={mobileSidebarOpen}
-        onCloseMobile={() => setMobileSidebarOpen(false)}
-      />
+  if (!user) {
+    return <LoginView onAuthenticated={handleAuthenticated} />;
+  }
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Crisp 56px Page Header */}
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-[#E8E6E1] bg-white/95 px-4 backdrop-blur-sm sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
+  const hasInspector = view === 'workspace-reader' && activeWorkspace !== null;
+
+  const sidebarContent = (
+    <div className="sidebar-scroll scroller">
+      <div>
+        <div className="nav-group-label">工作台</div>
+        <div className="nav-list">
+          {user.role === 'student' && (
             <button
               type="button"
-              onClick={() => setMobileSidebarOpen(true)}
-              aria-label="打开导航栏"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E8E6E1] text-[#52525B] hover:bg-[#F7F7F5] hover:text-[#18181B] lg:hidden"
+              className="nav-item"
+              aria-current={view === 'student-tasks' ? 'page' : undefined}
+              onClick={() => {
+                setView('student-tasks');
+                drawerRef.current?.close();
+              }}
             >
-              <Menu className="h-4 w-4" />
+              <ClipboardList size={15} strokeWidth={1.65} />
+              <span className="nav-item-text">任务与班级</span>
+              <span className="nav-item-meta mono">{tasks.length}</span>
             </button>
+          )}
+          {user.role === 'mentor' && (
+            <button
+              type="button"
+              className="nav-item"
+              aria-current={view === 'mentor-classes' ? 'page' : undefined}
+              onClick={() => {
+                setView('mentor-classes');
+                drawerRef.current?.close();
+              }}
+            >
+              <Users size={15} strokeWidth={1.65} />
+              <span className="nav-item-text">班级与学生进度</span>
+              <span className="nav-item-meta mono">{classes.length}</span>
+            </button>
+          )}
+          {user.role === 'secretary' && (
+            <>
+              <button
+                type="button"
+                className="nav-item"
+                aria-current={view === 'secretary-tasks' ? 'page' : undefined}
+                onClick={() => {
+                  setView('secretary-tasks');
+                  drawerRef.current?.close();
+                }}
+              >
+                <ClipboardList size={15} strokeWidth={1.65} />
+                <span className="nav-item-text">论文任务管理</span>
+                <span className="nav-item-meta mono">{tasks.length}</span>
+              </button>
+              <button
+                type="button"
+                className="nav-item"
+                aria-current={view === 'secretary-specs' ? 'page' : undefined}
+                onClick={() => {
+                  setView('secretary-specs');
+                  drawerRef.current?.close();
+                }}
+              >
+                <SlidersHorizontal size={15} strokeWidth={1.65} />
+                <span className="nav-item-text">规范配置库</span>
+                <span className="nav-item-meta mono">{templates.length}</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
 
-            {activeTab === 'workbench' ? (
-              <div className="min-w-0">
-                <h1 className="truncate text-sm font-semibold text-[#18181B]">
-                  {activeBatchSummary ? activeBatchSummary.name : '检测工作台'}
-                </h1>
-                {activeBatchSummary && (
-                  <p className="truncate text-[11px] text-[#71717A]">
-                    {activeBatchRuleSetName ? `${activeBatchRuleSetName} · ` : ''}
-                    {formatDateTime(activeBatchSummary.created_at)}
-                  </p>
-                )}
+      {user.role !== 'secretary' && workspaces.length > 0 && (
+        <div>
+          <div className="nav-group-label">论文工作空间</div>
+          <div className="nav-list">
+            {workspaces.map((ws) => (
+              <button
+                key={ws.id}
+                type="button"
+                className="nav-item"
+                data-active={view === 'workspace-reader' && activeWorkspaceId === ws.id ? 'true' : undefined}
+                onClick={() => openWorkspace(ws.id)}
+              >
+                <FileText size={14} strokeWidth={1.65} />
+                <span className="nav-item-text">
+                  {user.role === 'mentor' ? `${ws.student_name} · ${ws.task_title}` : ws.task_title}
+                </span>
+                <span className="nav-item-meta mono">v{ws.latest_version_no}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {view === 'workspace-reader' && activeWorkspace && activeWorkspace.versions.length > 0 && (
+        <div>
+          <div className="nav-group-label">版本链</div>
+          <div className="nav-list">
+            {[...activeWorkspace.versions].reverse().map((v) => {
+              const tone =
+                v.analysis_status === 'failed' || v.verdict === 'error'
+                  ? 'danger'
+                  : v.verdict === 'pass'
+                    ? 'ok'
+                    : v.verdict === 'fail'
+                      ? 'warn'
+                      : 'muted';
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  className="nav-item"
+                  data-active={selectedVersionId === v.id ? 'true' : undefined}
+                  onClick={() => {
+                    setSelectedVersionId(v.id);
+                    setActiveViolationId(null);
+                    drawerRef.current?.close();
+                  }}
+                >
+                  <span className="status-dot" data-tone={tone} />
+                  <span className="nav-item-text mono">
+                    v{v.version_no} · {v.file_name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div
+      className="ws-shell"
+      data-has-inspector={hasInspector ? 'true' : 'false'}
+      data-sidebar-collapsed={sidebarCollapsed ? 'true' : 'false'}
+      data-inspector-collapsed={inspectorCollapsed ? 'true' : 'false'}
+    >
+      <aside className="ws-sidebar" aria-label="侧栏导航">
+        <div className="sidebar-head">
+          <div className="ws-brand">
+            <span className="ws-brand-mark" aria-hidden="true">
+              <BookOpen size={13} strokeWidth={1.8} />
+            </span>
+            <span className="ws-brand-name">论文协作台</span>
+          </div>
+          <button
+            type="button"
+            className="icon-btn desktop-sidebar-toggle"
+            aria-label="收起侧栏"
+            onClick={() => setSidebarCollapsed(true)}
+          >
+            <PanelLeftClose size={15} strokeWidth={1.65} />
+          </button>
+        </div>
+
+        {sidebarContent}
+
+        <div className="sidebar-foot">
+          <div className="user-chip">
+            <span className={`avatar ${user.role === 'mentor' ? 'avatar-mentor' : ''}`}>
+              {user.display_name.slice(0, 1)}
+            </span>
+            <div className="user-meta">
+              <div className="user-name">{user.display_name}</div>
+              <div className="user-sub">
+                {ROLE_LABEL[user.role]}
+                {user.student_no ? ` · ${user.student_no}` : ''}
               </div>
-            ) : activeTab === 'rules' ? (
-              <div className="min-w-0">
-                <h1 className="truncate text-sm font-semibold text-[#18181B]">规则模板配置</h1>
-                <p className="truncate text-[11px] text-[#71717A]">
-                  管理学位论文格式规则、严重级别与参数阈值
-                </p>
-              </div>
-            ) : (
-              <div className="min-w-0">
-                <h1 className="truncate text-sm font-semibold text-[#18181B]">统计洞察</h1>
-                <p className="truncate text-[11px] text-[#71717A]">
-                  跨批次合规趋势与高频格式违规排行
-                </p>
-              </div>
+            </div>
+          </div>
+          <button type="button" className="icon-btn" aria-label="退出登录" onClick={handleLogout}>
+            <LogOut size={15} strokeWidth={1.65} />
+          </button>
+        </div>
+      </aside>
+
+      <main className="ws-main">
+        <header className="ws-topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="icon-btn mobile-menu-btn"
+              aria-label="打开导航抽屉"
+              onClick={() => drawerRef.current?.showModal()}
+            >
+              <Menu size={16} strokeWidth={1.65} />
+            </button>
+            {sidebarCollapsed && (
+              <button
+                type="button"
+                className="icon-btn desktop-sidebar-toggle"
+                aria-label="展开侧栏"
+                onClick={() => setSidebarCollapsed(false)}
+              >
+                <PanelLeftOpen size={15} strokeWidth={1.65} />
+              </button>
+            )}
+            <div className="breadcrumb">
+              <span className="breadcrumb-prefix">{ROLE_LABEL[user.role]}端</span>
+              <span className="breadcrumb-prefix">/</span>
+              <span className="breadcrumb-doc">
+                {view === 'workspace-reader' && activeWorkspace
+                  ? activeWorkspace.task_title
+                  : view === 'student-tasks'
+                    ? '任务与班级'
+                    : view === 'mentor-classes'
+                      ? '班级与学生进度'
+                      : view === 'secretary-tasks'
+                        ? '论文任务管理'
+                        : '规范配置库'}
+              </span>
+            </div>
+
+            {view === 'workspace-reader' && versionDetail && (
+              <>
+                <span className="topbar-sep" />
+                <span className="version-pill mono">v{versionDetail.version_no}</span>
+              </>
             )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            {activeTab === 'workbench' && (
-              <button
-                type="button"
-                onClick={() => setUploadModalOpen(true)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#1E3A5F] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#162C49]"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>新建检测</span>
+          <div className="topbar-right">
+            {view === 'workspace-reader' && versionDetail && (
+              <div className="dual-spine" aria-label="双轨状态概要">
+                <span className="spine-segment">
+                  <span className="status-dot" data-tone="auto" />
+                  <span>
+                    自动检测{' '}
+                    {versionDetail.analysis_status === 'failed' || versionDetail.verdict === 'error'
+                      ? '失败'
+                      : `${versionDetail.error_count} 错误`}
+                  </span>
+                </span>
+                <span className="topbar-sep" />
+                <span className="spine-segment">
+                  <span className="status-dot" data-tone="muted" />
+                  <span>终评 待提交</span>
+                </span>
+              </div>
+            )}
+
+            {view === 'student-tasks' && (
+              <button type="button" className="cta-primary" onClick={() => setJoinOpen(true)}>
+                <KeyRound size={13} strokeWidth={1.65} />
+                <span className="cta-label-text">加入班级</span>
+              </button>
+            )}
+            {view === 'workspace-reader' && user.role === 'student' && activeWorkspace && (
+              <button type="button" className="cta-primary" onClick={() => setUploadOpen(true)}>
+                <Upload size={13} strokeWidth={1.65} />
+                <span className="cta-label-text">上传新版本</span>
+              </button>
+            )}
+            {view === 'mentor-classes' && (
+              <button type="button" className="cta-primary" onClick={() => setCreateClassOpen(true)}>
+                <Plus size={13} strokeWidth={1.65} />
+                <span className="cta-label-text">新建班级</span>
+              </button>
+            )}
+            {view === 'secretary-tasks' && (
+              <button type="button" className="cta-primary" onClick={() => setCreateTaskOpen(true)}>
+                <Plus size={13} strokeWidth={1.65} />
+                <span className="cta-label-text">新建论文任务</span>
+              </button>
+            )}
+            {view === 'secretary-specs' && (
+              <button type="button" className="cta-primary" onClick={() => setCloneSpecOpen(true)}>
+                <Plus size={13} strokeWidth={1.65} />
+                <span className="cta-label-text">克隆新规范</span>
               </button>
             )}
 
-            {activeTab === 'stats' && (
+            {hasInspector && (
               <button
                 type="button"
-                onClick={() => void refreshStats()}
-                disabled={loadingStats}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#E2E0DA] bg-white px-3 text-xs font-medium text-[#18181B] hover:bg-[#F7F7F5] disabled:opacity-55"
+                className="icon-btn"
+                aria-label={inspectorCollapsed ? '展开右侧检查器' : '收起右侧检查器'}
+                onClick={() => setInspectorCollapsed((v) => !v)}
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingStats ? 'animate-spin' : ''}`} />
-                <span>刷新统计</span>
+                {inspectorCollapsed ? (
+                  <PanelRightOpen size={15} strokeWidth={1.65} />
+                ) : (
+                  <PanelRightClose size={15} strokeWidth={1.65} />
+                )}
               </button>
             )}
           </div>
         </header>
 
-        {/* Scrollable Content Workspace */}
-        <main className="mx-auto w-full max-w-[1220px] flex-1 space-y-5 px-4 py-5 sm:px-6">
-          {backendUnavailable && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-4 py-2.5 text-xs text-[#92400E]">
-              <span>
-                后端 API 或 PostgreSQL 18 尚未连接，请确认服务已在{' '}
-                <code className="font-mono">127.0.0.1:8000</code> 运行。
-              </span>
-              <button
-                type="button"
-                onClick={() => void refreshHealth()}
-                className="font-semibold text-[#B45309] underline underline-offset-2"
-              >
-                重新检查
-              </button>
-            </div>
+        <div className="doc-scroller scroller">
+          {view === 'student-tasks' && (
+            <StudentTasksView
+              classes={classes}
+              tasks={tasks}
+              workspaces={workspaces}
+              busyTaskId={busyTaskId}
+              onClaimTask={handleClaimTask}
+              onOpenWorkspace={openWorkspace}
+              onOpenJoinClass={() => setJoinOpen(true)}
+            />
           )}
 
-          {activeTab === 'workbench' ? (
-            batches.length === 0 && !loadingBatch ? (
-              <EmptyBatchCard onOpenUpload={() => setUploadModalOpen(true)} />
-            ) : (
-              <>
-                <BatchOverviewBar
-                  batchDetail={batchDetail}
-                  verdictFilter={verdictFilter}
-                  onVerdictFilterChange={setVerdictFilter}
-                  searchQuery={searchQuery}
-                  onSearchQueryChange={setSearchQuery}
-                />
-
-                <ResultsTable
-                  results={batchDetail?.results ?? []}
-                  ruleSets={ruleSets}
-                  loading={loadingBatch}
-                  hasBatch={Boolean(selectedBatchId)}
-                  hasActiveFilters={Boolean(verdictFilter || searchQuery.trim())}
-                  recheckOverrides={recheckOverrides}
-                  recheckingPaperId={recheckingPaperId}
-                  openingRevisionRunId={openingRevisionRunId}
-                  onResetFilters={() => {
-                    setVerdictFilter(null);
-                    setSearchQuery('');
-                  }}
-                  onInspectRun={(runId) => void handleInspectRun(runId)}
-                  onQuickRecheck={handleRecheck}
-                  onOpenRevision={(runId) => void handleOpenRevision(runId)}
-                />
-              </>
-            )
-          ) : activeTab === 'rules' ? (
-            <RuleTemplatesView
-              ruleSets={ruleSets}
-              selectedRuleSetId={selectedRuleSetId}
-              onSelectRuleSet={setSelectedRuleSetId}
-              ruleSetDetail={ruleSetDetail}
-              loading={loadingRuleDetail}
-              onRuleUpdated={handleRuleUpdated}
-              onRuleSetCreated={handleRuleSetCreated}
+          {view === 'workspace-reader' && activeWorkspace && (
+            <WorkspaceReaderView
+              workspace={activeWorkspace}
+              snapshot={activeSnapshot}
+              selectedVersionId={selectedVersionId}
+              versionDetail={versionDetail}
+              loadingVersion={loadingVersion}
+              canUpload={user.role === 'student'}
+              onSelectVersion={(vid) => {
+                setSelectedVersionId(vid);
+                setActiveViolationId(null);
+              }}
+              onOpenUpload={() => setUploadOpen(true)}
+              activeViolationId={activeViolationId}
+              onSelectViolation={setActiveViolationId}
             />
-          ) : (
-            <StatsView
-              overview={statsOverview}
-              batches={batches}
-              ruleSets={ruleSets}
-              loading={loadingStats}
-              onOpenBatch={(batchId) => {
-                handleSelectBatch(batchId);
-                setActiveTab('workbench');
+          )}
+
+          {view === 'mentor-classes' && (
+            <MentorClassesView
+              classes={classes}
+              selectedClassId={selectedClassId}
+              members={classMembers}
+              workspaces={workspaces}
+              onSelectClass={setSelectedClassId}
+              onCopyInvite={(code) => {
+                navigator.clipboard?.writeText(code).catch(() => {});
+                notify(`已复制邀请码 ${code}`);
+              }}
+              onOpenImport={(cid) => setImportClassId(cid)}
+              onOpenWorkspace={openWorkspace}
+            />
+          )}
+
+          {view === 'secretary-tasks' && (
+            <SecretaryTasksView
+              tasks={tasks}
+              busyTaskId={busyTaskId}
+              onPublishTask={handlePublishTask}
+              onInspectSnapshot={async (snapshotId) => {
+                setInspectSnapshot(null);
+                setSnapshotOpen(true);
+                try {
+                  setInspectSnapshot(await apiV2.getSpecSnapshot(snapshotId));
+                } catch (err) {
+                  notify(err instanceof ApiError ? err.message : '加载快照失败');
+                }
               }}
             />
           )}
-        </main>
-      </div>
 
-      <UploadModal
-        open={uploadModalOpen}
-        ruleSets={ruleSets}
-        selectedRuleSetId={selectedRuleSetId}
-        onSelectRuleSet={setSelectedRuleSetId}
-        submitting={submittingBatch}
-        disabled={backendUnavailable}
-        onClose={() => setUploadModalOpen(false)}
-        onSubmitBatch={handleSubmitBatch}
-      />
+          {view === 'secretary-specs' && (
+            <SecretarySpecsView
+              templates={templates}
+              selectedDetail={selectedTemplateDetail}
+              onSelectTemplate={async (tid) => {
+                try {
+                  setSelectedTemplateDetail(await apiV2.getSpecTemplate(tid));
+                } catch (err) {
+                  notify(err instanceof ApiError ? err.message : '加载模板详情失败');
+                }
+              }}
+              onToggleRule={handleToggleRule}
+            />
+          )}
+        </div>
+      </main>
 
-      <ViolationDrawer
-        open={violationDrawerOpen}
-        loading={loadingCheckRun}
-        detail={activeCheckRun}
-        ruleSets={ruleSets}
-        rechecking={Boolean(
-          activeCheckRun && recheckingPaperId === activeCheckRun.paper_id,
-        )}
-        openingRevision={Boolean(
-          activeCheckRun && openingRevisionRunId === activeCheckRun.id,
-        )}
-        onClose={() => setViolationDrawerOpen(false)}
-        onRecheck={handleRecheck}
-        onOpenRevision={(runId) => void handleOpenRevision(runId)}
-      />
+      {hasInspector && (
+        <aside className="ws-inspector" aria-label="自动检测检查器">
+          <div className="inspector-head">
+            <span className="inspector-title">
+              <span className="status-dot" data-tone="auto" />
+              自动格式检测（辅助）
+            </span>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="收起检查器"
+              onClick={() => setInspectorCollapsed(true)}
+            >
+              <X size={14} strokeWidth={1.65} />
+            </button>
+          </div>
+          <WorkspaceInspector
+            versionDetail={versionDetail}
+            activeViolationId={activeViolationId}
+            onSelectViolation={setActiveViolationId}
+          />
+        </aside>
+      )}
 
-      {toastNode}
+      {/* Mobile Navigation Drawer */}
+      <dialog
+        ref={drawerRef}
+        className="ws-drawer"
+        aria-label="移动端导航"
+        {...({ closedby: 'any' } as Record<string, string>)}
+      >
+        <div className="ws-drawer-head">
+          <span className="ws-drawer-title">论文协作台</span>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="关闭导航"
+            onClick={() => drawerRef.current?.close()}
+          >
+            <X size={16} strokeWidth={1.65} />
+          </button>
+        </div>
+        <div className="ws-drawer-body scroller">{sidebarContent}</div>
+      </dialog>
+
+      {/* Dialogs */}
+      <ModalDialog open={joinOpen} title="凭邀请码加入班级" onClose={() => setJoinOpen(false)}>
+        <form onSubmit={handleJoinClass} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="form-field">
+            <label htmlFor="invite-code-input">班级邀请码</label>
+            <input
+              id="invite-code-input"
+              className="form-input mono"
+              placeholder="输入导师提供的班级邀请码"
+              value={inviteCode}
+              onChange={(e) => setInviteCode(e.target.value)}
+              required
+            />
+          </div>
+          <div className="dialog-actions">
+            <button type="button" className="btn-subtle" onClick={() => setJoinOpen(false)}>
+              取消
+            </button>
+            <button type="submit" className="cta-primary">
+              加入班级
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog open={createClassOpen} title="新建指导班级" onClose={() => setCreateClassOpen(false)}>
+        <form onSubmit={handleCreateClass} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="form-field">
+            <label htmlFor="class-name-input">班级名称</label>
+            <input
+              id="class-name-input"
+              className="form-input"
+              placeholder="例如：2027 届软件工程毕业论文指导组"
+              value={newClassName}
+              onChange={(e) => setNewClassName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="dialog-actions">
+            <button type="button" className="btn-subtle" onClick={() => setCreateClassOpen(false)}>
+              取消
+            </button>
+            <button type="submit" className="cta-primary">
+              创建并生成邀请码
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog
+        open={importClassId !== null}
+        title="批量导入学生名单"
+        onClose={() => setImportClassId(null)}
+      >
+        <form onSubmit={handleImportMembers} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="form-field">
+            <label htmlFor="import-csv-input">每行一位学生（学号,账号,姓名）</label>
+            <textarea
+              id="import-csv-input"
+              className="form-input mono"
+              rows={5}
+              placeholder={'20220103,stu_wang,王磊\n20220104,stu_zhao,赵敏'}
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              required
+            />
+          </div>
+          <div className="dialog-actions">
+            <button type="button" className="btn-subtle" onClick={() => setImportClassId(null)}>
+              取消
+            </button>
+            <button type="submit" className="cta-primary">
+              确认导入
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog open={createTaskOpen} title="新建论文任务" onClose={() => setCreateTaskOpen(false)}>
+        <CreateTaskForm
+          templates={templates}
+          classes={classes}
+          onCancel={() => setCreateTaskOpen(false)}
+          onSubmit={async (payload) => {
+            try {
+              const created = await apiV2.createTask(payload);
+              setTasks((prev) => [created, ...prev]);
+              setCreateTaskOpen(false);
+              notify(`已创建任务草稿「${created.title}」`);
+            } catch (err) {
+              notify(err instanceof ApiError ? err.message : '创建任务失败');
+            }
+          }}
+        />
+      </ModalDialog>
+
+      <ModalDialog open={cloneSpecOpen} title="克隆创建新规范模板" onClose={() => setCloneSpecOpen(false)}>
+        <form onSubmit={handleCloneTemplate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="form-field">
+            <label htmlFor="clone-source">基于已有模板克隆</label>
+            <select
+              id="clone-source"
+              className="form-input"
+              value={cloneSourceId}
+              onChange={(e) => setCloneSourceId(e.target.value)}
+              required
+            >
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} (v{t.version})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="form-field">
+            <label htmlFor="clone-code">模板编号</label>
+            <input
+              id="clone-code"
+              className="form-input mono"
+              placeholder="例如：cs-bachelor-2027"
+              value={cloneCode}
+              onChange={(e) => setCloneCode(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-field">
+            <label htmlFor="clone-name">模板名称</label>
+            <input
+              id="clone-name"
+              className="form-input"
+              placeholder="例如：计算机学院 2027 本科论文规范"
+              value={cloneName}
+              onChange={(e) => setCloneName(e.target.value)}
+              required
+            />
+          </div>
+          <div className="form-field">
+            <label htmlFor="clone-degree">适用论文类型</label>
+            <select
+              id="clone-degree"
+              className="form-input"
+              value={cloneDegree}
+              onChange={(e) => setCloneDegree(e.target.value as DegreeLevel)}
+            >
+              <option value="bachelor">本科毕业论文</option>
+              <option value="master">硕士学位论文</option>
+              <option value="doctor">博士学位论文</option>
+              <option value="course">课程论文</option>
+              <option value="general">通用规范</option>
+            </select>
+          </div>
+          <div className="dialog-actions">
+            <button type="button" className="btn-subtle" onClick={() => setCloneSpecOpen(false)}>
+              取消
+            </button>
+            <button type="submit" className="cta-primary">
+              创建模板
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      <ModalDialog open={snapshotOpen} title="已冻结规范快照（只读）" onClose={() => setSnapshotOpen(false)}>
+        <SnapshotInspectBody snapshot={inspectSnapshot} />
+        <div className="dialog-actions">
+          <button type="button" className="btn-subtle" onClick={() => setSnapshotOpen(false)}>
+            关闭
+          </button>
+        </div>
+      </ModalDialog>
+
+      <ModalDialog open={uploadOpen} title="上传新论文版本" onClose={() => setUploadOpen(false)}>
+        <form onSubmit={handleUploadVersion} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div className="form-field">
+            <label htmlFor="paper-file-input">选择论文原件（.docx 或 .pdf）</label>
+            <input
+              id="paper-file-input"
+              type="file"
+              accept=".docx,.pdf"
+              className="form-input"
+              onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
+              required
+            />
+          </div>
+          <div className="form-field">
+            <label htmlFor="paper-note-input">版本说明（可选）</label>
+            <input
+              id="paper-note-input"
+              className="form-input"
+              placeholder="例如：修订第三章图题与参考文献编号"
+              value={uploadNote}
+              onChange={(e) => setUploadNote(e.target.value)}
+            />
+          </div>
+          <div className="dialog-actions">
+            <button type="button" className="btn-subtle" onClick={() => setUploadOpen(false)}>
+              取消
+            </button>
+            <button type="submit" className="cta-primary" disabled={uploading || !uploadFile}>
+              <Upload size={13} strokeWidth={1.65} />
+              <span>{uploading ? '上传中…' : '上传并自动检测'}</span>
+            </button>
+          </div>
+        </form>
+      </ModalDialog>
+
+      {toast && (
+        <div className="toast-region" aria-live="polite">
+          <div className="toast">{toast}</div>
+        </div>
+      )}
     </div>
   );
 }

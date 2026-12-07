@@ -1,0 +1,224 @@
+"""Personal workspaces, original uploads, and structured analysis read views."""
+
+import logging
+from pathlib import Path
+import re
+from typing import Annotated
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi.routing import APIRoute
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import sessionmaker
+
+from app.config import settings
+from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, PaperWorkspace, User
+from app.modules.auth.router import Actor, Database, active_student_classes, require_role
+from app.modules.tasks.router import get_task, matching_class
+from app.modules.workspaces.analysis import DISPATCH_FAILURE, fail_analysis_dispatch, run_analysis
+from app.schemas.checks import ViolationResponse
+from app.services.check_service import _ir_summary, _violation_order
+from app.services.paper_service import store_paper, upload_name
+
+router = APIRouter(tags=["论文工作空间"])
+logger = logging.getLogger(__name__)
+
+
+class _VersionUploadRoute(APIRoute):
+    def get_route_handler(self):
+        handle_upload = super().get_route_handler()
+
+        async def check_content_length(request: Request):
+            # Run before FastAPI consumes or spools the multipart body.
+            content_length = request.headers.get("content-length")
+            if content_length is not None:
+                try:
+                    size = int(content_length)
+                except ValueError as exc:
+                    raise HTTPException(422, "Content-Length 无效") from exc
+                if not 0 <= size <= settings.s0_max_upload_bytes + 65536:
+                    raise HTTPException(422, "论文文件超出大小限制")
+            return await handle_upload(request)
+
+        return check_content_length
+
+
+upload_router = APIRouter(route_class=_VersionUploadRoute)
+
+
+def _workspace(db, workspace_id, actor, *, lock=False):
+    workspace = db.get(PaperWorkspace, workspace_id, with_for_update=lock)
+    if workspace is None:
+        raise HTTPException(404, "工作空间不存在")
+    if not ((actor.role == "student" and workspace.student_id == actor.id)
+            or (actor.role == "mentor" and actor.id in (workspace.mentor_id, workspace.reviewer_id))):
+        raise HTTPException(403, "无权访问论文过程工作空间")
+    return workspace
+
+
+def _version_query():
+    return select(PaperVersion, Paper, CheckRun).join(Paper, Paper.id == PaperVersion.paper_id).outerjoin(
+        CheckRun, CheckRun.id == PaperVersion.check_run_id,
+    )
+
+
+def _version_payload(version, paper, run):
+    return {key: getattr(version, key) for key in (
+        "id", "version_no", "spec_snapshot_id", "analysis_status", "parse_error",
+        "rulebook_summary", "note", "created_at",
+    )} | {
+        "file_name": paper.file_name, "file_ext": paper.file_ext,
+        "verdict": run.verdict if run else None, "score": float(run.score) if run else None,
+        "error_count": run.error_count if run else 0, "warning_count": run.warning_count if run else 0,
+    }
+
+
+def _workspace_payload(workspace, task, student, versions):
+    return {key: getattr(workspace, key) for key in (
+        "id", "task_id", "student_id", "class_id", "mentor_id", "reviewer_id", "status",
+        "latest_version_no", "latest_valid_version_id",
+    )} | {
+        "task_title": task.title, "student_name": student.display_name,
+        "active_spec_snapshot_id": task.active_spec_snapshot_id, "versions": versions,
+    }
+
+
+def _versions(db, workspace_id):
+    return [_version_payload(version, paper, run) for version, paper, run in db.execute(
+        _version_query().where(PaperVersion.workspace_id == workspace_id, PaperVersion.is_void.is_(False))
+        .order_by(PaperVersion.version_no)
+    )]
+
+
+@router.post("/tasks/{task_id}/claim", status_code=201)
+def claim(task_id: UUID, actor: Actor, db: Database):
+    require_role(actor, "student")
+    task = get_task(db, task_id)
+    if db.scalar(select(PaperWorkspace.id).where(PaperWorkspace.task_id == task.id, PaperWorkspace.student_id == actor.id)):
+        raise HTTPException(409, "已认领该任务")
+    group = matching_class(db.scalars(active_student_classes(actor.id)).all(), task)
+    if (task.status != "published" or task.active_spec_snapshot_id is None
+            or (task.target_class_ids and group is None)):
+        raise HTTPException(403, "该任务不适用于当前学生")
+    workspace = PaperWorkspace(task_id=task.id, student_id=actor.id,
+                               class_id=group.id if group else None, mentor_id=group.mentor_id if group else None,
+                               reviewer_id=group.mentor_id if group else None)
+    db.add(workspace)
+    try:
+        db.flush()
+        payload = _workspace_payload(workspace, task, actor, [])
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, "已认领该任务") from exc
+    return payload
+
+
+@router.get("/workspaces")
+def list_workspaces(actor: Actor, db: Database):
+    if actor.role == "secretary":
+        raise HTTPException(403, "无权访问论文过程工作空间")
+    query = select(PaperWorkspace, PaperTask, User).join(PaperTask, PaperTask.id == PaperWorkspace.task_id).join(
+        User, User.id == PaperWorkspace.student_id,
+    )
+    if actor.role == "student":
+        query = query.where(PaperWorkspace.student_id == actor.id)
+    else:
+        query = query.where((PaperWorkspace.mentor_id == actor.id) | (PaperWorkspace.reviewer_id == actor.id))
+    return [_workspace_payload(workspace, task, student, _versions(db, workspace.id))
+            for workspace, task, student in db.execute(query.order_by(PaperWorkspace.claimed_at.desc()))]
+
+
+@router.get("/workspaces/{workspace_id}")
+def workspace_detail(workspace_id: UUID, actor: Actor, db: Database):
+    workspace = _workspace(db, workspace_id, actor)
+    return _workspace_payload(workspace, db.get(PaperTask, workspace.task_id), db.get(User, workspace.student_id),
+                              _versions(db, workspace_id))
+
+
+def _remove_unreferenced_upload(sessions, storage_path):
+    try:
+        with sessions() as db:
+            referenced = db.scalar(select(Paper.id).where(Paper.storage_path == storage_path).limit(1))
+        if referenced is None:
+            Path(storage_path).unlink(missing_ok=True)
+    except Exception:
+        logger.exception("Could not verify or remove uncommitted upload %s", storage_path)
+
+
+@upload_router.post("/workspaces/{workspace_id}/versions", status_code=202)
+def upload_version(workspace_id: UUID, request: Request, actor: Actor, db: Database,
+                   file: Annotated[UploadFile, File()], note: Annotated[str | None, Form(max_length=4000)] = None):
+    require_role(actor, "student")
+    _workspace(db, workspace_id, actor)
+    try:
+        name = upload_name(file.filename)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    data = file.file.read(settings.s0_max_upload_bytes + 1)
+    if not data or len(data) > settings.s0_max_upload_bytes:
+        raise HTTPException(422, "论文文件为空或超出大小限制")
+    workspace = _workspace(db, workspace_id, actor, lock=True)
+    # The authorization read may already have put the workspace in the identity map.
+    db.refresh(workspace)
+    task = db.get(PaperTask, workspace.task_id)
+    if task.active_spec_snapshot_id is None:
+        raise HTTPException(409, "任务尚无生效规范")
+    identity = uuid4()
+    sessions = sessionmaker(bind=db.get_bind())
+    paper = store_paper(data, name, version_id=identity)
+    storage_path = paper.storage_path
+    try:
+        workspace.latest_version_no += 1
+        db.add(paper)
+        db.flush()
+        version = PaperVersion(id=identity, workspace_id=workspace.id, version_no=workspace.latest_version_no,
+                               paper_id=paper.id, spec_snapshot_id=task.active_spec_snapshot_id,
+                               analysis_status="pending", note=note, uploaded_by=actor.id)
+        db.add(version)
+        db.flush()
+        response = {"version_id": identity, "version_no": version.version_no, "spec_snapshot_id": version.spec_snapshot_id,
+                    "analysis_status": "pending"}
+        db.commit()
+    except Exception:
+        db.rollback()
+        _remove_unreferenced_upload(sessions, storage_path)
+        raise
+    try:
+        request.app.state.analysis_executor.submit(run_analysis, sessions, identity)
+    except Exception as exc:
+        logger.exception("Could not schedule analysis for version %s", identity)
+        fail_analysis_dispatch(sessions, identity)
+        raise HTTPException(503, DISPATCH_FAILURE) from exc
+    return response
+
+
+router.include_router(upload_router)
+
+
+def _paragraphs(snapshot):
+    for paragraph in (snapshot or {}).get("paragraphs", []):
+        role = paragraph.get("role", "")
+        level = re.fullmatch(r"section_l(\d+)_heading", role)
+        heading_level = int(level[1]) if level else 1 if role in {"section_heading", "chapter_heading"} else None
+        yield {
+            "index": paragraph["index"], "section": paragraph.get("section_key"),
+            "page_no": paragraph.get("page_no"), "text": paragraph["text"],
+            "is_heading": heading_level is not None, "heading_level": heading_level,
+        }
+
+
+@router.get("/workspaces/{workspace_id}/versions/{version_id}")
+def version_detail(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database):
+    _workspace(db, workspace_id, actor)
+    row = db.execute(_version_query().where(PaperVersion.workspace_id == workspace_id, PaperVersion.id == version_id,
+                                            PaperVersion.is_void.is_(False))).one_or_none()
+    if row is None:
+        raise HTTPException(404, "论文版本不存在")
+    version, paper, run = row
+    findings = (db.scalars(select(CheckViolation).where(CheckViolation.check_run_id == run.id)).all() if run else [])
+    return _version_payload(version, paper, run) | {
+        "violations": [ViolationResponse.model_validate(finding) for finding in sorted(findings, key=_violation_order)],
+        "ir_summary": _ir_summary(paper.parsed_ir), "paragraphs": list(_paragraphs(paper.parsed_ir)),
+    }

@@ -29,6 +29,7 @@ updated_at: "2026-12-06"
 <!-- HARNESS:SLOT:ID_GLOSSARY:START -->
 | REF | 声明 |
 | --- | --- |
+| REQ-005@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-005-v1) |
 <!-- HARNESS:SLOT:ID_GLOSSARY:END -->
 
 ## 4. 跨界双向追踪（标准 ↔ 切片 ↔ 校验 ↔ 签认）
@@ -36,7 +37,11 @@ updated_at: "2026-12-06"
 <!-- HARNESS:SLOT:TRACE:START -->
 | # | scope | standard | case | slice | batch | rule | task | run | assertion | acceptance | analysis | signoff | contract | gh | path |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | REQ-005@v1 | REQ-005@v1 | - | S0 | - | - | - | - | - | - | - | - | - | - | - |
 
 | 反查字段 | 值 | 行 |
 | --- | --- | --- |
+| scope | REQ-005@v1 | 1 |
+| slice | S0 | 1 |
+| standard | REQ-005@v1 | 1 |
 <!-- HARNESS:SLOT:TRACE:END -->
