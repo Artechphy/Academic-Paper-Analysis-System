@@ -1,0 +1,120 @@
+{
+  "project": "校园论文分析与协作平台",
+  "schema_version": "1.0",
+  "coverage_threshold": 0.95,
+  "viewports": {
+    "student": { "width": 1440, "height": 900 },
+    "mentor": { "width": 1440, "height": 900 },
+    "secretary": { "width": 1440, "height": 900 }
+  },
+  "responsive_matrix": [
+    { "id": "compact", "width": 390, "height": 844 },
+    { "id": "medium", "width": 768, "height": 1024 },
+    { "id": "expanded", "width": 1440, "height": 900 }
+  ],
+  "modules": [
+    { "id": "MOD-STU", "name": "学生论文协作工作台", "end": "student", "req_ref": "REQ-003@v1,REQ-004@v1,REQ-005@v1,REQ-006@v1,REQ-007@v1" },
+    { "id": "MOD-MNT", "name": "导师指导与连续终评台", "end": "mentor", "req_ref": "REQ-001@v1,REQ-006@v1,REQ-007@v1,BR-001@v1" },
+    { "id": "MOD-SEC", "name": "教秘任务看板与规范快照", "end": "secretary", "req_ref": "REQ-002@v1,REQ-008@v1,CON-001@v1" }
+  ],
+  "pages": [
+    {
+      "page_id": "student-todo",
+      "title": "学生待办首页",
+      "module_id": "MOD-STU",
+      "end": "student",
+      "route": "/?role=student&page=todo",
+      "slice": "S0",
+      "capture_states": ["default"],
+      "interactions": [
+        { "id": "stu-todo-open-workspace", "label": "从待办进入论文原文与批注工作台" },
+        { "id": "stu-todo-open-materials", "label": "直达任务规范与模板资料空间" }
+      ]
+    },
+    {
+      "page_id": "student-workspace",
+      "title": "学生论文原文与双轨批注工作台",
+      "module_id": "MOD-STU",
+      "end": "student",
+      "route": "/?role=student&page=workspace",
+      "slice": "S0",
+      "capture_states": ["default", "auto-issue-sync", "parse-error", "submit-dialog"],
+      "interactions": [
+        { "id": "stu-ws-select-auto-issue", "label": "点击自动纠错批注联动定位图 3-2 题注" },
+        { "id": "stu-ws-filter-track", "label": "按自动检测/导师指导筛选批注轨" },
+        { "id": "stu-ws-toggle-inspector", "label": "折叠与展开右侧批注检查器" },
+        { "id": "stu-ws-version-popover", "label": "打开不可变版本链 Popover" },
+        { "id": "stu-ws-spec-popover", "label": "打开冻结规范快照 v1.1 Popover" },
+        { "id": "stu-ws-upload-dialog", "label": "打开上传新版本复检弹窗" },
+        { "id": "stu-ws-sim-parse-error", "label": "模拟损坏文件解析失败且保留既有版本" },
+        { "id": "stu-ws-submit-dialog", "label": "打开正式提交二次确认弹窗" }
+      ]
+    },
+    {
+      "page_id": "student-materials",
+      "title": "统一任务规范与资料空间",
+      "module_id": "MOD-STU",
+      "end": "student",
+      "route": "/?role=student&page=materials",
+      "slice": "S0",
+      "capture_states": ["default"],
+      "interactions": [
+        { "id": "stu-mat-download-template", "label": "下载学院标准 DOCX 论文模板" }
+      ]
+    },
+    {
+      "page_id": "mentor-todo",
+      "title": "导师指导进度与待办台",
+      "module_id": "MOD-MNT",
+      "end": "mentor",
+      "route": "/?role=mentor&page=todo",
+      "slice": "S0",
+      "capture_states": ["default", "manual-issue-dialog"],
+      "interactions": [
+        { "id": "mnt-todo-enter-review", "label": "一键进入连续最终评审工作台" },
+        { "id": "mnt-todo-new-issue", "label": "发起导师人工评审 Issue 弹窗" }
+      ]
+    },
+    {
+      "page_id": "mentor-review",
+      "title": "导师连续最终评审专注台",
+      "module_id": "MOD-MNT",
+      "end": "mentor",
+      "route": "/?role=mentor&page=review",
+      "slice": "S0",
+      "capture_states": ["default", "scored-draft", "return-dialog"],
+      "interactions": [
+        { "id": "mnt-rev-quote-excerpt", "label": "一键引用论文章节要点至评语" },
+        { "id": "mnt-rev-score-dimension", "label": "点击四维度分段评分并自动暂存" },
+        { "id": "mnt-rev-save-next", "label": "单次点击保存结论并进入下一篇" },
+        { "id": "mnt-rev-return-dialog", "label": "选择退回修改并打开确认弹窗" }
+      ]
+    },
+    {
+      "page_id": "secretary-board",
+      "title": "教秘任务实时管理看板",
+      "module_id": "MOD-SEC",
+      "end": "secretary",
+      "route": "/?role=secretary&page=board",
+      "slice": "S0",
+      "capture_states": ["default", "filtered-pending", "grace-dialog"],
+      "interactions": [
+        { "id": "sec-board-filter-pending", "label": "按待终评与异常状态筛选交付台账" },
+        { "id": "sec-board-grant-grace", "label": "为逾期学生打开宽限提交授权弹窗" },
+        { "id": "sec-board-export-csv", "label": "一键导出与看板同口径汇总 CSV" }
+      ]
+    },
+    {
+      "page_id": "secretary-specs",
+      "title": "论文规范配置库与不可变快照",
+      "module_id": "MOD-SEC",
+      "end": "secretary",
+      "route": "/?role=secretary&page=specs",
+      "slice": "S0",
+      "capture_states": ["default", "upgrade-dialog"],
+      "interactions": [
+        { "id": "sec-spec-upgrade-dialog", "label": "打开规范升版生成新快照弹窗" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+---
+doc_id: ACCEPT
+layer: harness
+title: {{PROJECT_NAME}} 版本验收与发布签认
+version: 0.1.0
+status: draft
+candidate_sha: "initial"
+acceptance_status: "pending_signoff"
+human_bind: ""
+updated_at: "{{DATE}}"
+---
+
+# ACCEPTANCE — {{PROJECT_NAME}} 版本验收报告
+
+## 1. 本次验收范围与候选绑定
+
+- **覆盖批次**：待填
+- **验收环境**：待填
+
+<!-- HARNESS:SLOT:READINESS:START -->
+待整理候选验证证据。
+<!-- HARNESS:SLOT:READINESS:END -->
+
+## 2. 面向人的功能说明
+
+<!-- 用非技术语言简明交代本版本交付的业务能力 -->
+
+## 3. 实操验收步骤
+
+### `ACC-001` 核心场景走查（判据真源见 `docs/CRITERIA.md`）
+1. 从真实入口执行核心业务操作。
+2. 施加至少一项关键异常/边界扰动。
+3. 在独立读口核对终态。
+
+## 4. 预期结果与人工签认
+
+### 4.1 人工签认
+
+| 验收项 | 对应流程 | 预期核心结果 | 人工实测结果 | 结论 |
+| --- | --- | --- | --- | --- |
+| `ACC-001` | `FLOW-001@v1` | 以 `docs/CRITERIA.md` 为准 | （验收人填写） | [ ] PASS / [ ] FAIL |
+
+### 4.2 历史基线自动背书
+
+<!-- HARNESS:SLOT:AUTO_BACKED:START -->
+<!-- HARNESS:SLOT:AUTO_BACKED:END -->
+
+## 5. 业务验收证据
+
+<!-- HARNESS:SLOT:BUSINESS_EVIDENCE:START -->
+<!-- HARNESS:SLOT:BUSINESS_EVIDENCE:END -->
+
+## 6. 技术验收证据
+
+<!-- HARNESS:SLOT:TECH_EVIDENCE:START -->
+<!-- HARNESS:SLOT:TECH_EVIDENCE:END -->
+
+## 7. 部署验收证据
+
+<!-- HARNESS:SLOT:DEPLOY_EVIDENCE:START -->
+<!-- HARNESS:SLOT:DEPLOY_EVIDENCE:END -->
+
+## 8. 已知缺陷与未验证事项
+
+- <!-- 如实披露未覆盖盲区与延后项，严禁隐藏在 HTML 注释中 -->
+
+## 9. 人类最终签认结论
+
+- **最终结论**：
+  - [ ] **验收通过 — 批准发布**
+  - [ ] **带条件通过 — 放行并登记后续修复**
+  - [ ] **验收不通过 — 打回返工**
+- **验收人签认**：____________________ ｜ **日期**：{{DATE}}
+- **A → B 两提交签认规则**：先冻结全部代码、标准与任务为候选提交 `A`；人类勾选 §4 与 §9 并将 `acceptance_status` 改为 `signed_off` 后，仅提交验收白名单文件为直接子提交 `B`，通过 `harness lint --verify-release-sha HEAD` 后打发布 Tag。

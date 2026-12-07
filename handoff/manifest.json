@@ -1,0 +1,854 @@
+{
+  "schema_version": "1.0",
+  "project": "校园论文分析与协作平台",
+  "build_id": "build-552ec7b950d5",
+  "spec_rev": "6dc9d576f293ebe2",
+  "generated_at": "2026-12-06T13:33:15Z",
+  "assets": [
+    "assets/favicon.svg"
+  ],
+  "pages": [
+    {
+      "page_id": "student-todo",
+      "title": "学生待办首页",
+      "module_id": "MOD-STU",
+      "end": "student",
+      "route": "/?role=student&page=todo",
+      "slice": "S0",
+      "state": "default",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/student-todo__default.png",
+      "demo_shell_count": 0,
+      "element_count": 15,
+      "zero_size_count": 13,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "stu-todo-open-workspace",
+          "rect": {
+            "x": 1045,
+            "y": 265,
+            "width": 127,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-todo-open-materials",
+          "rect": {
+            "x": 1058,
+            "y": 346,
+            "width": 114,
+            "height": 28
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "student-workspace",
+      "title": "学生论文原文与双轨批注工作台",
+      "module_id": "MOD-STU",
+      "end": "student",
+      "route": "/?role=student&page=workspace",
+      "slice": "S0",
+      "state": "default",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/student-workspace__default.png",
+      "demo_shell_count": 0,
+      "element_count": 35,
+      "zero_size_count": 18,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "stu-ws-version-popover",
+          "rect": {
+            "x": 565,
+            "y": 10,
+            "width": 44,
+            "height": 24
+          }
+        },
+        {
+          "id": "stu-ws-submit-dialog",
+          "rect": {
+            "x": 721,
+            "y": 11,
+            "width": 88,
+            "height": 22
+          }
+        },
+        {
+          "id": "stu-ws-spec-popover",
+          "rect": {
+            "x": 818,
+            "y": 8,
+            "width": 64,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-upload-dialog",
+          "rect": {
+            "x": 922,
+            "y": 8,
+            "width": 102,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-toggle-inspector",
+          "rect": {
+            "x": 1030,
+            "y": 8,
+            "width": 28,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-filter-track",
+          "rect": {
+            "x": 1139,
+            "y": 9,
+            "width": 42,
+            "height": 26
+          }
+        },
+        {
+          "id": "stu-ws-select-auto-issue",
+          "rect": {
+            "x": 1085,
+            "y": 426,
+            "width": 343,
+            "height": 87
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "student-workspace",
+      "title": "学生论文原文与双轨批注工作台",
+      "module_id": "MOD-STU",
+      "end": "student",
+      "route": "/?role=student&page=workspace",
+      "slice": "S0",
+      "state": "auto-issue-sync",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/student-workspace__auto-issue-sync.png",
+      "demo_shell_count": 0,
+      "element_count": 35,
+      "zero_size_count": 18,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "stu-ws-version-popover",
+          "rect": {
+            "x": 565,
+            "y": 10,
+            "width": 44,
+            "height": 24
+          }
+        },
+        {
+          "id": "stu-ws-submit-dialog",
+          "rect": {
+            "x": 721,
+            "y": 11,
+            "width": 88,
+            "height": 22
+          }
+        },
+        {
+          "id": "stu-ws-spec-popover",
+          "rect": {
+            "x": 818,
+            "y": 8,
+            "width": 64,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-upload-dialog",
+          "rect": {
+            "x": 922,
+            "y": 8,
+            "width": 102,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-toggle-inspector",
+          "rect": {
+            "x": 1030,
+            "y": 8,
+            "width": 28,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-filter-track",
+          "rect": {
+            "x": 1139,
+            "y": 9,
+            "width": 42,
+            "height": 26
+          }
+        },
+        {
+          "id": "stu-ws-select-auto-issue",
+          "rect": {
+            "x": 1085,
+            "y": 153,
+            "width": 343,
+            "height": 184
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "student-workspace",
+      "title": "学生论文原文与双轨批注工作台",
+      "module_id": "MOD-STU",
+      "end": "student",
+      "route": "/?role=student&page=workspace",
+      "slice": "S0",
+      "state": "parse-error",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/student-workspace__parse-error.png",
+      "demo_shell_count": 0,
+      "element_count": 36,
+      "zero_size_count": 20,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "stu-ws-version-popover",
+          "rect": {
+            "x": 565,
+            "y": 10,
+            "width": 44,
+            "height": 24
+          }
+        },
+        {
+          "id": "stu-ws-submit-dialog",
+          "rect": {
+            "x": 721,
+            "y": 11,
+            "width": 88,
+            "height": 22
+          }
+        },
+        {
+          "id": "stu-ws-spec-popover",
+          "rect": {
+            "x": 818,
+            "y": 8,
+            "width": 64,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-upload-dialog",
+          "rect": {
+            "x": 922,
+            "y": 8,
+            "width": 102,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-toggle-inspector",
+          "rect": {
+            "x": 1030,
+            "y": 8,
+            "width": 28,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-filter-track",
+          "rect": {
+            "x": 1139,
+            "y": 9,
+            "width": 42,
+            "height": 26
+          }
+        },
+        {
+          "id": "stu-ws-select-auto-issue",
+          "rect": {
+            "x": 1085,
+            "y": 426,
+            "width": 343,
+            "height": 87
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "student-workspace",
+      "title": "学生论文原文与双轨批注工作台",
+      "module_id": "MOD-STU",
+      "end": "student",
+      "route": "/?role=student&page=workspace",
+      "slice": "S0",
+      "state": "submit-dialog",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/student-workspace__submit-dialog.png",
+      "demo_shell_count": 0,
+      "element_count": 40,
+      "zero_size_count": 16,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "stu-ws-version-popover",
+          "rect": {
+            "x": 565,
+            "y": 10,
+            "width": 44,
+            "height": 24
+          }
+        },
+        {
+          "id": "stu-ws-submit-dialog",
+          "rect": {
+            "x": 721,
+            "y": 11,
+            "width": 88,
+            "height": 22
+          }
+        },
+        {
+          "id": "stu-ws-spec-popover",
+          "rect": {
+            "x": 818,
+            "y": 8,
+            "width": 64,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-upload-dialog",
+          "rect": {
+            "x": 922,
+            "y": 8,
+            "width": 102,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-toggle-inspector",
+          "rect": {
+            "x": 1030,
+            "y": 8,
+            "width": 28,
+            "height": 28
+          }
+        },
+        {
+          "id": "stu-ws-filter-track",
+          "rect": {
+            "x": 1139,
+            "y": 9,
+            "width": 42,
+            "height": 26
+          }
+        },
+        {
+          "id": "stu-ws-select-auto-issue",
+          "rect": {
+            "x": 1085,
+            "y": 426,
+            "width": 343,
+            "height": 87
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "student-materials",
+      "title": "统一任务规范与资料空间",
+      "module_id": "MOD-STU",
+      "end": "student",
+      "route": "/?role=student&page=materials",
+      "slice": "S0",
+      "state": "default",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/student-materials__default.png",
+      "demo_shell_count": 0,
+      "element_count": 18,
+      "zero_size_count": 13,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "stu-mat-download-template",
+          "rect": {
+            "x": 1081,
+            "y": 323,
+            "width": 91,
+            "height": 28
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "mentor-todo",
+      "title": "导师指导进度与待办台",
+      "module_id": "MOD-MNT",
+      "end": "mentor",
+      "route": "/?role=mentor&page=todo",
+      "slice": "S0",
+      "state": "default",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/mentor-todo__default.png",
+      "demo_shell_count": 0,
+      "element_count": 17,
+      "zero_size_count": 8,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "mnt-todo-new-issue",
+          "rect": {
+            "x": 1030,
+            "y": 340,
+            "width": 122,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-todo-enter-review",
+          "rect": {
+            "x": 1160,
+            "y": 340,
+            "width": 174,
+            "height": 28
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "mentor-todo",
+      "title": "导师指导进度与待办台",
+      "module_id": "MOD-MNT",
+      "end": "mentor",
+      "route": "/?role=mentor&page=todo",
+      "slice": "S0",
+      "state": "manual-issue-dialog",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/mentor-todo__manual-issue-dialog.png",
+      "demo_shell_count": 0,
+      "element_count": 22,
+      "zero_size_count": 6,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "mnt-todo-new-issue",
+          "rect": {
+            "x": 1030,
+            "y": 340,
+            "width": 122,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-todo-enter-review",
+          "rect": {
+            "x": 1160,
+            "y": 340,
+            "width": 174,
+            "height": 28
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "mentor-review",
+      "title": "导师连续最终评审专注台",
+      "module_id": "MOD-MNT",
+      "end": "mentor",
+      "route": "/?role=mentor&page=review",
+      "slice": "S0",
+      "state": "default",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/mentor-review__default.png",
+      "demo_shell_count": 0,
+      "element_count": 37,
+      "zero_size_count": 12,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "mnt-rev-quote-excerpt",
+          "rect": {
+            "x": 930,
+            "y": 499,
+            "width": 58,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-rev-score-dimension",
+          "rect": {
+            "x": 1088,
+            "y": 83,
+            "width": 81,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-rev-return-dialog",
+          "rect": {
+            "x": 1202,
+            "y": 359,
+            "width": 110,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-rev-save-next",
+          "rect": {
+            "x": 1085,
+            "y": 812,
+            "width": 343,
+            "height": 34
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "mentor-review",
+      "title": "导师连续最终评审专注台",
+      "module_id": "MOD-MNT",
+      "end": "mentor",
+      "route": "/?role=mentor&page=review",
+      "slice": "S0",
+      "state": "scored-draft",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/mentor-review__scored-draft.png",
+      "demo_shell_count": 0,
+      "element_count": 37,
+      "zero_size_count": 12,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "mnt-rev-quote-excerpt",
+          "rect": {
+            "x": 930,
+            "y": 499,
+            "width": 58,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-rev-score-dimension",
+          "rect": {
+            "x": 1088,
+            "y": 83,
+            "width": 81,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-rev-return-dialog",
+          "rect": {
+            "x": 1202,
+            "y": 359,
+            "width": 110,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-rev-save-next",
+          "rect": {
+            "x": 1085,
+            "y": 812,
+            "width": 343,
+            "height": 34
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "mentor-review",
+      "title": "导师连续最终评审专注台",
+      "module_id": "MOD-MNT",
+      "end": "mentor",
+      "route": "/?role=mentor&page=review",
+      "slice": "S0",
+      "state": "return-dialog",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/mentor-review__return-dialog.png",
+      "demo_shell_count": 0,
+      "element_count": 42,
+      "zero_size_count": 10,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "mnt-rev-quote-excerpt",
+          "rect": {
+            "x": 930,
+            "y": 499,
+            "width": 58,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-rev-score-dimension",
+          "rect": {
+            "x": 1088,
+            "y": 83,
+            "width": 81,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-rev-return-dialog",
+          "rect": {
+            "x": 1202,
+            "y": 359,
+            "width": 110,
+            "height": 28
+          }
+        },
+        {
+          "id": "mnt-rev-save-next",
+          "rect": {
+            "x": 1085,
+            "y": 812,
+            "width": 343,
+            "height": 34
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "secretary-board",
+      "title": "教秘任务实时管理看板",
+      "module_id": "MOD-SEC",
+      "end": "secretary",
+      "route": "/?role=secretary&page=board",
+      "slice": "S0",
+      "state": "default",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/secretary-board__default.png",
+      "demo_shell_count": 0,
+      "element_count": 14,
+      "zero_size_count": 9,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "sec-board-export-csv",
+          "rect": {
+            "x": 1331,
+            "y": 8,
+            "width": 95,
+            "height": 28
+          }
+        },
+        {
+          "id": "sec-board-filter-pending",
+          "rect": {
+            "x": 396,
+            "y": 340,
+            "width": 109,
+            "height": 26
+          }
+        },
+        {
+          "id": "sec-board-grant-grace",
+          "rect": {
+            "x": 1209,
+            "y": 807,
+            "width": 83,
+            "height": 26
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "secretary-board",
+      "title": "教秘任务实时管理看板",
+      "module_id": "MOD-SEC",
+      "end": "secretary",
+      "route": "/?role=secretary&page=board",
+      "slice": "S0",
+      "state": "filtered-pending",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/secretary-board__filtered-pending.png",
+      "demo_shell_count": 0,
+      "element_count": 14,
+      "zero_size_count": 9,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "sec-board-export-csv",
+          "rect": {
+            "x": 1331,
+            "y": 8,
+            "width": 95,
+            "height": 28
+          }
+        },
+        {
+          "id": "sec-board-filter-pending",
+          "rect": {
+            "x": 396,
+            "y": 340,
+            "width": 109,
+            "height": 26
+          }
+        },
+        {
+          "id": "sec-board-grant-grace",
+          "rect": {
+            "x": 1209,
+            "y": 683,
+            "width": 83,
+            "height": 26
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "secretary-board",
+      "title": "教秘任务实时管理看板",
+      "module_id": "MOD-SEC",
+      "end": "secretary",
+      "route": "/?role=secretary&page=board",
+      "slice": "S0",
+      "state": "grace-dialog",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/secretary-board__grace-dialog.png",
+      "demo_shell_count": 0,
+      "element_count": 19,
+      "zero_size_count": 7,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "sec-board-export-csv",
+          "rect": {
+            "x": 1331,
+            "y": 8,
+            "width": 95,
+            "height": 28
+          }
+        },
+        {
+          "id": "sec-board-filter-pending",
+          "rect": {
+            "x": 396,
+            "y": 340,
+            "width": 109,
+            "height": 26
+          }
+        },
+        {
+          "id": "sec-board-grant-grace",
+          "rect": {
+            "x": 1209,
+            "y": 807,
+            "width": 83,
+            "height": 26
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "secretary-specs",
+      "title": "论文规范配置库与不可变快照",
+      "module_id": "MOD-SEC",
+      "end": "secretary",
+      "route": "/?role=secretary&page=specs",
+      "slice": "S0",
+      "state": "default",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/secretary-specs__default.png",
+      "demo_shell_count": 0,
+      "element_count": 12,
+      "zero_size_count": 9,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "sec-spec-upgrade-dialog",
+          "rect": {
+            "x": 1219,
+            "y": 254,
+            "width": 101,
+            "height": 28
+          }
+        }
+      ]
+    },
+    {
+      "page_id": "secretary-specs",
+      "title": "论文规范配置库与不可变快照",
+      "module_id": "MOD-SEC",
+      "end": "secretary",
+      "route": "/?role=secretary&page=specs",
+      "slice": "S0",
+      "state": "upgrade-dialog",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "screenshot": "screenshots/secretary-specs__upgrade-dialog.png",
+      "demo_shell_count": 0,
+      "element_count": 17,
+      "zero_size_count": 7,
+      "overflow_x": false,
+      "interactions": [
+        {
+          "id": "sec-spec-upgrade-dialog",
+          "rect": {
+            "x": 1219,
+            "y": 254,
+            "width": 101,
+            "height": 28
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,134 +1,145 @@
-# 论文分析系统（v1 MVP）交接文档（HANDOFF）
+# 校园论文分析与协作平台 · 项目交接文档（HANDOFF）
 
-> 更新时间：2026-11-24  
+> 更新时间：2026-12-06  
 > 工作区路径：`/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统`  
-> 当前分支：`main`
+> 当前分支：`main`（HEAD `dd09a67`；文档、标准层、Harness、蓝图原型与导出资产尚未提交 Git，**零 `backend/` / `frontend/` / `deploy/` 业务代码修改**）  
+> 交接对象：下一轮 **Orchestrator**（用于补齐 `S0` 后端/领域 SDD 契约、执行 `docs/` S0 冻结，并经 `harness-sync` + `agy-coder` 进入正式工程重构）
 
 ---
 
-## 1. 目标与已对齐边界
+## 1. 当前阶段目标与边界
 
-### 1.1 核心目标与当前口径
-- **核心功能**：批量上传论文（同时支持 `.docx` 与 `.pdf`），识别论文格式合规状态（`PASS` / `FAIL` / `ERROR`），并给出按页面顺序排列、原文与规则严格可对照的中文违规明细与在线修订工作台。
-- **内置标准规范**：对齐 **《福建师范大学研究生学位论文基本要求与书写格式（修订）》（师大研〔2019〕7号）**，数据库预置 3 套模板：
-  1. `fjnu_master_2019`（默认，福建师范大学硕士学位论文规范，21 条规则）
-  2. `fjnu_doctor_2019`（福建师范大学博士学位论文规范，21 条规则）
-  3. `general_academic_v1`（通用中文学术论文基础规范，6 条规则）
-- **已确认产品口径（2026-11-24 对齐）**：
-  - 同一规则在同一段落命中的多项子问题**合并为同一条综合违规**（不重复拆分）；跨规则同段问题在页面视图下聚合在同一原文卡片内展示。
-  - **暂不处理全英文论文正文**（`肖晓晶.pdf`、`方宏杰.pdf` 保留现状），仅对中文论文中的纯西文/代码/参考文献行放行 `Times New Roman` 及常见等宽字体。
-  - 支持对历史已上传论文执行 **「重新解析并检测」**（`reparse=true`），刷新旧 `papers.parsed_ir` 快照，同时保持已有修订会话的历史原稿快照不被破坏。
-- **技术栈与环境约束**：
-  - 数据库：**Docker Compose 启动 PostgreSQL 18**（映射端口 `55432:5432`，避免冲突本地 Homebrew PG 18 的 `5432`）
-  - 后端：Python 3.13（`uv` 管理的 `backend/.venv`）+ FastAPI + SQLAlchemy 2.0 + Alembic + psycopg3 + `python-docx` + `lxml` + `PyMuPDF`
-  - 前端：React 19 + TypeScript + Vite + Tailwind CSS v4 + `lucide-react`（**pnpm**）
-- **协作分工与防 Goodhart 验收约束**：
-  - 后端/解析器/规则引擎/API 由本机 Codex CLI 持久化双会话执行（`impl`：`01a20753-44f3-7782-8848-f71415b18a01`，`audit`：`01a20be9-7f5d-7f90-a7cb-3d2ebb70e044`）；前端与编排验收由 Antigravity 直接完成。
-  - 验收目标不以“合成单测全绿”为终点，而是同时卡 **Dev Golden 真实页面真值集 + 5 项全链路不变量 + 视觉 Overlay 原稿核验 + Holdout 盲测随机抽检**。
+本项目正从 **v1「个人/批量论文格式合规性分析工作台」** 升级为 **v2「校园论文分析与协作平台」**（面向学生、导师、教秘三角色，以论文任务、班级、论文工作空间、统一 Issue 与连续终评组织教学协作；原 v1 分析引擎下沉为内聚验证子系统）。
+
+当前进度节点：
+- **已完成（本轮闭环）**：
+  1. **前端 L0–L3 主导设计哲学定调并落盘**：按 `agent-engineering` 协议完成场景心智（L0）、4 条带放弃代价的可证伪取舍公理（L1）、五轴信息密度标定（`7 / 8 / 2 / Restrained / 2`）与 3 秒眼动读序（L2）、OKLCH 语义令牌规划（L3）及 `PR-UI-01@v1` / [frontend-v1.json](./docs/contracts/ui/frontend-v1.json)，写入 [DESIGN.md](./docs/DESIGN.md)（保持 `draft` 待 S0 统一冻结）。
+  2. **三角色 Notion 桌面工作台原型重构并获用户确认**：先以「学生 DOCX 结构化原文 + 双轨批注对照」样张页（[prototype/sample/](./prototype/sample/index.html)）对齐视觉层次与图标密度，确认后铺开完整三角色交互原型（[prototype/](./prototype/index.html)），覆盖学生（待办 / 原文与批注对照 / 任务资料）、导师（待办进度 / 连续终评专注三栏）、教秘（任务实时看板 / 规范配置与快照）。
+  3. **`blueprint-handoff` 确定性蓝图采集、校验与报告导出全绿**：建成 `specs/` 单一事实源、Playwright 多状态纯净采集流水线、`PR-01`/`PR-06`/`PR-07` 校验器，产出纯机器交接包 `handoff/`（16 态纯净 PNG + `manifest.json` + 21/21 实测 `acceptance-checklist.json`）与同源报告资产 `report/`（XMind 导图 + 截图索引）。
+- **本轮严守边界**：
+  - 未修改 `backend/`、`frontend/`、`deploy/` 下任何业务代码；
+  - `docs/` 全部条款仍为 `draft`，尚未执行 `standard freeze`；
+  - `harness/` 尚无 `RUNNING` 切片（`active: null`）；
+  - `handoff/` 保持纯机器契约与图片资产目录，未混入自然语言笔记。
 
 ---
 
-## 2. 已完成进展与验证证据
+## 2. 仓库核心资产与实测交付物总览
 
-### Git 里程碑历史
-| 里程碑 | 内容与验证状态 |
-| :--- | :--- |
-| 规格沉淀 (`0c37bd1`) | 初始化仓库、`.gitignore` 与完整技术规格书 [SPEC.md](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/SPEC.md) |
-| **M1–M3 后端底座与 REST API** (`541a6f1`–`92e52e0`) | PG 18 容器、6 张核心表、Alembic 迁移与触发器/视图、幂等种子、`.docx`/`.pdf` 双解析器、21 条福师大规则与 11 个基础 REST 接口。 |
-| **M4 前端工作台 + 知网调优** (`2bc6edf`–`ed89c8e`) | React 工作台、5 篇真实知网 PDF 首轮调优、PG 18 全栈端到端验收。 |
-| **Phase 5 论文修订对照工作台** (`0e6b7cb`–`205da40`) | [PHASE5_SPEC.md](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/PHASE5_SPEC.md)、规则书、DOCX 在线编校与增量重判、Agent 一键修复与左右对照、XeLaTeX 气泡批注 PDF 导出及工作台 UI 重构。 |
-| **Phase 6 PDF 基本单位重构与严重级别分级** | 扩展 [ir.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/schemas/ir.py)（逻辑自然段、下划线行、扫描页、图内文字、续表、子图与题注格式问题），新增迁移 [0003_spacing_rule_severity.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/alembic/versions/0003_spacing_rule_severity.py) 将行距/边距/核验类降级为 `warning`。 |
-| **Phase 7 违规明细全链路修复、图表/三线表/LaTeX 兼容与双盲验收**（本轮完成） | 1. **P0 排序、综合违规、原文对照与重解析**：[check_service.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/services/check_service.py) 废除随机 `uuid4` 排序改按 `(page, paragraph_index, severity, rule_code, id)` 稳定排序并支持 `reparse=True`；[evaluator.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/engine/evaluator.py) 新增 `merge_paragraph_violations` 合并同规则同段子问题；[rules_catalog.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/engine/rules_catalog.py) 清除页码/字数/摘要借用正文作 `excerpt`、补齐缺题注对象描述与 `BODY_TYPOGRAPHY` `highlight_excerpt`、修复 DOCX 无缓存 `PAGE` 域误报与中文论文纯西文/代码行字体口径。<br>2. **前端违规明细升级**：[ViolationDrawer.tsx](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/frontend/src/components/ViolationDrawer.tsx) 默认提供「按页面顺序」视图（同段多规则聚合 + `异常片段` 高亮），支持切回「按规则分组」，顶部新增「重新解析并检测」按钮。<br>3. **P1/P2 图表、三线表与 LaTeX 通用解析**：[pdf_parser.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/parsers/pdf_parser.py)、[base.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/parsers/base.py)、[utils.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/engine/utils.py) 重构三线表行容差聚类/宽列/双语表题/下置表题回溯；完善表格 vs 矢量图仲裁（保护宽幅问卷网格表、不误吞立体几何/架构图）；支持垂直切片图合并、矢量流程图多簇合并与侧边短标注吸收、跨页连体大图与跨页图题、1 行续表、同行并排左→右排序、3–4 行五号题注与多行章标题合并、正文提及过滤；全面兼容 LaTeX（`TeXGyreTermesX`、数学字体、算法伪代码三线框、参考文献悬挂 `[1]` 标签、18 pt 封面中文题目、双面打印纯白留白页）。<br>4. **全量验证**：PostgreSQL 18 全量 pytest **200 passed, 0 failed**（含真 LibreOffice / XeLaTeX 转换）；`pnpm --dir frontend build` **0 错误通过**；Dev 4 篇 + Holdout 3 篇全链路 5 项不变量全部为 **0**，Dev Golden 从 **19/44 提升至 43/44**。 |
+### 2.1 本轮新增/更新目录清单
 
-### 中文论文 7 篇实测结果（Dev 4 篇 + Holdout 3 篇盲测，`FJNU_MASTER_RULES`）
+| 路径 | 职责与状态 | 关键内容 |
+| :--- | :--- | :--- |
+| [PRD.md](./PRD.md) | 顶层产品真源 | v2.0 完整产品需求文档（18 章），含五阶段流程、8 类逆向异常、旧系统 16 项能力映射与已确认决策 `D-01`~`D-07` |
+| `docs/`（全 `draft`） | `agent-engineering v1.0` 标准层 | [INDEX.md](./docs/INDEX.md)、[ARCHITECTURE.md](./docs/ARCHITECTURE.md)（6 个逻辑模块）、[REQUIREMENT.md](./docs/REQUIREMENT.md)（`REQ-001`~`008` / `BR-001` / `CON-001` / `NFR-001`）、[FLOW.md](./docs/FLOW.md)（`FLOW-001`~`005`）、[DESIGN.md](./docs/DESIGN.md)（完整 L0–L3 前端哲学 + `ADR-001`~`002` + `PR-01`~`04` + `PR-UI-01@v1`）、[CRITERIA.md](./docs/CRITERIA.md)（12 行业务固定分母）、[frontend-v1.json](./docs/contracts/ui/frontend-v1.json)、[standard.lock.json](./docs/standard.lock.json) |
+| `specs/` | `blueprint-handoff` 单一事实源 | [ia-routes.json](./specs/ia-routes.json)（3 端 · 7 页 · 16 态 · 21 项固定交互分母）、[design-tokens.json](./specs/design-tokens.json)（OKLCH/sRGB 色板与断点）、[flows.json](./specs/flows.json)（双轨状态机、软约束默认参数与种子人物） |
+| `prototype/` | 定稿三角色 Notion 桌面工作台原型 | [index.html](./prototype/index.html)（`[data-capture-root]` 物理隔离）、[tokens.css](./prototype/styles/tokens.css)（由 `sync-tokens.mjs` 自动同步）、[workspace.css](./prototype/styles/workspace.css)、[app.js](./prototype/app.js)、[icons.js](./prototype/icons.js)、[seed.js](./prototype/data/seed.js)；`prototype/sample/` 为前期定调独立样张（已从 `computeBuildId()` 排除） |
+| `scripts/` | 蓝图同步、采集、校验与导出脚本 | [meta.mjs](./scripts/meta.mjs)（内容寻址 `build_id` / `spec_rev`，不混入 `git HEAD`）、[sync-tokens.mjs](./scripts/sync-tokens.mjs)、[capture.py](./scripts/capture.py)、[check-pr01.mjs](./scripts/check-pr01.mjs)、[check-pr06.mjs](./scripts/check-pr06.mjs)、[check_pr07.py](./scripts/check_pr07.py)、[export-report-assets.mjs](./scripts/export-report-assets.mjs) |
+| `handoff/` | 纯机器契约与截图包 | [manifest.json](./handoff/manifest.json)（`build_id=build-552ec7b950d5` · `spec_rev=6dc9d576f293ebe2`）、[acceptance-checklist.json](./handoff/acceptance-checklist.json)（21/21 覆盖率 100%）、`screenshots/`（16 张 `1440×900` 纯净 PNG）、`assets/favicon.svg` |
+| `report/` | 同源汇报与 XMind 导出资产 | [ia-mindmap.md](./report/ia-mindmap.md)（可直接导入 XMind）、[screenshots-index.md](./report/screenshots-index.md)（分模块覆盖率汇总 + 全量 16 态截图明细） |
+| `harness/` | `project-harness v3.0 Lite` | [config.json](./harness/config.json)、[TASK_SEQUENCE.md](./harness/TASK_SEQUENCE.md)（`GAP-01`~`GAP-04` 与 `S0`~`S3` 全 `OPEN`）、[progress-log.md](./harness/progress-log.md)、[REVIEW.md](./harness/REVIEW.md)、[INDEX.md](./harness/INDEX.md) |
 
-> 样本存放于 `.gitignore` 忽略的 `input/caj/` 与 `input/pdf/`；新增的 4 篇 `.caj` 均已无损转为 `repaired=False` 的标准 PDF（含入选优秀论文名单的 LaTeX 参考基准 `吴立钊.pdf`）。
+### 2.2 已确认的 7 项核心产品决策（`D-01`~`D-07`）
 
-| 分组 | 样本论文 | 页数 | Error / Warning（修复前 → 后） | 已绑定图/表（修复后） | 5 项不变量违例 | 视觉核验说明 |
-| :--- | :--- | ---: | ---: | ---: | ---: | :--- |
-| Dev | `上官慧华.pdf`（数学教育/Word） | 101 | 270/13 → 180/9 | 57 / 10 | **0** | p.38 垂直切片与跨页连体图、p.46 正方体矢量图与 `图4-10/4-11` 顺序、p.81 章标题页眉通过 |
-| Dev | `王飞扬.pdf`（光学工程/Word） | 90 | 251/6 → 43/6 | 54 / 14 | **0** | p.73 标准三线表 `表5-3`、p.41 3–4 行双语图题、p.17 公式编号全部通过 |
-| Dev | `卢诗谕.pdf`（音乐教育/Word） | 127 | 294/23 → 240/23 | 39 / 6 | **0** | p.64 1 行跨页续表识别为续表；真外括号题注、偶数页页眉、分类文献召回 100% |
-| Dev（优论基准） | `吴立钊.pdf`（计算机/LaTeX） | 100 | 2,180/83 → 375/80 | 21 / 12 | **0** | 封面题目、英文摘要字体、LaTeX 公式/算法框/参考文献悬挂标签、纯白留白页全修通 |
-| Holdout（盲测） | `刘紫玲.pdf`（海洋可视化/Word） | 88 | 193/11 → 36/11 | 56 / 16 | **0** | 首轮未见即绑定 56/57 图 + 16/16 表；中文论文纯代码行放行后误报清零 |
-| Holdout（盲测） | `陈诚.pdf`（公共管理/Word） | 73 | 203/10 → 179/10 | 4 / 3 | **0** | p.33 下置表题 `表3-1` 准确检出 `table_below` |
-| Holdout（盲测） | `谢琳璇.pdf`（体育心理/Word） | 130 | 389/13 → 98/13 | 13 / 57 | **0** | 首轮即框出 57 张 SPSS 多级表头三线表；收口问卷网格表后 Error 降 74.8% |
-
----
-
-## 3. 下一阶段优先待解决问题（本轮暂不处理）
-
-### P0-1：内嵌原生 PDF 阅读器（替换当前 PDF 的 HTML 段落模拟渲染）
-- **现状与问题**：
-  - 当前修订工作台 [RevisionWorkspace.tsx](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/frontend/src/components/RevisionWorkspace.tsx) 对 `.pdf` 论文依旧复用 [DocxReaderEditor.tsx](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/frontend/src/components/DocxReaderEditor.tsx) 的结构化 HTML 段落流渲染逻辑。
-  - 在 HTML 模拟渲染下，PDF 中的所有插图仅显示 `插图 （图像区域）` 占位文案，表格仅显示 `表格结构单元` 占位条与散落单元格文本，**用户完全无法在页面上看到真实的图片、图表与原版排版**，也无法直观核对规则违规是否对应原稿位置。
-- **下一阶段目标方案**：
-  1. **后端原件流接口**：新增只读 PDF 原件接口（如 `GET /api/v1/papers/{paper_id}/source` 或 `GET /api/v1/revisions/{session_id}/source-pdf`，支持 `Range` 请求与 `application/pdf` 响应头），直接返回 `paper.storage_path` 中的原始 PDF。
-  2. **前端内嵌 PDF 阅读器组件**（如新建 `frontend/src/components/PdfNativeViewer.tsx`，基于 `pdfjs-dist`）：
-     - 按页虚拟化/懒加载渲染原生 PDF Canvas（含缩放、页码跳转、缩略/连续滚动）；
-     - 在每页 Canvas 上叠放透明 SVG/HTML **坐标高亮层（Overlay）**，直接读取 `ViolationLocation.bbox`（PDF 点坐标 `pt` 映射到当前缩放视口）绘制可点击高亮框；
-     - 与右侧 [RulebookPanel.tsx](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/frontend/src/components/RulebookPanel.tsx) 双向联动：点击规则锚点（`P.N` / `第 M 段`）自动滚动到原生 PDF 对应页并闪烁高亮对应 `bbox`；点击高亮框弹出对应违规明细与改写建议。
-     - `.docx` 保持现有可编辑 HTML 画布（或支持切换预览 LibreOffice 转换后的 PDF）。
-
-### P0-2：图表渲染异常与 ECharts 图片无法识别
-- **现状与用户验收反馈**：
-  1. **前端图表渲染问题**：阅读器与详情页中对图表（含 PDF 插图/矢量图与 DOCX 嵌入式图片/Excel Chart）均缺少真实图像预览，导致用户看到图表区域无法可视化核验。
-  2. **ECharts 导出图片无法识别**：在真实验收中，使用 ECharts 生成并插入论文的可视化图表图片（如 `input/pdf/基于ECharts的海洋数据可视化平台设计_刘紫玲.pdf` 及同类 ECharts 截图/矢量导出图）存在无法识别或图表边界/渲染异常的情况。
-- **下一阶段排查与修复切入点**：
-  1. 结合 P0-1 的原生 PDF 阅读器 + 视觉 Overlay，逐页核查 `刘紫玲.pdf`（及同类含 ECharts 图表论文）的 PDF 底层对象结构（`page.get_images(full=True)`、`page.get_image_info(xrefs=True)`、`Form XObject` 嵌套图像、透明蒙版 `SMask`、`page.get_drawings()` 矢量柱/折线/饼图、图内 ECharts 坐标轴与图例文本、以及被误判为装饰图或被 `image_boxes` 尺寸/覆盖率过滤掉的 ECharts 图片）。
-  2. 排查 `pdf_parser.py` 中 `_objects()`、`_body_graphics()`、`_is_drawing_container()`、`_combine_subfigures()` 对 ECharts 多图层/带白底/带渐变背景/SVG 转 PDF 矢量图的过滤与聚合边界，补齐 ECharts 图表专项 Golden 页面标注与回归测试。
-  3. 同步解决 DOCX 嵌入式图片/Chart 的前端真实缩略图渲染与 PDF 详情卡片中的图表裁切预览（如后端按 `page` + `bbox` 提供按需裁切图或由前端原生 PDF 渲染层直接呈现）。
-
-### P1：盲测复核记录的 3 处残余解析小边角
-1. `谢琳璇.pdf` p.32 正文以「`表现、领导力和团队参与...`」起段，因 `^表` 后紧跟汉字被宽松兜底题注正则误命中（需收紧 [base.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/parsers/base.py) 中文无数字题注匹配）。
-2. `陈诚.pdf` p.33 表题下置的三线表最底行因紧贴表题被漏包 1 行（[pdf_parser.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/parsers/pdf_parser.py) 向上回溯三线表底线容差微调）。
-3. `吴立钊.pdf` p.10 流程图左上角最顶行 `模型聚合阶段：` 仍留有 1 条 9 pt 正文排版提示（紧贴图顶短标签的连通块扩展）。
-
-### P2：中长期既有待办
-1. **多 LLM 模型效果对比（DeepSeek vs OpenAI vs Gemini）**：在真实学位论文上对比关键词精简、摘要去引用、参考文献补全及自然语言指令遵循的准确率与耗时。
-2. **外语专业全英文学位论文模板**：为外语专业硕博论文增补英文排版与字数规则模板（解耦中文正文宋体要求）。
-3. **工程文档补齐**：按需补充根目录 `README.md` 与 `TEST-PLAN.md`。
+| 编号 | 决策主题 | 已确认口径 |
+| :--- | :--- | :--- |
+| **D-01** | 正式提交准入与逾期策略 | 任务可配置软约束：默认允许带未关闭 Issue 提交并在快照中如实记录；逾期默认禁止，教秘可按人授宽限并打「逾期」标记 |
+| **D-02** | 最终评审退回重交 | 支持单层退回重交（通过 / 退回修改 / 不通过），保留历史记录，重交后自动回到导师终评队列 |
+| **D-03** | 旧 Phase 5 在线 DOCX 修订工作台 | 保留为学生端 `.docx` 独立辅助工具，不绑进 MVP 协作主干 |
+| **D-04** | 指导老师与最终评审老师关系 | MVP 默认由班级导师兼任终评，数据模型预留独立 `reviewer` 字段支撑二期盲审/交叉评审 |
+| **D-05** | 规范发布后变更策略 | 任务发布冻结不可变规范快照；教秘修改生成新版本，历史提交保留原依据，未提交工作空间可复用 `parsed_ir` 免重传重判 |
+| **D-06** | 首期认证与人员入驻 | 平台本地账号 + 班级邀请码 / CSV 名单导入（不对接学校 CAS 与教务系统） |
+| **D-07** | 前端视觉题材与已拍板设计基线 | `saas-editorial-workspace`（**Notion 桌面三栏工作台气质**：温润石膏左树栏 × 纯白居中论文画布 × 柔暖右检查器轨 × 墨黑唯一主 CTA × 图标优先单行顶栏，详见第 3 节） |
 
 ---
 
-## 4. 后端 API 精确契约速查
+## 3. 已拍板的前端设计基线与反例约束（供 `frontend/src/` 重构直接承接）
 
-Schema 源文件：[rules.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/schemas/rules.py)、[checks.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/schemas/checks.py)、[revisions.py](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/backend/app/schemas/revisions.py)
+本轮用户已确认 [prototype/](./prototype/index.html) 与 [DESIGN.md](./docs/DESIGN.md) 中的最终前端设计基线，后续在 `frontend/src/`（React + Vite + pnpm）实施时必须严格继承，不得退回旧版 v1 或早期平庸表格感：
 
-- `GET /api/v1/health` → `{ status: "ok" | "unavailable", database: "connected" | "unreachable" }`
-- `GET /api/v1/rule-sets` → `RuleSetResponse[]`
-- `GET /api/v1/rule-sets/{rule_set_id}` → `RuleSetDetail`
-- `POST /api/v1/rule-sets` → `RuleSetCreate` → `201 RuleSetDetail`
-- `PATCH /api/v1/rule-items/{rule_item_id}` → `{ enabled?, severity?, params? }` → `RuleItemResponse`
-- `POST /api/v1/batches/check`（`multipart/form-data`）：`files`, `rule_set_id`, `batch_name?` → `201 BatchDetail`
-- `GET /api/v1/batches` → `BatchSummary[]`
-- `GET /api/v1/batches/{batch_id}?verdict=pass|fail|error&q=...` → `BatchDetail`
-- `GET /api/v1/check-runs/{run_id}` → `CheckRunDetail`（`violations` 按页码→段序稳定排序，同规则同段已合并，`location` 含 `page_end?`、`highlight_excerpt?`、`bbox?`）
-- `POST /api/v1/papers/{paper_id}/recheck` → `{ rule_set_id: UUID, reparse?: boolean }` → `201 CheckRunDetail`
-- `GET /api/v1/stats/overview` → `StatsOverview`
-- `POST /api/v1/check-runs/{run_id}/revisions` → `201 RevisionSessionDetail`
-- `GET /api/v1/revisions/{session_id}` → `RevisionSessionDetail`
-- `PATCH /api/v1/revisions/{session_id}/paragraphs/{paragraph_index}` → `ParagraphEditRequest` → `ParagraphEditResponse`
-- `PATCH /api/v1/revisions/{session_id}/document-settings` → `DocumentSettingsRequest` → `RevisionSessionDetail`
-- `POST /api/v1/revisions/{session_id}/auto-fix` → `{ instruction?, rule_codes? }` → `RevisionSessionDetail`
-- `POST /api/v1/revisions/{session_id}/export/annotated-pdf` → `{ page_mode: "issues_only" | "full" }` → `AnnotatedPdfExportResponse`
-- `GET /api/v1/revisions/{session_id}/download/{kind}`（`kind`: `docx` | `annotated_pdf`）→ 文件下载流
+1. **Notion 桌面三栏层次（`100dvh` 独立滚动）**：
+   - 左栏 `236px` 温润石膏（`#F7F6F3` / `oklch(0.973 0.0041 91.4)`），图标树状导航 + 版本链 + 文档大纲，支持一键折叠；导师进入「连续终评」时左栏自动切换为待评队列（返回按钮回待办），彻底杜绝四栏挤压。
+   - 中栏纯白沉浸式主画布（`#FFFFFF`），顶部仅保留 **1 条 `44px` 单行标题栏**（严禁 4 层横条堆叠），正文区采用宋体衬线排印（`max-width: 780px`、行高 `1.82`）搭配学术三线表与行内柔和双轨高亮 + 左侧 `2px` 轻锚线 + 右侧图标锚点。
+   - 右栏 `368px` 柔暖检查器轨（`#FBFBF9` / `oklch(0.988 0.0024 91.4)`），学生端承接与正文双向联动的双轨批注卡（仅当前聚焦卡微浮，常规容器嵌套 `≤ 1` 无盒中盒），导师端承接 4 维度分段评分表与粘性底部「保存并进入下一篇」。
+2. **图标优先与零说教文案**：次要动作收口为 `28px` 线性 SVG 图标或原生 `[popover]` / `<dialog>`；每屏仅设 1 个墨黑（`#1C1B18`）实心主 CTA；严禁把 PRD 口径写成界面说教标语，严禁泄露内部编号（`UX-*`、`D-0*`、`REQ-*` 等）。
+3. **色彩无障碍实测底线**：全部前景色在全表面满足 WCAG AA（`≥ 4.5:1`），其中 `--status-warn` 已由 `#A8550B`（`L1` 上仅 `4.49:1`）修正为 `oklch(0.516 0.1269 53.4)`（`#9E4F08`，`L1` 上 `4.98:1`）；自动检测（靛蓝 `#3D4CB8`）与导师指导（黛青 `#136F63`）语义色独立于选中态，且视觉与文案严格隔离「自动格式检测（辅助）」与「导师最终评审（正式）」。
+4. **现代原生原语与真响应式**：先查 `modern-web-guidance`，优先原生 `<dialog closedby="any">`、`[popover]`、`@container`、标准细滚动条与降级方案；禁用 `100vw` 与组件散落裸色，三档视口（`390×844` / `768×1024` / `1440×900`）零横向溢出。
 
 ---
 
-## 5. 运行环境与日常启动命令
+## 4. 当前已实测通过的健康与蓝图校验基线（2026-12-06）
 
-1. **Docker PostgreSQL 18 容器**：
-   ```bash
-   docker compose up -d --wait
-   cd backend && .venv/bin/alembic upgrade head && .venv/bin/python -m app.db.seed
-   TEST_DATABASE_URL="postgresql+psycopg://paper_admin:paper_admin_dev@127.0.0.1:55432/paper_analyzer" backend/.venv/bin/pytest -q
-   ```
-2. **本地前后端启动命令**：
-   ```bash
-   # 后端 FastAPI（http://127.0.0.1:8000）
-   backend/.venv/bin/uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
-   # 前端 Vite（http://127.0.0.1:5173）
-   pnpm --dir frontend dev --host 127.0.0.1 --port 5173
-   ```
-3. **DeepSeek LLM 默认配置（`backend/.env`）**：未配置 `LLM_API_KEY` 时自动降级为确定性规则修复与文案；本机导出默认 `/opt/homebrew/bin/xelatex` 与 `/opt/homebrew/bin/soffice`。
+| 检查项 | 执行命令 | 实测结果 |
+| :--- | :--- | :--- |
+| **标准层索引与校验** | `standard_cli.py index --workspace . --apply` & `lint` | `index: ok` · `lint: ok`（已派生 `docs/contracts/ui/frontend-v1.json`） |
+| **Harness 严格自检** | `./harness/script/harness lint --strict` | `ok: true, errors: [], warnings: []`（`layout: lite, active: null`） |
+| **前端反 Slop / Token 预筛** | `standard_cli.py prescreen --workspace . --style saas-editorial-workspace --scan-root prototype` | `exit_code: 0`（`hard: 0, slop: 0, advisory: 0`） |
+| **蓝图多态纯净采集** | `python3 scripts/capture.py` | `16` 态 PNG · `21/21` 交互 100% 实测通过 · `demo_shell_count = 0` |
+| **PR-01 交接包完整性** | `node scripts/check-pr01.mjs` | `ok: true, exit_code: 0, checked_states: 16` |
+| **PR-06 构建与契约绑定** | `node scripts/check-pr06.mjs` | `ok: true, exit_code: 0`（`build-552ec7b950d5` / `6dc9d576f293ebe2`） |
+| **PR-07 三档视口零溢出** | `python3 scripts/check_pr07.py` | `ok: true, exit_code: 0, passed: 21/21, failures: []` |
+| **同源报告资产导出** | `node scripts/export-report-assets.mjs` | `ok: true`（导出 `report/ia-mindmap.md` 与 `report/screenshots-index.md`） |
+| **导出 PNG 人工视觉抽检** | `read_file` 抽检 5 张代表图（含解析失败、评分暂存、逾期宽限弹窗） | 无 Toast 遮挡、无顶栏折行、无文字重叠、无按钮裁切 |
+| **v1 后端自动化回归** | `backend/.venv/bin/pytest -q` | **204 passed, 0 failed**（前序核验基线，本轮未改动 `backend/`） |
+
+---
+
+## 5. 下一轮 Orchestrator 推荐首轮动作
+
+1. **先读真源（两跳定位，避免全量扫库）**：[docs/INDEX.md](./docs/INDEX.md) → [docs/DESIGN.md](./docs/DESIGN.md) → [harness/TASK_SEQUENCE.md](./harness/TASK_SEQUENCE.md) → [report/screenshots-index.md](./report/screenshots-index.md)。
+2. **可选：整理一次干净的基线 Commit**：当前工作区已完整沉淀 v2 PRD、标准层草案、Harness Lite、定稿原型与蓝图交接包（`PR-06` 为纯内容寻址，提交后仍持续通过），建议先按用户意愿决定是否做一笔基线提交再开 `S0` 开发。
+3. **补齐 `S0` 后端与领域契约并冻结（`ae-bootstrap`）**：
+   - 在 [docs/DESIGN.md](./docs/DESIGN.md) 补齐 `S0` 切片所需的 `API` / `DB` / `DTO` 机器契约（重点：账号与班级关系、不可变规范快照与解除 `degree_level`/福师大校验硬编码、个人工作空间与连续版本链、单篇异步分析与全链路鉴权）；
+   - 如需将前端 `PR-UI-01@v1` 纳入验收固定分母，同步在 [docs/CRITERIA.md](./docs/CRITERIA.md) 补充 UI 验收行；
+   - 向用户展示 **S0 冻结确认卡**，确认后运行 `standard_cli.py freeze --workspace . --slice S0 --apply` 增量冻结 `S0` 最小闭包（其余切片继续留 `draft`）。
+4. **启动 `S0` 垂直切片工程实现（`harness-sync` + `agy-coder`）**：
+   - 经 `harness-sync` 认领 `GAP-01`（`S0`），保持 `wip_limit = 1`；
+   - 后端业务代码、迁移、API、规则引擎解耦与回归单测委托 `agy-coder` 双会话（`impl` + detached worktree `audit`）；
+   - 前端在 `frontend/src/`（React + Vite + pnpm）按已拍板的 `specs/design-tokens.json`、`docs/DESIGN.md` 与 `handoff/` 视觉蓝图逐步替换为正式页面，接入真实 API。
+
+---
+
+## 6. v1 论文分析子系统保留基线、已知遗留与常用命令
+
+### 6.1 高价值可复用后端资产（实测 204 passed）
+
+| 模块路径 | 复用判断 | 关键约束（已在 `PRD.md` 第 13 节核实） |
+| :--- | :--- | :--- |
+| `backend/app/parsers/` + `schemas/ir.py` | 直接复用 | 覆盖 `.docx`/`.pdf` 双解析；Dev 4 篇 + Holdout 3 篇真实知网硕士论文（`上官慧华`/`王飞扬`/`卢诗谕`/`吴立钊`/`刘紫玲`/`陈诚`/`谢琳璇`）5 项不变量违例全为 0，Dev Golden 43/44；暂不支持全英文论文正文 |
+| `backend/app/engine/{evaluator,rules_catalog,utils}.py` | 复用 + 封装 | `evaluate()` 已与 DB 完全解耦；固定 21 条规则代码；需在 S0 解除 `degree_level IN ('master','doctor','general')` 及 `FJNU_RULES_BY_CODE` 校验硬编码，并为任务增加不可变规范快照 |
+| `backend/app/revisions/consolidator.py` | 抽离复用 | 已实现 `global` / `cluster` / `point` 规则书聚合，可直接作为 v2 自动纠错 Issue 聚合底座（规避单篇论文 36–375 条原始报错刷屏） |
+| `backend/app/services/paper_service.py` | 复用 + 扩展 | SHA-256 原子硬链去重落盘可直接复用；需在外层补工作空间与连续版本链元数据 |
+| `backend/app/revisions/{incremental,docx_fixer,latex_annotator}.py` | 隔离保留（D-03） | 保留为学生端 `.docx` 独立辅助工具，不绑进 MVP 主干；注意 `docx_fixer.py:108` 硬编码了福师大偶数页页眉，且 LibreOffice + XeLaTeX 占后端镜像约 2.2 GiB |
+
+### 6.2 v1 分析引擎已知遗留待办（归属 v2.1 深化，不阻塞 v2.0 MVP）
+
+- **P0-1 内嵌原生 PDF 阅读器**：MVP 阶段以 `parsed_ir` 结构化正文预览 + 页码/章节定位 + 原件下载保底，二期再补 `pdfjs-dist` + `bbox` 原生 PDF Overlay。
+- **P0-2 ECharts 图片识别与图表预览**：如 `input/pdf/基于ECharts的海洋数据可视化平台设计_刘紫玲.pdf` 中部分 ECharts 导出图存在漏检/边界异常。
+- **P1 3 处盲测小边角**：`谢琳璇.pdf` p.32 `^表` 正文误命中无数字题注、`陈诚.pdf` p.33 下置表题三线表漏最底行、`吴立钊.pdf` p.10 流程图顶行短标签误报。
+
+### 6.3 常用一键命令速查
+
+```bash
+# 1. 本地预览已拍板的三角色交互原型（含角色切换条；带 ?capture=1 进入纯净模式）
+python3 -m http.server 4173 --directory prototype --bind 127.0.0.1
+
+# 2. 复跑全量蓝图流水线（同步 Token -> Playwright 采集 -> PR-01/06/07 -> 导出 report/）
+node scripts/sync-tokens.mjs
+python3 scripts/capture.py
+node scripts/check-pr01.mjs
+node scripts/check-pr06.mjs
+python3 scripts/check_pr07.py
+node scripts/export-report-assets.mjs
+
+# 3. 标准层（docs/）与执行层（harness/）索引、预筛及严格校验
+/usr/bin/python3 -I ~/.gemini/config/plugins/agent-engineering/scripts/standard_cli.py index --workspace . --apply
+/usr/bin/python3 -I ~/.gemini/config/plugins/agent-engineering/scripts/standard_cli.py lint --workspace .
+/usr/bin/python3 -I ~/.gemini/config/plugins/agent-engineering/scripts/standard_cli.py prescreen --workspace . --style saas-editorial-workspace --scan-root prototype
+./harness/script/harness index --apply
+./harness/script/harness lint --strict
+./harness/script/harness status
+
+# 4. 启动 PostgreSQL 18 与运行后端既有 204 项测试
+docker compose up -d --wait
+backend/.venv/bin/pytest -q
+```

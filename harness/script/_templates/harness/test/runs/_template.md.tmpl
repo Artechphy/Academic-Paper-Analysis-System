@@ -1,0 +1,35 @@
+---
+doc_id: TEST_RUN
+layer: harness
+run_id: "{{RUN_ID}}"
+candidate_sha: "{{SHORT_SHA}}"
+build_id: "{{BUILD_ID}}"
+spec_rev: "{{SPEC_REV}}"
+batch: ""
+scope: "core"
+task_files: ["harness/test/tasks/_template.md"]
+log_meta: "harness/script/logs/{{META_BASENAME}}"
+exec_result: "pass" # pass | fail | partial
+analysis_verdict: "pending_analysis" # pending_analysis | verified | goodhart_risk | needs_audit | blocked
+updated_at: "{{DATE}}"
+---
+
+> 执行矩阵：[harness/TEST.md](../../TEST.md) · [跨界索引](../../INDEX.md) ｜ 标准分母：[docs/CRITERIA.md](../../../docs/CRITERIA.md)
+
+## 1. 执行摘要（机器回填）
+- **命令**：`./harness/script/harness check --tier smoke`
+- **构建与标准绑定**：`build_id={{BUILD_ID}}` ｜ `spec_rev={{SPEC_REV}}` ｜ `sha={{SHORT_SHA}}`
+- **原始证据**：`harness/script/logs/{{META_BASENAME}}`
+
+## 2. 任务与分母核对
+- **已执行任务**：（按实际归因填写，不得扩大覆盖范围）
+- **未执行 / 盲区说明**：无
+
+## 3. 测后反 Goodhart 分析（必填，标记 verified 前不得留空）
+1. **真实落盘与副作用**：核心写操作是否在真实依赖与独立读口核验了持久化终态，而非 Mock 或仅验 200？
+2. **覆盖范围与盲区**：本次验证依赖了哪些环境前提，哪些边界或负向场景尚未覆盖？
+3. **Skip / Flaky / 弱断言排查**：是否存在跳过、重试洗绿或削弱既有断言的情况？
+4. **反例泛化性**：若为缺陷修复复测，修复是否具备泛化性而非针对单一样本特判？
+
+## 4. 结论与流转
+- **后续动作**：进入验收汇总 / 补充任务卡 / 触发 `Codex audit`（G4）/ 按 B-C-D 回流 `docs/`

@@ -1,0 +1,41 @@
+{
+  "build_inputs": {
+    "exclude": [
+      "**/__pycache__/**",
+      "**/*.pyc",
+      "backend/storage/**",
+      "input/**"
+    ],
+    "include": [
+      "backend/app/**",
+      "backend/alembic/**",
+      "frontend/src/**",
+      "docs/**",
+      "harness/checks/**"
+    ]
+  },
+  "checks": [],
+  "enabled_capabilities": [],
+  "extractors": [],
+  "layout_version": 3,
+  "mode": "lite",
+  "modules": {
+    "MOD-ANALYZER@v1": "backend/app/engine",
+    "MOD-AUTH@v1": "backend/app/modules/auth",
+    "MOD-ISSUE@v1": "backend/app/modules/issues",
+    "MOD-REVIEW@v1": "backend/app/modules/reviews",
+    "MOD-SPACE@v1": "backend/app/modules/workspaces",
+    "MOD-TASK@v1": "backend/app/modules/tasks"
+  },
+  "scaffold": {
+    "ci": true,
+    "date": "2026-12-06",
+    "frontend": true,
+    "frontend_dir": "frontend",
+    "frontend_port": 5173,
+    "githooks": true,
+    "pkg_manager": "pnpm",
+    "project_name": "校园论文分析与协作平台",
+    "pw_browser": "chrome"
+  }
+}

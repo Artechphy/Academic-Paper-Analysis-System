@@ -1,0 +1,24 @@
+import type { Page, TestInfo } from '@playwright/test';
+
+type AcceptanceCheckpoint = {
+  acc: string;
+  step: string;
+  observe: string;
+  assertions?: string[];
+  fullPage?: boolean;
+};
+
+export async function captureAcceptance(
+  page: Page,
+  testInfo: TestInfo,
+  { acc, step, observe, assertions = [], fullPage }: AcceptanceCheckpoint,
+): Promise<void> {
+  if (/^(0|false|off)$/i.test(process.env.HARNESS_CAPTURE_ACCEPTANCE?.trim() ?? '')) return;
+
+  const body = await page.screenshot({ animations: 'disabled', fullPage });
+  await testInfo.attach(`acceptance:${acc}:${step}`, { body, contentType: 'image/png' });
+  testInfo.annotations.push({
+    type: 'harness-acceptance',
+    description: JSON.stringify({ acc, step, observe, assertions }),
+  });
+}

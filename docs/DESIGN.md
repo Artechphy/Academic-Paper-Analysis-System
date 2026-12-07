@@ -1,0 +1,414 @@
+---
+doc_id: DESIGN
+layer: standard
+title: 校园论文分析与协作平台 设计基线、SDD 契约与边界承诺
+updated_at: "2026-12-06"
+---
+
+# DESIGN — 校园论文分析与协作平台 设计基线、SDD 契约与边界承诺
+
+> 本文件归属 **标准层（`docs/`）**，定义边界承诺（`PR-*`）、关键架构决策（`ADR-*`）、三行锚头基线 UML 及后续切片冻结的 SDD 契约（`API/DB/UI` 契约将在软件设计阶段按切片补齐）。
+
+## 前端主导设计哲学与任务工学契约（S0 定调草案）
+
+> 遵循 `agent-engineering` 的 `L0–L3` 主导设计哲学协议：本项目不直接命中 5 份内置预设（禁止混拼预设），按真实教学协作场景推导自定义 `directed` 宪章。所有条款与衍生 UI 契约当前保持 `draft`，待 S0 原型视觉基线收敛后与 S0 后端契约一并冻结。
+
+- **选定风格与模式**：`style_id: saas-editorial-workspace`（Notion 桌面工作台气质 · 温润石膏三栏层次 × 墨黑唯一主控 × 图标优先） · `mode: directed`
+
+### L0 · 物理场景与任务心智（追溯 `REQ-001@v1`~`REQ-008@v1`、`BR-001@v1`、`CON-001@v1`）
+
+1. **物理使用现场**：
+   - **学生**：宿舍/图书馆笔记本（`1280–1440px` 为主，偶发平板/手机核对进度与收反馈），截止日前高焦虑、高频外部改稿后回传复检（`FLOW-002@v1`）。
+   - **导师**：办公室/居家桌面端，终评窗口内**连续 1–3 小时批量评阅数十篇论文**（`FLOW-004@v1`），对眼部疲劳、跨页断流与误丢评语草稿零容忍。
+   - **教秘**：办公桌面端高频核对认领/交付/终评进度、处理宽限与导出汇总表（`FLOW-001@v1`、`FLOW-005@v1`），追求一眼识别缺口且零手工二次汇总。
+2. **使用频次与熟练度**：导师与教秘在学期节点呈**阶段性高频专业工具**特征（优先扫读吞吐、肌肉记忆与最少点击）；学生呈**短周期高频迭代**特征（单篇反复上传 `v1..vN` 对照 Issue，要求零学习成本直达下一步）。
+3. **首要认知风险**：① 将「自动格式检测通过/合规率」误当成「导师最终评审通过/学术成绩」（违背 `BR-001@v1`）；② 混淆过程草稿与不可变正式交付快照、规范升版后误判历史依据、或在缺少原文定位依据下误操作（违背 `PR-01@v1`、`PR-04@v1`）；③ 导师连续终评断流丢草稿，或学生被未回复人工 Issue 阻塞后续改稿与自检（违背 `FLOW-003@v1`、`FLOW-004@v1`）。
+4. **屏幕唯一主角（Hero Object）**：**当前论文任务的双轨状态与唯一待办行动**——学生端聚焦「当前版本 + 双轨 Issue + 下一步动作」；导师端聚焦「依据（论文/自动摘要/历史 Issue）与终评表单同屏作业面」；教秘端聚焦「任务实时进度漏斗与缺口名单」。
+5. **排除语境（Anti-fit）**：排除 WPS 文档审阅台拟物界面、旧版 v1 暖米白+暗海军蓝单页工作台、传统冷蓝重框后台表格、暗黑霓虹运维控制台与 C 端卡片营销官网。
+
+### L1 · 可证伪设计哲学公理（4 条带放弃代价的硬取舍）
+
+1. **双轨语义隔离优先于单指标爽感（承接 `BR-001@v1`、`PR-04@v1`）**：我们优先保证**自动格式检测（辅助排错）与导师最终评审（正式结论）在空间分区、状态编码与动作语义上彻底隔离**，即使代价是主动放弃**大号“总分/通过率仪表盘”的一秒爽感**；体现在界面结构上表现为**工作空间顶栏、列表行与终评页始终分列展示两轨状态，自动检测结果永不驱动终评状态色或替代终评结论**。
+2. **桌面工作台三栏层次与连续作业流优先于平庸 Web 表格或重卡片装饰（承接 `FLOW-002@v1`、`FLOW-004@v1`）**：我们优先保证**桌面端沉浸式阅读对照与导师连续终评零断流**，即使代价是主动放弃**多层堆叠 Web 顶栏、厚重卡片套卡片或整页浏览器长滚布局**；体现在界面结构上表现为**全屏 `100dvh` 独立滚动三栏桌面壳（可折叠温润石膏左树栏 + 纯白居中论文画布 + 可折叠柔暖右检查器轨），正文区与批注轨双向联动定位，常规容器嵌套深度 `≤ 1`（无盒中盒），导师终评自动折叠全局导航并单页一键「保存并进入下一篇」**。
+3. **图标优先极简顶栏与同屏依据优先于文字按钮堆叠（承接 `REQ-003@v1`、`REQ-005@v1`、`REQ-006@v1`）**：我们优先保证**首屏低镀铬、行动明确与正文呼吸感**，即使代价是主动放弃**在顶栏和列表里铺满大号文字按钮与说教式标语**；体现在界面结构上表现为**主画布顶部收拢为单条 `44px` 桌面标题栏，次要控件统一使用 `28px` 线性图标按钮（带 tooltip 与原生 `popover`/`<dialog>` 承接详情），全屏仅设 1 个紧凑墨黑实心主 CTA；每条 Issue 及关闭动作同屏锚定版本号与正文高亮/页码摘录**。
+4. **双轨并行与容错透明优先于强序步骤条简化（承接 `REQ-005@v1`、`REQ-006@v1`、`PR-03@v1`）**：我们优先保证**局部异常（解析失败 `error`、定位「待确认」、导师暂未回复）如实外显且不阻塞并行工作**，即使代价是主动放弃**“全绿逐步解锁下一步”的线性向导条**；体现在界面结构上表现为**解析失败与格式违规分态渲染且绝不覆写上一有效版本，自动纠错与导师人工 Issue 以独立来源编码并列筛选、互不锁死操作入口**。
+
+### L2 · 五轴信息密度标定、容器预算与 3 秒眼动读序契约
+
+- **五轴标定**：`空间密度 7/10` · `时间密度 8/10` · `版式变异 2/10` · `色彩投入 Restrained（≥85% 静默中性基底 + ≤5% 单一交互强调色）` · `动效性格 2/10（120–160ms cubic-bezier(0.2, 0, 0, 1)，强制响应 prefers-reduced-motion）`
+- **容器与镀铬预算**：采用 `100dvh` 桌面单视口应用壳，三栏各自独立细滚动条；桌面 `1440×900` 下左侧可折叠树状侧栏 `236px`（`--surface-sidebar`）、居中纯白文档画布 `max-width: 780px`（`--surface-canvas`）、右侧可折叠检查器轨 `368px`（`--surface-inspector`），顶部单行上下文标题栏固定 `44px`，禁用多层横条堆叠；常规容器嵌套深度 **`≤ 1`**（检查器轨内仅当前聚焦批注卡允许极轻单层微浮阴影，绝不允许盒中盒），重投影严格限定于顶层 `<dialog>`、`[popover]` 与 Toast。
+- **3 秒眼动读序契约**：
+  - **`0.5s`（第一眼锚点）**：工作空间顶部的**「版本与规范快照双轨状态脊」**及右侧**唯一墨黑实心主 CTA**（首页直落最高优先级待办主操作）。
+  - **`3s`（结构扫描 3 问）**：首屏不滚动即可确认：① 当前所在任务、论文版本与不可变规范快照；② 自动格式检测与导师最终评审各自状态；③ 下一步唯一主行动入口。
+  - **`15s`（深度作业）**：点击具体 Issue、版本链、规范变更或终评评分维度时，在主从分栏、原生 `popover` 或 `<dialog>` 中渐进披露原文摘录、规则依据与操作表单，不抢占 `0.5s` / `3s` 层级。
+
+### 任务工学硬底线（Strict）、唯一视觉记忆点与专属反例
+
+- **任务工学硬底线（违背即判 `Important`）**：
+  1. **三角色统一办事入口与唯一主按钮**：首页基于真实状态直达「发现 → 理解 → 处理 → 反馈」且零重复录入；每项待办与视图顶栏仅设 1 个墨黑实心主 CTA（草稿期主按钮为上传/复检而非与正式提交并列实心）。
+  2. **双轨硬隔离**：自动格式检测（辅助）与导师最终评审（正式）在文案、状态域与动作流上物理隔离，严禁将格式通过率换算或展示为终评结论。
+  3. **导师连续终评心流**：支持同屏查阅论文依据/摘要/历史 Issue/评审标准、分维度一键评分、评语实时暂存、单次点击「保存并进入下一篇」，待评项默认无预选结论、提交前强制校验必填项。
+  4. **高危与跨权威写边界护栏**：正式提交、规范升版、退回修改、宽限授权等不可逆/跨写权操作强制绑定原生 `<dialog>` 二次确认与独立回执；关闭人工 Issue 同屏可核验原文/数据依据。
+  5. **多端零溢出与无障碍底线**：`390×844` / `768×1024` / `1440×900` 三档视口零横向溢出；禁用 `100vw`；正文、元数据、状态色与来源编码在 `L0`/`L1`/`L2` 与选中浅底上对比度均 **≥ 4.5:1**（禁止通过降低 `opacity` 表现已关闭项）；可见 `:focus-visible`；悬停样式包在 `@media (hover: hover)` 内；完整覆盖空态/加载态/解析失败态/违规态/已退回或宽限态。
+- **全页唯一视觉记忆点**：单行 `44px` 桌面顶栏中的**「紧凑双轨状态脊」**（`检测 N 待修 | 终评 状态`）+ 正文与右栏**双向联动的双轨原文批注对照**（左缘 `2px` 轻锚线 + 柔和行内高亮 + 右缘图标锚点 + 右栏可展开检查器卡）。
+- **专属反例清单（Anti-Patterns）**：
+  - ❌ 顶部多层 Web 横条堆叠（面包屑 + 摘要横幅 + 多级 Tab + 筛选条连叠吃掉首屏）；
+  - ❌ 满屏大号文字按钮或直接把 PRD 规范口径贴成界面说教标语；
+  - ❌ 盒中盒（带边框容器内再嵌带边框子卡片）、厚重彩色左侧竖条卡片或静态四边闭合彩色选中框；
+  - ❌ 三栏均质纯平无层次（把桌面工作台画成全宽 1px 线框电子表格）或导师终评四栏硬挤压；
+  - ❌ 胶囊标签泛滥（常规状态须用 `6px` 实心圆点 + 图标/文字，禁止单条目 `≥ 2` 高饱和胶囊）；
+  - ❌ 面向终端用户的界面文案泄露内部工程编号（`UX-*`、`D-0*`、`EX-0*`、`FR-*`、`BR-*`、`REQ-*`）；
+  - ❌ 组件中散落裸 hex/裸色值，或使用 `100vw` 引发横向溢出。
+
+### L3 · 派生语义令牌与现代原生工艺规划（由 L0–L2 编译，不反向主导）
+
+- **色彩与三栏表面层次（OKLCH 权威规划，括号为对应 sRGB 参考；已核验全部前景色在全部表面上 WCAG AA ≥ 4.5:1）**：
+  - **三栏温润石膏阶梯**：`--surface-sidebar: oklch(0.973 0.0041 91.4)`（`#F7F6F3`，可折叠左树栏）、`--surface-inspector: oklch(0.988 0.0024 91.4)`（`#FBFBF9`，右批注/检查器轨）、`--surface-canvas: oklch(1 0 0)`（`#FFFFFF`，核心主文档与作业画布）、`--surface-subtle: oklch(0.952 0.0068 88.0)`（`#F1EFEA`，轻量版本胶囊/槽位）、`--border-hairline: oklch(0.934 0.0072 91.4)`（`#EBE9E3`）、`--border-subtle: oklch(0.905 0.0098 91.4)`（`#E2DFD7`）、`--border-strong: oklch(0.835 0.0128 91.4)`（`#CCC8BE`）。
+  - **文字与唯一主控**：`--text-primary: oklch(0.222 0.0059 91.6)`（`#1C1B18`）、`--text-secondary: oklch(0.431 0.0116 93.7)`（`#525049`）、`--text-muted: oklch(0.475 0.0131 89.8)`（`#5F5C54`）；唯一实心主 CTA `--cta-bg: oklch(0.222 0.0059 91.6)`（墨黑，`#1C1B18`）配 `--text-inverse: oklch(1 0 0)`（`17.22:1`）。
+  - **单一交互点缀（学术黛青）**：`--accent-primary: oklch(0.446 0.0768 233.4)`（`#1F5B78`）、`--accent-soft: oklch(0.963 0.0085 225.1)`（`#EDF4F7`）、`--accent-text: oklch(0.380 0.0662 233.4)`（`#164860`）。
+  - **状态与双轨来源语义（与选中态视觉解耦）**：`--status-ok: oklch(0.471 0.0967 157.4)`（`#1E6B45`）、`--status-warn: oklch(0.516 0.1269 53.4)`（`#9E4F08`，`L1` 上 `4.98:1`）、`--status-danger: oklch(0.502 0.1798 23.9)`（`#B4232C`）；来源编码 `--track-auto: oklch(0.470 0.1699 272.1)`（`#3D4CB8`，自动检测）与 `--track-manual: oklch(0.488 0.0826 181.5)`（`#136F63`，导师指导），配套低透明度正文高亮底色（`9–10%` 常规 / `18–20%` 选中态）。
+- **排印、图标与数字语法**：分离「软件控件」与「论文正文」字族——UI 控件用 `"Inter", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif`；论文正文预览用 `"Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif`（行高 `1.82`）；版本号、页码、规则码、时间戳与表格数据用 `"JetBrains Mono", ui-monospace, monospace` + `font-variant-numeric: tabular-nums`；极简 `1.65px` 线性 SVG 图标贯穿导航、顶栏、属性行与检查器控件；属性区采用 Notion 风格无框双列属性行。
+- **几何工艺与现代原生原语**：同心圆角（`4px` / `6px` / `8px` / `12px`）；桌面图标热区 `≥ 28px`（移动端 `≥ 36–44px`）；标准 `scrollbar-width: thin` 与 `scrollbar-color`（含 WebKit 降级）；优先原生 `<dialog closedby="any">`、`[popover]`、`@container`、`:focus-visible` 与 `@media (hover: hover)`。
+
+## ADR-001@v1 复用既有论文分析引擎为内聚子系统
+<a id="adr-001-v1"></a>
+状态：frozen
+依赖：MOD-ANALYZER@v1,REQ-002@v1,REQ-005@v1
+
+决策内容：保留既有文档解析器、21 条数据驱动规则引擎与规则书聚合能力，封装为平台内聚的 `MOD-ANALYZER@v1` 子系统，按任务规范快照动态执行，不为每项任务独立部署分析引擎；将规则书聚合（`global`/`cluster`/`point`）作为自动纠错 Issue 的收敛底座，避免单篇论文产生数百条原始违规刷屏。
+
+决策问题：明确任务规范快照、工作空间版本与分析子系统之间的逻辑写边界
+绑定模块路径：MOD-TASK@v1,MOD-SPACE@v1,MOD-ANALYZER@v1
+关联边界规则：PR-01@v1,PR-05@v1
+```mermaid
+flowchart LR
+    T["MOD-TASK@v1\n冻结不可变规范快照"] -->|"只读快照版本"| A["MOD-ANALYZER@v1\n解析与规则书聚合"]
+    S["MOD-SPACE@v1\n维护不可变论文版本链"] -->|"版本文件或已有解析快照"| A
+    A -->|"结构化分析记录与聚合项"| S
+```
+
+### 契约 contracts/dto/analyzer-boundary-v1.json
+```json
+{
+  "kind": "dto",
+  "owner_ref": "ADR-001@v1",
+  "rule_refs": ["PR-01@v1", "PR-05@v1"],
+  "body": {
+    "from_mod": "MOD-SPACE@v1",
+    "to_mod": "MOD-ANALYZER@v1",
+    "public_entry": "app.engine.subsystem.analyze_snapshot",
+    "allowed_fields": [
+      "file_name",
+      "file_ext",
+      "file_bytes",
+      "parsed_ir",
+      "parse_status",
+      "parse_error",
+      "spec_snapshot_rules",
+      "verdict",
+      "score",
+      "error_count",
+      "warning_count",
+      "passed_rules_count",
+      "skipped_rules_count",
+      "duration_ms",
+      "violations",
+      "rulebook_entries"
+    ],
+    "forbidden_imports": [
+      "app.modules.auth",
+      "app.modules.tasks",
+      "app.modules.workspaces",
+      "app.modules.issues",
+      "app.modules.reviews",
+      "app.db.seed.FJNU_RULES_BY_CODE"
+    ],
+    "authoritative_writer": "MOD-ANALYZER@v1 仅输出纯结构化分析结果与规则书聚合项，严禁直接写 users、paper_tasks、paper_workspaces 或终评表",
+    "error_map": {
+      "PARSE_ERROR": "返回 parse_status=failed、verdict=error 与可读 parse_error，不抛未捕获异常且不覆写历史有效版本",
+      "INVALID_RULE_CODE": "抛出校验错误并映射为 HTTP 422",
+      "UNSUPPORTED_EXT": "抛出校验错误并映射为 HTTP 422"
+    }
+  }
+}
+```
+
+## ADR-002@v1 规范快照不可变与跨版本规则级对账边界
+<a id="adr-002-v1"></a>
+状态：draft
+依赖：MOD-TASK@v1,MOD-ISSUE@v1,REQ-002@v1,REQ-006@v1
+
+决策内容：禁止原地修改已被已发布任务引用的规范项，规范调整统一采用新版本快照并支持免重传重判；面向外部编辑重传后的段落偏移漂移，自动 Issue 对账在 MVP 阶段对全局/聚合类规则采用确定性规则级匹配，对单点类规则在定位不确定时显式标注「待确认」，禁止伪造跨版本精确匹配结果。
+
+## PR-01@v1 任务规范快照不可变与历史可复现承诺
+<a id="pr-01-v1"></a>
+状态：frozen
+依赖：REQ-002@v1,MOD-TASK@v1
+承诺：任务发布后绑定的规范快照不可原地篡改，后续模板编辑或规范升版不破坏任何历史分析与正式交付依据
+普通反例：非法规则参数、未知规则代码或空快照配置返回退出码 1
+核心击穿：原地修改模板导致已发布任务快照或历史交付判定依据漂移返回退出码 2
+缺证：数据库未就绪或规范快照查询读口不可达返回退出码 3
+
+## PR-02@v1 跨角色权限隔离与过程草稿隐私承诺
+<a id="pr-02-v1"></a>
+状态：frozen
+依赖：REQ-001@v1,CON-001@v1,MOD-AUTH@v1
+承诺：所有读写入口强制校验角色与教学归属关系，严格隔离同班学生数据、非负责导师数据及教秘对未正式提交草稿的访问
+普通反例：未登录或令牌过期请求返回明确拒绝（退出码 1）
+核心击穿：任意跨学生/跨导师越权读取、学生关闭人工 Issue 或教秘篡改终评结论返回退出码 2
+缺证：测试账号夹具未初始化或鉴权探针未配置返回退出码 3
+
+## PR-03@v1 自动纠错 Issue 去重与诚实跨版本验证承诺
+<a id="pr-03-v1"></a>
+状态：draft
+依赖：REQ-005@v1,REQ-006@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
+承诺：重复检测不生成重复自动 Issue；解析失败不破坏既有版本与 Issue；跨版本定位不确定时如实标记待确认而不伪造关闭
+普通反例：损坏文件或非法格式触发可读解析失败状态（退出码 1）
+核心击穿：重复检测产生重复自动 Issue、解析失败清空历史 Issue 或无验证依据误关自动 Issue 返回退出码 2
+缺证：分析子系统未运行或样本文件缺失返回退出码 3
+
+## PR-04@v1 正式交付快照不可篡改与连续终评一致承诺
+<a id="pr-04-v1"></a>
+状态：draft
+依赖：REQ-007@v1,REQ-008@v1,BR-001@v1,MOD-REVIEW@v1
+承诺：正式提交固化不可变交付快照且不受后续草稿污染；导师提交终评后教秘看板与导出结果实时一致，且自动检测永不替代人工终评
+普通反例：无宽限授权的逾期提交或缺失必填评语提交被明确拒绝（退出码 1）
+核心击穿：后续草稿覆盖正式交付快照、自动检测通过直接改写终评结论或看板统计与实库不一致返回退出码 2
+缺证：终评队列或看板聚合读口不可达返回退出码 3
+
+## PR-05@v1 论文版本不可变与单篇分析容错隔离承诺
+<a id="pr-05-v1"></a>
+状态：frozen
+依赖：REQ-005@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v1
+承诺：工作空间每次上传生成连续不可变版本链并经受控后台异步执行分析；解析失败返回可读 `error` 状态，绝不覆盖上一有效版本或破坏既有历史记录
+普通反例：损坏文件、空文件或非法扩展名返回明确拒绝或可读解析失败状态（退出码 1）
+核心击穿：上传失败覆写上一有效版本、破坏工作空间历史记录或单篇解析异常阻塞/拖垮并发读写返回退出码 2
+缺证：分析子系统未运行、样本文件缺失或工作空间读口不可达返回退出码 3
+
+## PR-UI-01@v1 前端主导设计哲学、桌面工作台层次与多端硬边界承诺
+<a id="pr-ui-01-v1"></a>
+状态：frozen
+依赖：REQ-001@v1,REQ-003@v1,REQ-005@v1,CON-001@v1
+承诺：全站色彩、字号与圆角严格经语义 Token 消费（禁用组件裸色与 `100vw`），遵守 `saas-editorial-workspace` 的 Notion 桌面工作台三栏层次（`100dvh` 独立滚动可折叠三栏、单行 `44px` 图标优先顶栏、正文与批注双向联动、常规容器嵌套 `≤ 1` 无盒中盒、单屏唯一实心主 CTA、自动检测与终评双轨隔离），在 `390x844` / `768x1024` / `1440x900` 三档视口零横向溢出且全表面满足 WCAG AA（≥ 4.5:1）对比度与 `tabular-nums` 底线
+普通反例：局部对比度不足、阅读行宽越界、Token 漂移或出现次级胶囊噪音返回退出码 1
+核心击穿：首屏核心任务不可达、任意视口横向溢出、破坏双轨隔离/唯一主 CTA/三栏层次硬取舍或界面泄露内部工程编号返回退出码 2
+缺证：渲染环境、截图产物、语义 Token 源或探针配置缺失返回退出码 3
+
+### 契约 contracts/ui/frontend-v1.json
+```json
+{
+  "kind": "ui",
+  "owner_ref": "PR-UI-01@v1",
+  "rule_refs": ["PR-UI-01@v1"],
+  "body": {
+    "mode": "directed",
+    "style": "saas-editorial-workspace",
+    "token_sources": ["frontend/src/styles/tokens.css"],
+    "scan_roots": ["frontend/src"],
+    "viewports": ["390x844", "768x1024", "1440x900"],
+    "contrast_cases": [
+      "body-text-on-l0-l1-l2",
+      "muted-meta-on-l0-l1-l2",
+      "primary-cta-inverse",
+      "issue-source-on-accent-soft",
+      "status-semantic-on-l0-l1-l2"
+    ],
+    "task_cases": [
+      "role-home-primary-cta",
+      "student-four-view-workspace",
+      "student-dual-track-issue-isolation",
+      "mentor-continuous-review-next",
+      "secretary-realtime-board-export"
+    ],
+    "deck": false,
+    "exceptions": []
+  }
+}
+```
+
+## DB-001@v1 S0 核心数据模型扩展与规范快照解耦迁移（Expand）
+<a id="db-001-v1"></a>
+状态：frozen
+依赖：REQ-001@v1,REQ-002@v1,REQ-003@v1,REQ-005@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1
+
+采用 `expand → backfill → contract` 兼容迁移策略：在 100% 保持 v1 既有表（`rule_sets`、`rule_items`、`papers`、`check_batches`、`check_runs`、`check_violations`、`revision_sessions`）与 204 项自动化回归零破坏的前提下，以纯新增表与可空列扩展落地 S0 账号、班级、不可变规范快照、论文任务与个人工作空间版本链，同时放宽 `rule_sets.degree_level` 硬编码约束以支持通用学位/课程论文类型。
+
+### 契约 contracts/db/s0-core-expand.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-001@v1",
+  "rule_refs": ["PR-01@v1", "PR-02@v1", "PR-05@v1"],
+  "body": {
+    "from": "0003_spacing_rule_severity",
+    "to": "0004_s0_platform_core",
+    "phase": "expand",
+    "compatible_readers": ["v1-api", "v2-s0-api"],
+    "compatible_writers": ["v1-api", "v2-s0-api"],
+    "retire_after": "S3 完成全量切换并确认下线旧单人批次入口后进入 contract 阶段",
+    "rollback": "alembic downgrade 0003_spacing_rule_severity（仅涉及新增表、可空列与放宽枚举约束，可无损回退）",
+    "operations": [
+      {
+        "op": "alter_constraint",
+        "table": "rule_sets",
+        "constraint": "ck_rule_sets_degree_level",
+        "detail": "放宽为 degree_level IN ('bachelor', 'master', 'doctor', 'course', 'general')，兼容既有数据"
+      },
+      {
+        "op": "create_table",
+        "table": "users",
+        "columns": ["id UUID PK", "username VARCHAR(64) UNIQUE NOT NULL", "password_hash TEXT NOT NULL", "display_name VARCHAR(64) NOT NULL", "role VARCHAR(16) CHECK (role IN ('student','mentor','secretary'))", "student_no VARCHAR(32) NULL UNIQUE", "department VARCHAR(128) NULL", "is_active BOOLEAN DEFAULT TRUE", "created_at TIMESTAMPTZ", "updated_at TIMESTAMPTZ"]
+      },
+      {
+        "op": "create_table",
+        "table": "class_groups",
+        "columns": ["id UUID PK", "name VARCHAR(128) NOT NULL", "mentor_id UUID FK users.id NOT NULL", "invite_code VARCHAR(32) UNIQUE NOT NULL", "invite_expires_at TIMESTAMPTZ NULL", "status VARCHAR(16) CHECK (status IN ('active','archived'))", "created_at TIMESTAMPTZ", "updated_at TIMESTAMPTZ"]
+      },
+      {
+        "op": "create_table",
+        "table": "class_memberships",
+        "columns": ["id UUID PK", "class_id UUID FK class_groups.id ON DELETE CASCADE", "student_id UUID FK users.id ON DELETE CASCADE", "status VARCHAR(16) CHECK (status IN ('active','removed'))", "joined_at TIMESTAMPTZ", "UNIQUE(class_id, student_id)"]
+      },
+      {
+        "op": "create_table",
+        "table": "spec_snapshots",
+        "columns": ["id UUID PK", "source_rule_set_id UUID FK rule_sets.id ON DELETE SET NULL", "code VARCHAR(64) NOT NULL", "version VARCHAR(32) NOT NULL", "name VARCHAR(128) NOT NULL", "degree_level VARCHAR(32) NOT NULL", "manual_checklist JSONB NOT NULL DEFAULT '[]'", "rules_payload JSONB NOT NULL", "sha256 CHAR(64) NOT NULL", "created_by UUID FK users.id NULL", "created_at TIMESTAMPTZ NOT NULL"],
+        "immutability": "应用层与触发器禁止 UPDATE/DELETE 已被任务或分析引用的规范快照行"
+      },
+      {
+        "op": "create_table",
+        "table": "paper_tasks",
+        "columns": ["id UUID PK", "title VARCHAR(200) NOT NULL", "description TEXT NULL", "academic_term VARCHAR(64) NULL", "degree_level VARCHAR(32) NOT NULL", "status VARCHAR(16) CHECK (status IN ('draft','published','closed','completed','archived'))", "source_rule_set_id UUID FK rule_sets.id NOT NULL", "active_spec_snapshot_id UUID FK spec_snapshots.id NULL", "target_class_ids JSONB NOT NULL DEFAULT '[]'", "submit_deadline TIMESTAMPTZ NOT NULL", "review_deadline TIMESTAMPTZ NULL", "submission_policy JSONB NOT NULL", "rubric_config JSONB NOT NULL DEFAULT '[]'", "template_files JSONB NOT NULL DEFAULT '[]'", "created_by UUID FK users.id NOT NULL", "published_at TIMESTAMPTZ NULL", "created_at TIMESTAMPTZ", "updated_at TIMESTAMPTZ"]
+      },
+      {
+        "op": "create_table",
+        "table": "paper_workspaces",
+        "columns": ["id UUID PK", "task_id UUID FK paper_tasks.id NOT NULL", "student_id UUID FK users.id NOT NULL", "class_id UUID FK class_groups.id NULL", "mentor_id UUID FK users.id NULL", "reviewer_id UUID FK users.id NULL", "status VARCHAR(24) CHECK (status IN ('in_progress','submitted','revision_requested','reviewed'))", "latest_version_no INT NOT NULL DEFAULT 0", "latest_valid_version_id UUID NULL", "claimed_at TIMESTAMPTZ NOT NULL", "updated_at TIMESTAMPTZ NOT NULL", "UNIQUE(task_id, student_id)"]
+      },
+      {
+        "op": "create_table",
+        "table": "paper_versions",
+        "columns": ["id UUID PK", "workspace_id UUID FK paper_workspaces.id ON DELETE CASCADE", "version_no INT NOT NULL", "paper_id UUID FK papers.id NOT NULL", "spec_snapshot_id UUID FK spec_snapshots.id NOT NULL", "analysis_status VARCHAR(16) CHECK (analysis_status IN ('pending','running','completed','failed'))", "check_run_id UUID FK check_runs.id NULL", "rulebook_summary JSONB NOT NULL DEFAULT '[]'", "parse_error TEXT NULL", "note TEXT NULL", "is_void BOOLEAN NOT NULL DEFAULT FALSE", "uploaded_by UUID FK users.id NOT NULL", "created_at TIMESTAMPTZ NOT NULL", "UNIQUE(workspace_id, version_no)"]
+      },
+      {
+        "op": "add_nullable_columns",
+        "table": "check_runs",
+        "columns": ["spec_snapshot_id UUID FK spec_snapshots.id NULL", "workspace_version_id UUID FK paper_versions.id NULL"]
+      }
+    ]
+  }
+}
+```
+
+## API-001@v1 身份认证与班级关系 API
+<a id="api-001-v1"></a>
+状态：frozen
+依赖：REQ-001@v1,CON-001@v1,FLOW-001@v1,MOD-AUTH@v1,DB-001@v1
+
+提供平台本地账号认证、会话用户查询、导师独立建班与邀请码/CSV 名单入班接口；所有业务接口强制经服务端 Bearer JWT 与角色/归属关系鉴权。
+
+### 契约 contracts/api/auth-classes-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-001@v1",
+  "rule_refs": ["PR-02@v1"],
+  "body": {
+    "operation": "POST /api/v2/auth/login | GET /api/v2/auth/me | POST /api/v2/classes | GET /api/v2/classes | POST /api/v2/classes/join | POST /api/v2/classes/{class_id}/members/import | GET /api/v2/classes/{class_id}/members",
+    "direction": "provider",
+    "request": {
+      "auth": "Bearer JWT（除 /api/v2/auth/login 外全量必填）",
+      "login": {"username": "string", "password": "string"},
+      "create_class": {"name": "string", "invite_expires_at": "datetime|null"},
+      "join_class": {"invite_code": "string"},
+      "import_members": {"students": [{"student_no": "string", "username": "string", "display_name": "string"}]}
+    },
+    "response": {
+      "login": {"access_token": "string", "token_type": "bearer", "user": {"id": "uuid", "username": "string", "display_name": "string", "role": "student|mentor|secretary", "student_no": "string|null", "department": "string|null"}},
+      "class_group": {"id": "uuid", "name": "string", "mentor_id": "uuid", "mentor_name": "string", "invite_code": "string", "invite_expires_at": "datetime|null", "status": "active|archived", "member_count": "int"},
+      "import_result": {"added_count": "int", "skipped_count": "int", "errors": ["string"]}
+    },
+    "error_semantics": {
+      "401": "未携带有效令牌、令牌过期或登录凭证错误",
+      "403": "角色不匹配（如学生建班）或访问非本人管理的班级成员名单",
+      "404": "班级或邀请码不存在",
+      "409": "学生已在目标班级中",
+      "422": "邀请码已过期、班级已归档或导入名单格式非法"
+    },
+    "compatible_with": ["v2-s0"]
+  }
+}
+```
+
+## API-002@v1 规范模板库、不可变快照与论文任务发布/发现 API
+<a id="api-002-v1"></a>
+状态：frozen
+依赖：REQ-002@v1,REQ-003@v1,CON-001@v1,FLOW-001@v1,MOD-TASK@v1,DB-001@v1
+
+提供教秘规范模板管理（解除福师大规则校验硬编码与学位类型限制）、任务创建与发布（原子固化不可变 `spec_snapshots`）、快照只读查询及按角色权限过滤的任务发现接口。
+
+### 契约 contracts/api/tasks-specs-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-002@v1",
+  "rule_refs": ["PR-01@v1", "PR-02@v1"],
+  "body": {
+    "operation": "GET /api/v2/spec-templates | POST /api/v2/spec-templates | PATCH /api/v2/spec-templates/{template_id}/rules/{rule_item_id} | GET /api/v2/spec-snapshots/{snapshot_id} | POST /api/v2/tasks | POST /api/v2/tasks/{task_id}/publish | GET /api/v2/tasks | GET /api/v2/tasks/{task_id}",
+    "direction": "provider",
+    "request": {
+      "create_template": {"code": "string", "version": "string", "name": "string", "degree_level": "bachelor|master|doctor|course|general", "source_rule_set_id": "uuid|null", "rule_items": "list|null"},
+      "create_task": {"title": "string", "description": "string|null", "academic_term": "string|null", "degree_level": "bachelor|master|doctor|course|general", "source_rule_set_id": "uuid", "target_class_ids": ["uuid"], "submit_deadline": "datetime", "review_deadline": "datetime|null", "submission_policy": "object|null", "rubric_config": "list|null"}
+    },
+    "response": {
+      "spec_snapshot": {"id": "uuid", "source_rule_set_id": "uuid|null", "code": "string", "version": "string", "name": "string", "degree_level": "string", "sha256": "string", "rule_count": "int", "rules_payload": "list", "manual_checklist": ["string"], "created_at": "datetime"},
+      "task_summary": {"id": "uuid", "title": "string", "degree_level": "string", "status": "draft|published|closed|completed|archived", "active_spec_snapshot_id": "uuid|null", "active_spec_version": "string|null", "target_class_ids": ["uuid"], "submit_deadline": "datetime", "review_deadline": "datetime|null", "claimed_workspace_id": "uuid|null"}
+    },
+    "error_semantics": {
+      "401": "未认证请求",
+      "403": "非教秘尝试修改规范模板或创建/发布任务；学生尝试访问非适用范围任务",
+      "404": "模板、快照或任务不存在",
+      "409": "任务已发布不可重复发布，或模板编号版本冲突",
+      "422": "未注册的 rule_code、非法规则参数或空规则列表"
+    },
+    "compatible_with": ["v2-s0"]
+  }
+}
+```
+
+## API-003@v1 个人论文工作空间认领、版本上传与异步分析 API
+<a id="api-003-v1"></a>
+状态：frozen
+依赖：REQ-003@v1,REQ-005@v1,CON-001@v1,NFR-001@v1,FLOW-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v1,DB-001@v1
+
+提供学生一键认领任务生成唯一工作空间、上传 `.docx`/`.pdf` 产生连续不可变版本链、受控后台异步执行规则检测与规则书聚合，以及严格隔离角色与过程草稿隐私的工作空间/版本查询接口。
+
+### 契约 contracts/api/workspaces-versions-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-003@v1",
+  "rule_refs": ["PR-01@v1", "PR-02@v1", "PR-05@v1"],
+  "body": {
+    "operation": "POST /api/v2/tasks/{task_id}/claim | GET /api/v2/workspaces | GET /api/v2/workspaces/{workspace_id} | POST /api/v2/workspaces/{workspace_id}/versions | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}",
+    "direction": "provider",
+    "request": {
+      "claim": "无必填表单元数据（自动继承学生账号、所属班级与导师信息）",
+      "upload_version": "multipart/form-data {file: .docx|.pdf, note?: string}"
+    },
+    "response": {
+      "workspace": {"id": "uuid", "task_id": "uuid", "task_title": "string", "student_id": "uuid", "student_name": "string", "class_id": "uuid|null", "mentor_id": "uuid|null", "reviewer_id": "uuid|null", "status": "in_progress|submitted|revision_requested|reviewed", "active_spec_snapshot_id": "uuid", "latest_version_no": "int", "latest_valid_version_id": "uuid|null", "versions": "list"},
+      "upload_accepted": {"version_id": "uuid", "version_no": "int", "spec_snapshot_id": "uuid", "analysis_status": "pending|running|completed|failed"},
+      "version_detail": {"id": "uuid", "version_no": "int", "file_name": "string", "file_ext": "docx|pdf", "spec_snapshot_id": "uuid", "analysis_status": "pending|running|completed|failed", "verdict": "pass|fail|error|null", "score": "number|null", "error_count": "int", "warning_count": "int", "parse_error": "string|null", "rulebook_summary": "list", "violations": "list", "ir_summary": "object|null"}
+    },
+    "error_semantics": {
+      "401": "未认证请求",
+      "403": "非适用学生认领、跨学生访问工作空间、导师访问非所带学生或教秘直接查阅未正式提交过程草稿",
+      "404": "任务、工作空间或版本不存在",
+      "409": "同一学生重复认领同一任务",
+      "422": "非 .docx/.pdf 文件扩展名、空文件或超出大小限制"
+    },
+    "compatible_with": ["v2-s0"]
+  }
+}
+```

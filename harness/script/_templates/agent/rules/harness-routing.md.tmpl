@@ -1,0 +1,21 @@
+# {{PROJECT_NAME}} Project Harness Routing
+
+- **Browser Support:** Baseline Widely Available; allow Newly Available with feature detection and <= 20 lines custom fallback (no external polyfills).
+- **两跳读取（2-Hop Read，严禁整目录全量加载）**：
+  1. **第一跳**：先读 `docs/INDEX.md`（总导航 + 全局 ID 速查）或对应顶层全大写地图（保持精简）：
+     - 全局架构/两层规范/权威冲突/传播规则 → `docs/ARCHITECTURE.md`
+     - 定位/边界/用例/业务规则/不变量 → `docs/REQUIREMENT.md`（按需展开 `docs/requirement/`）
+     - 端到端业务流程与并发交错 → `docs/FLOW.md`（按需展开 `docs/flow/`）
+     - 技术分层/模块契约/状态机/DB/API/ADR → `docs/DESIGN.md`（按需展开 `docs/design/`）
+     - 批次依赖/WIP=1/DoD/证据索引 → `docs/TASK_SEQUENCE.md`
+     - 测试标准、RTM、任务地图、低成本规范与反 Goodhart 规程 → `docs/TEST.md`（任务卡 `docs/test/tasks/`，执行与分析 `docs/test/runs/`；留出样本严禁入库）
+     - GitHub/CI/Nginx/服务器/密钥/备份/回滚 → `docs/DEPLOYMENT.md`（按需展开 `docs/deployment/`）
+     - 面向人的版本验收报告 → `docs/ACCEPTANCE.md`（日常使用见根目录 `README.md`）
+  2. **第二跳**：按地图导航表仅读取目标业务域的 1~2 个小写子文档；新增/修改小写子文档后必须同步登记到对应顶层全大写地图（否则 G1 报孤儿 Error）并运行 `script/harness_index.py --apply` 刷新 `docs/INDEX.md`。
+- **测试四阶段闭环与紧凑日志诊断**：
+  1. 先锁定 `docs/TEST.md` §1 上游真源测试标准（禁以当前代码反推预期）；
+  2. 在 `docs/test/tasks/<domain>.md` 拆分 `TST-###` 业务测试任务（步骤 + 三元预期 + 脚本锚点）并登记到 `docs/TEST.md` §2；
+  3. 通过 `./script/_run_with_log.sh <script>` 执行验证：默认仅输出紧凑摘要（退出码、耗时、SHA、计数、失败摘录），需要全量日志时再传 `HARNESS_VERBOSE=1`；失败诊断严格按「Level 1 紧凑摘要/`meta.json`/`summary.json` → Level 2 首条失败断言 → Level 3 局部日志/Trace → Level 4 交互式浏览器」逐级展开；
+  4. 正式验证通过 `script/harness_acceptance.py init-run --meta <meta.json> --scope <scope>`（或 `HARNESS_CREATE_RUN_RECORD=1`）在 `docs/test/runs/` 生成执行记录并完成测后反 Goodhart 分析，批次收口由 `script/harness_acceptance.py build --apply` 自动汇总至 `docs/ACCEPTANCE.md`。
+- **Playwright CLI 优先**：可重复前端验证优先执行 `./script/_run_with_log.sh ./script/verify_frontend_e2e.sh <smoke|core|deep>`（默认 `PW_RETRIES=0`，CI 禁复用，本地 `test-mode` 复用须验四维隔离）。
+- **前后端插件分工**：前端 HTML/CSS/客户端 JS 先查 `modern-web-guidance`（免后端双会话审计）；`HIGH` 风险后端批次遵循 `agy-coder` `impl + audit` 双会话隔离。

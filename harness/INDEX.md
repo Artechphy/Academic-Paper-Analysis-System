@@ -1,0 +1,42 @@
+---
+doc_id: HARNESS_INDEX
+layer: harness
+title: 校园论文分析与协作平台 跨界双向索引
+updated_at: "2026-12-06"
+---
+
+# harness/INDEX — 校园论文分析与协作平台 跨界双向索引
+
+> 本文件由 `harness index --apply` 自动生成，只读消费 `docs/` 标准锁并维护双向追溯。请勿手工编辑托管槽。
+
+## 1. 两跳阅读路径
+
+<!-- HARNESS:SLOT:READING_PATHS:START -->
+- [切片与缺口](TASK_SEQUENCE.md) → [实建进度](progress-log.md)
+- [标准包](../docs/INDEX.md)
+<!-- HARNESS:SLOT:READING_PATHS:END -->
+
+## 2. 执行层文档树
+
+<!-- HARNESS:SLOT:DOC_TREE:START -->
+- [REVIEW.md](REVIEW.md)
+- [TASK_SEQUENCE.md](TASK_SEQUENCE.md)
+- [progress-log.md](progress-log.md)
+<!-- HARNESS:SLOT:DOC_TREE:END -->
+
+## 3. 跨界 ID 速查
+
+<!-- HARNESS:SLOT:ID_GLOSSARY:START -->
+| REF | 声明 |
+| --- | --- |
+<!-- HARNESS:SLOT:ID_GLOSSARY:END -->
+
+## 4. 跨界双向追踪（标准 ↔ 切片 ↔ 校验 ↔ 签认）
+
+<!-- HARNESS:SLOT:TRACE:START -->
+| # | scope | standard | case | slice | batch | rule | task | run | assertion | acceptance | analysis | signoff | contract | gh | path |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+
+| 反查字段 | 值 | 行 |
+| --- | --- | --- |
+<!-- HARNESS:SLOT:TRACE:END -->

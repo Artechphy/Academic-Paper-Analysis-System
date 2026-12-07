@@ -1,0 +1,21 @@
+---
+doc_id: TASKSEQ
+layer: harness
+title: {{PROJECT_NAME}} 切片与缺口队列
+wip_limit: 1
+updated_at: "{{DATE}}"
+---
+
+# TASK_SEQUENCE — {{PROJECT_NAME}} 切片与缺口队列
+
+> 规则：同时仅允许 **1 个** 切片处于 `RUNNING`（`wip_limit = 1`）。每个切片按「1 基本流 + 0–3 备用流」划界并匹配单会话无压缩甜点区；闭片后立刻打 1 个原子 Commit。
+
+## 缺口
+
+| GAP | 状态 | 缺口 | 反例 |
+| --- | --- | --- | --- |
+
+## 切片
+
+| 切片 | GAP | 刻度 | 状态 | 基本流 | 备用流 | 范围 | start_build_id | spec_rev | 回退点 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -1,0 +1,151 @@
+name: Harness & Anti-Goodhart Gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    tags: ["v*.*.*"]
+
+jobs:
+  harness-integrity:
+    name: Harness G1 Integrity (RTM, Exemptions & Static Hygiene)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run strict harness lint (G1)
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -x harness/script/harness ]; then
+            if [ -n "$PR_BASE" ]; then
+              validator="$(mktemp -d)"
+              trap 'rm -rf "$validator"' EXIT
+              if git cat-file -e "$PR_BASE:harness/script/harness" 2>/dev/null; then
+                git archive "$PR_BASE" harness/script | tar -x -C "$validator"
+                entry="$validator/harness/script/harness"
+              else
+                entry="$PWD/harness/script/harness"
+              fi
+              for commit in $(git rev-list --reverse "$PR_BASE..$PR_HEAD"); do
+                "$entry" lint --workspace "$PWD" --ref "$commit" --strict
+              done
+            else
+              harness/script/harness lint --workspace . --ref "${GITHUB_SHA}" --strict
+            fi
+          else
+            python3 -I script/harness_lint.py --workspace . --strict
+          fi
+
+  anti-goodhart-diff-check:
+    name: Anti-Goodhart PR Diff Screen (Heuristic — G4 verifies assertion power)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      PR_BODY: ${{ github.event.pull_request.body }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect net test deletions, added skip/xfail markers, or Goodhart rubric edits
+        run: |
+          python3 - <<'PY'
+          import os, re, subprocess, sys
+
+          base = os.environ.get("GITHUB_BASE_REF", "main")
+          diff = subprocess.check_output(
+              ["git", "diff", "-U0", f"origin/{base}...HEAD"],
+              text=True,
+              stderr=subprocess.DEVNULL,
+          )
+          pr_body = os.environ.get("PR_BODY") or ""
+          m_just = re.search(r"Test/Contract Justification:\s*(.+)", pr_body)
+          just_text = m_just.group(1).strip() if m_just else ""
+          placeholders = {"tbd", "todo", "n/a", "none", "无", "-", "—", "ok", "fix"}
+          has_justification = len(just_text) >= 10 and just_text.lower() not in placeholders
+
+          test_file_re = re.compile(
+              r"(?:^|/)(?:tests?|e2e|__tests__)/|(?:/|^)(?:test_[^/]+\.py|[^/]+_test\.py|[^/]+\.(?:spec|test)\.(?:ts|tsx|js|jsx|mjs))$",
+              re.IGNORECASE,
+          )
+          py_test_decl_re = re.compile(r"^\s*(?:async\s+)?def\s+test_\w+\s*\(")
+          js_test_decl_re = re.compile(r"^\s*(?:test|it)(?:\.(?:only|concurrent))?\s*\(")
+          skip_marker_re = re.compile(
+              r"(?:@(?:pytest\.mark\.)?(?:skip|skipif|xfail)\b|\b(?:test|it)\.(?:skip|fixme|fail)\s*\()"
+          )
+          comment_line_re = re.compile(r"^\s*(?://|#|/\*|\*)")
+
+          current_file = ""
+          per_file_removed: dict[str, int] = {}
+          per_file_added: dict[str, int] = {}
+          added_skips: list[str] = []
+          edited_gh = False
+
+          for line in diff.splitlines():
+              if line.startswith("--- a/"):
+                  current_file = line[6:].strip()
+                  continue
+              if line.startswith("+++ b/"):
+                  current_file = line[6:].strip()
+                  continue
+              if not current_file or line.startswith(("+++", "---", "@@")):
+                  continue
+              if current_file in {"docs/TEST.md", "harness/TEST.md"}:
+                  if line.startswith("-") and re.search(r"\bGH-\d{3}\b", line):
+                      edited_gh = True
+                  continue
+              if not test_file_re.search(current_file):
+                  continue
+
+              body = line[1:]
+              if comment_line_re.match(body):
+                  continue
+              if line.startswith("-"):
+                  if py_test_decl_re.match(body) or js_test_decl_re.match(body):
+                      per_file_removed[current_file] = per_file_removed.get(current_file, 0) + 1
+              elif line.startswith("+"):
+                  if py_test_decl_re.match(body) or js_test_decl_re.match(body):
+                      per_file_added[current_file] = per_file_added.get(current_file, 0) + 1
+                  if skip_marker_re.search(body):
+                      added_skips.append(f"{current_file}: {body.strip()[:80]}")
+
+          violations = []
+          for fname, rem in sorted(per_file_removed.items()):
+              add = per_file_added.get(fname, 0)
+              if rem > add:
+                  violations.append(f"Net deleted tests in {fname}: -{rem} / +{add}")
+          if added_skips:
+              violations.append(f"Added skip/xfail/fixme/fail markers ({len(added_skips)}): {added_skips[0]}")
+          if edited_gh:
+              violations.append("Modified/removed GH-xxx Goodhart rubric in the execution test map")
+
+          print("[Note] Heuristic PR diff screen only; assertion falsification power is verified by G4 independent audit.")
+          if violations and not has_justification:
+              print("BLOCKED by Anti-Goodhart Diff Check:")
+              for v in violations:
+                  print(" -", v)
+              print("Provide a concrete (>=10 chars, non-TBD) `Test/Contract Justification: <independent reason>` in PR description.")
+              sys.exit(1)
+          print("Anti-Goodhart diff check passed.")
+          PY
+
+  release-acceptance-gate:
+    name: Verify Signed-Off Acceptance SHA & Deferrals on Tag
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify acceptance matches release candidate (exact or sign-off commit A->B)
+        run: |
+          if [ -x harness/script/harness ]; then
+            harness/script/harness lint --workspace . --verify-release-sha "${GITHUB_SHA}"
+          else
+            python3 -I script/harness_lint.py --workspace . --verify-release-sha "${GITHUB_SHA}"
+          fi
