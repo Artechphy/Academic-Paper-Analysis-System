@@ -142,11 +142,6 @@ def get_task(db, task_id, *, lock=False):
     return task
 
 
-def matching_class(groups, task):
-    return (next((group for group in groups if str(group.id) in task.target_class_ids), None)
-            if task.target_class_ids else next(iter(groups), None))
-
-
 def _access_context(db, actor):
     if actor.role == "student":
         groups = db.scalars(active_student_classes(actor.id)).all()

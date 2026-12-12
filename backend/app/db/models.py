@@ -243,6 +243,9 @@ class User(Base):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     username: Mapped[str] = mapped_column(String(64), unique=True)
     password_hash: Mapped[str] = mapped_column(Text)
+    setup_digest: Mapped[str | None] = mapped_column(String(64))
+    setup_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    auth_revision: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     display_name: Mapped[str] = mapped_column(String(64))
     role: Mapped[str] = mapped_column(String(16))
     student_no: Mapped[str | None] = mapped_column(String(32), unique=True)
@@ -344,6 +347,18 @@ class PaperWorkspace(Base):
     latest_valid_version_id: Mapped[UUID | None] = mapped_column(Uuid)
     claimed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class GuidanceHistory(Base):
+    __tablename__ = "guidance_history"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("paper_workspaces.id"), index=True)
+    class_id: Mapped[UUID] = mapped_column(ForeignKey("class_groups.id"))
+    mentor_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewer_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    removed_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class PaperVersion(Base):

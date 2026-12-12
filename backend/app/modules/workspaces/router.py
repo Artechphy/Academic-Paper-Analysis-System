@@ -20,7 +20,8 @@ from app.db.mongo_store import DocumentStoreError, read_render_asset, render_sum
 from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, PaperWorkspace, User
 from app.engine.render_blocks import legacy_render_blocks
 from app.modules.auth.router import Actor, Database, active_student_classes, require_role
-from app.modules.tasks.router import get_task, matching_class
+from app.modules.auth.guidance import applicable, assign_group, lock_student
+from app.modules.tasks.router import get_task
 from app.modules.workspaces.analysis import DISPATCH_FAILURE, fail_analysis_dispatch, run_analysis
 from app.schemas.checks import IRSummary, ViolationResponse
 from app.schemas.ir import DocumentIR
@@ -100,16 +101,17 @@ def _versions(db, workspace_id):
 @router.post("/tasks/{task_id}/claim", status_code=201)
 def claim(task_id: UUID, actor: Actor, db: Database):
     require_role(actor, "student")
+    lock_student(db, actor.id)
     task = get_task(db, task_id)
     if db.scalar(select(PaperWorkspace.id).where(PaperWorkspace.task_id == task.id, PaperWorkspace.student_id == actor.id)):
         raise HTTPException(409, "已认领该任务")
-    group = matching_class(db.scalars(active_student_classes(actor.id)).all(), task)
+    choices = applicable(db.scalars(active_student_classes(actor.id)).all(), task)
     if (task.status != "published" or task.active_spec_snapshot_id is None
-            or (task.target_class_ids and group is None)):
+            or (task.target_class_ids and not choices)):
         raise HTTPException(403, "该任务不适用于当前学生")
-    workspace = PaperWorkspace(task_id=task.id, student_id=actor.id,
-                               class_id=group.id if group else None, mentor_id=group.mentor_id if group else None,
-                               reviewer_id=group.mentor_id if group else None)
+    workspace = PaperWorkspace(task_id=task.id, student_id=actor.id)
+    if len(choices) == 1:
+        assign_group(workspace, choices[0])
     db.add(workspace)
     try:
         db.flush()

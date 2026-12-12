@@ -1,7 +1,7 @@
 """Identity, class membership, and the shared v2 authorization dependencies."""
 
 import csv
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from io import StringIO
 import secrets
 from typing import Annotated, Literal
@@ -16,9 +16,12 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 from starlette.datastructures import UploadFile
 
-from app.db.models import ClassGroup, ClassMembership, User
+from app.db.models import ClassGroup, ClassMembership, PaperWorkspace, User
 from app.db.session import get_db
-from app.modules.auth.security import hash_password, issue_token, token_subject, verify_password
+from app.modules.auth.guidance import (
+    active_student_classes, applicable, assign_group, detach_group, lock_student, pending_guidance, reconcile_guidance,
+)
+from app.modules.auth.security import hash_password, issue_token, token_identity, verify_password
 
 router = APIRouter(tags=["身份与班级"])
 Database = Annotated[Session, Depends(get_db)]
@@ -72,11 +75,11 @@ def current_user(db: Database, credentials: Annotated[HTTPAuthorizationCredentia
     if not credentials:
         raise _unauthorized()
     try:
-        user_id = token_subject(credentials.credentials)
+        user_id, revision = token_identity(credentials.credentials)
     except ValueError as exc:
         raise _unauthorized() from exc
     user = db.get(User, user_id)
-    if not user or not user.is_active:
+    if not user or not user.is_active or user.auth_revision != revision:
         raise _unauthorized()
     return user
 
@@ -89,10 +92,55 @@ def require_role(actor: User, *roles: str):
         raise HTTPException(403, "当前角色无权执行此操作")
 
 
-def active_student_classes(student_id: UUID):
-    return select(ClassGroup).join(ClassMembership).where(
-        ClassMembership.student_id == student_id, ClassMembership.status == "active", ClassGroup.status == "active",
-    ).order_by(ClassMembership.joined_at, ClassGroup.id)
+class GuidanceChoice(RequestModel):
+    class_id: UUID
+
+
+@router.get("/guidance")
+def pending_assignments(actor: Actor, db: Database):
+    require_role(actor, "secretary")
+    rows = db.execute(pending_guidance().add_columns(User).join(User, User.id == PaperWorkspace.student_id)
+                      .order_by(PaperWorkspace.claimed_at, PaperWorkspace.id)).all()
+    if not rows:
+        return []
+    groups = {}
+    for student_id, group, mentor in db.execute(
+        select(ClassMembership.student_id, ClassGroup, User.display_name)
+        .join(ClassGroup, ClassMembership.class_id == ClassGroup.id).join(User, User.id == ClassGroup.mentor_id)
+        .where(ClassMembership.student_id.in_({ws.student_id for ws, _, _ in rows}),
+               ClassMembership.status == "active", ClassGroup.status == "active")
+        .order_by(ClassGroup.name, ClassGroup.id)
+    ):
+        groups.setdefault(student_id, []).append((group, mentor))
+    result = []
+    for ws, task, student in rows:
+        pairs = groups.get(student.id, [])
+        names = {g.id: name for g, name in pairs}
+        choices = applicable([g for g, _ in pairs], task)
+        result.append({"workspace_id": ws.id, "student_name": student.display_name,
+                       "student_no": student.student_no, "task_title": task.title,
+                       "candidates": [{"id": g.id, "name": g.name, "mentor_name": names[g.id]} for g in choices]})
+    return result
+
+
+@router.put("/guidance/{workspace_id}")
+def assign_guidance(workspace_id: UUID, request: GuidanceChoice, actor: Actor, db: Database):
+    require_role(actor, "secretary")
+    student_id = db.scalar(select(PaperWorkspace.student_id).where(PaperWorkspace.id == workspace_id))
+    if student_id is None:
+        raise HTTPException(404, "待分配记录不存在")
+    lock_student(db, student_id)
+    row = db.execute(pending_guidance().where(PaperWorkspace.id == workspace_id)
+                     .with_for_update(of=PaperWorkspace)).one_or_none()
+    if row is None:
+        raise HTTPException(409, "指导关系或任务状态已变化，请刷新")
+    workspace, task = row
+    groups = db.scalars(active_student_classes(student_id).where(ClassGroup.id == request.class_id)).all()
+    if not applicable(groups, task):
+        raise HTTPException(422, "请选择学生已加入且任务适用的活跃班级")
+    assign_group(workspace, groups[0])
+    db.commit()
+    return {"workspace_id": workspace_id, "class_id": request.class_id}
 
 
 def _get_class(db, class_id, *, lock=False):
@@ -119,7 +167,7 @@ def login(request: Login, db: Database):
     user = db.scalar(select(User).where(User.username == request.username))
     if not verify_password(request.password, user.password_hash if user else None) or not user.is_active:
         raise _unauthorized()
-    return {"access_token": issue_token(user.id), "token_type": "bearer", "user": Account.model_validate(user)}
+    return {"access_token": issue_token(user.id, user.auth_revision), "token_type": "bearer", "user": Account.model_validate(user)}
 
 
 @router.get("/auth/me")
@@ -154,7 +202,44 @@ def list_classes(actor: Actor, db: Database):
     )]
 
 
+def _managed_class(db, class_id, actor):
+    require_role(actor, "mentor")
+    group = _get_class(db, class_id, lock=True)
+    if group.mentor_id != actor.id:
+        raise HTTPException(403, "无权管理其他班级")
+    if group.status != "active":
+        raise HTTPException(422, "班级已归档")
+    return group
+
+
+@router.post("/classes/{class_id}/reset-invite")
+def reset_invite(class_id: UUID, actor: Actor, db: Database):
+    group = _managed_class(db, class_id, actor)
+    group.invite_code = secrets.token_urlsafe(12)
+    group.invite_expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+    payload = _class_payload(group, actor.display_name, _member_count(db, class_id))
+    db.commit()
+    return payload
+
+
+@router.delete("/classes/{class_id}/members/{student_id}")
+def remove_member(class_id: UUID, student_id: UUID, actor: Actor, db: Database):
+    _managed_class(db, class_id, actor)
+    lock_student(db, student_id)
+    membership = db.scalar(select(ClassMembership).where(
+        ClassMembership.class_id == class_id, ClassMembership.student_id == student_id,
+        ClassMembership.status == "active",
+    ))
+    if membership is None:
+        raise HTTPException(404, "学生不在该班级")
+    membership.status = "removed"
+    detach_group(db, student_id, class_id, actor.id)
+    db.commit()
+    return {"removed": True}
+
+
 def _add_member(db, class_id, student_id):
+    lock_student(db, student_id)
     membership = db.scalar(select(ClassMembership).where(
         ClassMembership.class_id == class_id, ClassMembership.student_id == student_id,
     ))
@@ -165,6 +250,7 @@ def _add_member(db, class_id, student_id):
         membership.joined_at = datetime.now(timezone.utc)
     else:
         return False
+    reconcile_guidance(db, student_id)
     return True
 
 
@@ -212,16 +298,11 @@ async def read_roster(request: Request) -> Roster:
 
 @router.post("/classes/{class_id}/members/import")
 def import_members(class_id: UUID, actor: Actor, db: Database, roster: Annotated[Roster, Depends(read_roster)]):
-    require_role(actor, "mentor")
-    group = _get_class(db, class_id, lock=True)
-    if group.mentor_id != actor.id:
-        raise HTTPException(403, "无权导入其他班级的名单")
-    if group.status != "active":
-        raise HTTPException(422, "班级已归档")
+    group = _managed_class(db, class_id, actor)
     added = 0
     errors = []
     insert = sqlite_insert if db.get_bind().dialect.name == "sqlite" else postgresql_insert
-    for row in roster.students:
+    for row in sorted(roster.students, key=lambda entry: entry.username):
         identity = or_(User.username == row.username, User.student_no == row.student_no)
         matches = db.scalars(select(User).where(identity)).all()
         if not matches:

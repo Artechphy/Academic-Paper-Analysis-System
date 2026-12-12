@@ -46,14 +46,18 @@ def _signature(part: str) -> bytes:
     return hmac.digest(settings.auth_jwt_secret.encode(), part.encode(), hashlib.sha256)
 
 
-def issue_token(user_id: UUID) -> str:
+def issue_token(user_id: UUID, revision: int = 0) -> str:
     header = _encode(b'{"alg":"HS256","typ":"JWT"}')
-    payload = _encode(json.dumps({"sub": str(user_id), "exp": int(time.time()) + settings.jwt_ttl_seconds}).encode())
+    payload = _encode(json.dumps({"sub": str(user_id), "rev": revision, "exp": int(time.time()) + settings.jwt_ttl_seconds}).encode())
     unsigned = f"{header}.{payload}"
     return f"{unsigned}.{_encode(_signature(unsigned))}"
 
 
 def token_subject(token: str) -> UUID:
+    return token_identity(token)[0]
+
+
+def token_identity(token: str) -> tuple[UUID, int]:
     if len(token) > 2048:
         raise ValueError("令牌无效")
     try:
@@ -65,6 +69,9 @@ def token_subject(token: str) -> UUID:
         claims = json.loads(_decode(payload))
         if type(claims["exp"]) is not int or claims["exp"] <= time.time():
             raise ValueError("令牌已过期")
-        return UUID(claims["sub"])
+        revision = claims.get("rev", 0)
+        if type(revision) is not int or revision < 0:
+            raise ValueError("令牌无效")
+        return UUID(claims["sub"]), revision
     except (KeyError, TypeError, AttributeError, UnicodeError, binascii.Error) as exc:
         raise ValueError("令牌无效") from exc
