@@ -59,7 +59,7 @@ updated_at: "2026-12-06"
 | API-006@v1 | draft | [DESIGN.md#api-006-v1](DESIGN.md#api-006-v1) |
 | API-007@v1 | draft | [DESIGN.md#api-007-v1](DESIGN.md#api-007-v1) |
 | API-008@v1 | draft | [DESIGN.md#api-008-v1](DESIGN.md#api-008-v1) |
-| BR-001@v1 | draft | [REQUIREMENT.md#br-001-v1](REQUIREMENT.md#br-001-v1) |
+| BR-001@v1 | frozen | [REQUIREMENT.md#br-001-v1](REQUIREMENT.md#br-001-v1) |
 | CON-001@v1 | frozen | [REQUIREMENT.md#con-001-v1](REQUIREMENT.md#con-001-v1) |
 | DB-001@v1 | frozen | [DESIGN.md#db-001-v1](DESIGN.md#db-001-v1) |
 | DB-002@v1 | frozen | [DESIGN.md#db-002-v1](DESIGN.md#db-002-v1) |
@@ -75,14 +75,14 @@ updated_at: "2026-12-06"
 | MOD-ANALYZER@v1 | frozen | [ARCHITECTURE.md#mod-analyzer-v1](ARCHITECTURE.md#mod-analyzer-v1) |
 | MOD-AUTH@v1 | frozen | [ARCHITECTURE.md#mod-auth-v1](ARCHITECTURE.md#mod-auth-v1) |
 | MOD-ISSUE@v1 | frozen | [ARCHITECTURE.md#mod-issue-v1](ARCHITECTURE.md#mod-issue-v1) |
-| MOD-REVIEW@v1 | draft | [ARCHITECTURE.md#mod-review-v1](ARCHITECTURE.md#mod-review-v1) |
+| MOD-REVIEW@v1 | frozen | [ARCHITECTURE.md#mod-review-v1](ARCHITECTURE.md#mod-review-v1) |
 | MOD-SPACE@v1 | frozen | [ARCHITECTURE.md#mod-space-v1](ARCHITECTURE.md#mod-space-v1) |
 | MOD-TASK@v1 | frozen | [ARCHITECTURE.md#mod-task-v1](ARCHITECTURE.md#mod-task-v1) |
 | NFR-001@v1 | frozen | [REQUIREMENT.md#nfr-001-v1](REQUIREMENT.md#nfr-001-v1) |
 | PR-01@v1 | frozen | [DESIGN.md#pr-01-v1](DESIGN.md#pr-01-v1) |
 | PR-02@v1 | frozen | [DESIGN.md#pr-02-v1](DESIGN.md#pr-02-v1) |
 | PR-03@v1 | frozen | [DESIGN.md#pr-03-v1](DESIGN.md#pr-03-v1) |
-| PR-04@v1 | draft | [DESIGN.md#pr-04-v1](DESIGN.md#pr-04-v1) |
+| PR-04@v1 | frozen | [DESIGN.md#pr-04-v1](DESIGN.md#pr-04-v1) |
 | PR-05@v1 | frozen | [DESIGN.md#pr-05-v1](DESIGN.md#pr-05-v1) |
 | PR-06@v1 | frozen | [DESIGN.md#pr-06-v1](DESIGN.md#pr-06-v1) |
 | PR-UI-01@v1 | frozen | [DESIGN.md#pr-ui-01-v1](DESIGN.md#pr-ui-01-v1) |
@@ -92,7 +92,7 @@ updated_at: "2026-12-06"
 | REQ-004@v1 | frozen | [REQUIREMENT.md#req-004-v1](REQUIREMENT.md#req-004-v1) |
 | REQ-005@v1 | frozen | [REQUIREMENT.md#req-005-v1](REQUIREMENT.md#req-005-v1) |
 | REQ-006@v1 | frozen | [REQUIREMENT.md#req-006-v1](REQUIREMENT.md#req-006-v1) |
-| REQ-007@v1 | draft | [REQUIREMENT.md#req-007-v1](REQUIREMENT.md#req-007-v1) |
-| REQ-008@v1 | draft | [REQUIREMENT.md#req-008-v1](REQUIREMENT.md#req-008-v1) |
+| REQ-007@v1 | frozen | [REQUIREMENT.md#req-007-v1](REQUIREMENT.md#req-007-v1) |
+| REQ-008@v1 | frozen | [REQUIREMENT.md#req-008-v1](REQUIREMENT.md#req-008-v1) |
 | REQ-009@v1 | frozen | [REQUIREMENT.md#req-009-v1](REQUIREMENT.md#req-009-v1) |
 <!-- HARNESS:SLOT:ID_GLOSSARY:END -->
