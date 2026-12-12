@@ -282,3 +282,63 @@ export interface PendingGuidance {
   task_title: string;
   candidates: Pick<ClassGroup, 'id' | 'name' | 'mentor_name'>[];
 }
+
+export interface SubmissionPolicy {
+  formats: ('docx' | 'pdf')[];
+  mode: 'soft';
+  allow_resubmit: boolean;
+}
+
+export interface TaskMaterial {
+  id: string;
+  kind: 'template' | 'advice';
+  body: string | null;
+  file_name: string | null;
+  author: string;
+  class_name: string | null;
+  class_id: string | null;
+  created_at: string;
+}
+
+export interface TaskMaterials {
+  task: PaperTask & {
+    submission_policy: SubmissionPolicy;
+    rubric_config: {id: string; label: string; weight: number}[];
+  };
+  snapshot: Pick<SpecSnapshot, 'id' | 'name' | 'version' | 'sha256' | 'manual_checklist' | 'rules_payload'> | null;
+  templates: TaskMaterial[];
+  advice: TaskMaterial[];
+}
+
+export interface IssueAnchor {
+  version_id: string;
+  run_id: string;
+  paragraph_index?: number | null;
+  page?: number | null;
+  excerpt?: string | null;
+}
+
+export type IssueAction = 'comment' | 'request_review' | 'close' | 'reopen';
+export interface WorkspaceIssue {
+  id: string;
+  source: 'manual' | 'auto';
+  status: 'open' | 'awaiting_review' | 'pending_confirmation' | 'closed';
+  title: string;
+  body: string;
+  category: string;
+  rule_code: string | null;
+  remaining: number | null;
+  anchor: IssueAnchor;
+  events: {
+    id: number;
+    version_no: number;
+    version_id: string;
+    run_id: string;
+    action: IssueAction | 'create' | 'update' | 'uncertain';
+    message: string;
+    author: string;
+    created_at: string;
+    remaining: number | null;
+    anchor: IssueAnchor;
+  }[];
+}

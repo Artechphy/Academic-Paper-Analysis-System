@@ -1,3 +1,5 @@
+import { IssuePanel, type DiscussionProps } from './IssuePanel';
+import { MaterialButton } from './TaskMaterials';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react';
 import { apiV2 } from '../api/v2';
 import type {
+  IssueAnchor,
   RenderBlock,
   RenderBlockKind,
   RenderBlocksPage,
@@ -24,6 +27,8 @@ import type {
 } from '../types/v2';
 
 interface WorkspaceReaderViewProps {
+  issueAnchor: IssueAnchor | null;
+  onDraft: (index: number) => void;
   workspace: WorkspaceSummary;
   snapshot: SpecSnapshot | null;
   selectedVersionId: string | null;
@@ -293,6 +298,8 @@ export function WorkspaceReaderView({
   reanalyzing,
   activeViolationId,
   onSelectViolation,
+  issueAnchor,
+  onDraft,
 }: WorkspaceReaderViewProps) {
   const paraRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const [kindFilter, setKindFilter] = useState<'all' | RenderBlockKind>('all');
@@ -300,6 +307,12 @@ export function WorkspaceReaderView({
   const [blocksPage, setBlocksPage] = useState<RenderBlocksPage | null>(null);
   const [loadingBlocks, setLoadingBlocks] = useState(false);
   const [blocksError, setBlocksError] = useState<string | null>(null);
+
+  function questionButton(index?: number | null) {
+    if (canUpload || index == null || !versionDetail || versionDetail.run_id !== versionDetail.current_run_id) return null;
+    return <button type="button" className="paragraph-question" aria-label={`针对第 ${index + 1} 段提问`}
+      onClick={e => { e.stopPropagation(); onDraft(index); }}>提问</button>;
+  }
 
   const selectedRun = versionDetail?.runs.find((run) => run.id === versionDetail.run_id);
   const basis = selectedRun ?? snapshot;
@@ -323,18 +336,20 @@ export function WorkspaceReaderView({
     return versionDetail.violations.find((v) => v.id === activeViolationId) ?? null;
   }, [activeViolationId, versionDetail]);
 
+  const location = issueAnchor && issueAnchor.version_id === versionDetail?.id && issueAnchor.run_id === versionDetail.run_id
+    ? issueAnchor : null;
   const activeParagraphIndex =
     typeof activeViolation?.location?.paragraph_index === 'number'
       ? activeViolation.location.paragraph_index
-      : null;
+      : location?.paragraph_index ?? null;
 
   useEffect(() => {
-    if (!hasPolymorphicRender || !activeViolation) return;
+    if (!hasPolymorphicRender || (!activeViolation && !location)) return;
     const target = (activeParagraphIndex !== null ? renderSummary?.paragraph_pages?.[activeParagraphIndex] : null)
-      ?? activeViolation.location.page;
+      ?? activeViolation?.location.page ?? location?.page;
     setKindFilter('all');
     if (target && availablePages.includes(target)) setCurrentPage(target);
-  }, [activeViolation, activeParagraphIndex, availablePages, hasPolymorphicRender, renderSummary]);
+  }, [location, activeViolation, activeParagraphIndex, availablePages, hasPolymorphicRender, renderSummary]);
 
   useEffect(() => {
     if (!hasPolymorphicRender || !versionDetail || versionDetail.id !== selectedVersionId) return;
@@ -388,7 +403,7 @@ export function WorkspaceReaderView({
       const node = paraRefs.current[activeParagraphIndex];
       node?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [activeParagraphIndex, blocksPage]);
+  }, [activeParagraphIndex, blocksPage, location]);
 
   const isProcessing =
     versionDetail?.analysis_status === 'pending' || versionDetail?.analysis_status === 'running';
@@ -518,6 +533,7 @@ export function WorkspaceReaderView({
         onClick={onSelect}
       >
         <span>{block.text}</span>
+        {questionButton(block.paragraph_index)}
         {hasIssue && (
           <span className="doc-para-meta">
             {linkedIds.length} 项格式提示
@@ -533,6 +549,7 @@ export function WorkspaceReaderView({
       <header className="doc-header">
         <div className="doc-eyebrow">
           <span>{workspace.task_title}</span>
+          <MaterialButton taskId={workspace.task_id} role={canUpload ? 'student' : 'mentor'} />
           <span>·</span>
           <span>作者：{workspace.student_name}</span>
           {versionDetail && (
@@ -826,6 +843,7 @@ export function WorkspaceReaderView({
                 }
               >
                 <span>{para.text}</span>
+                {questionButton(para.index)}
                 {hasIssue && (
                   <span className="doc-para-meta">
                     {linkedIds.length} 项格式提示
@@ -847,6 +865,7 @@ export function WorkspaceReaderView({
 }
 
 interface WorkspaceInspectorProps {
+  discussion: DiscussionProps;
   versionDetail: VersionDetail | null;
   activeViolationId: string | null;
   onSelectViolation: (violationId: string | null) => void;
@@ -856,8 +875,12 @@ export function WorkspaceInspector({
   versionDetail,
   activeViolationId,
   onSelectViolation,
+  discussion,
 }: WorkspaceInspectorProps) {
-  const [tab, setTab] = useState<'rulebook' | 'violations'>('rulebook');
+  const [tab, setTab] = useState<'rulebook' | 'violations' | 'issues'>('rulebook');
+  useEffect(() => {
+    if (discussion.draftIndex !== null) setTab('issues');
+  }, [discussion.draftIndex]);
 
   if (!versionDetail) {
     return (
@@ -872,7 +895,7 @@ export function WorkspaceInspector({
 
   return (
     <div className="inspector-scroll scroller">
-      <div style={{ display: 'flex', gap: 6 }}>
+      <div className="issue-buttons">
         <button
           type="button"
           className="btn-subtle"
@@ -889,9 +912,13 @@ export function WorkspaceInspector({
         >
           逐条定位 ({violations.length})
         </button>
+        <button type="button" className="btn-subtle" aria-pressed={tab === 'issues'}
+          onClick={() => setTab('issues')}>问题讨论</button>
       </div>
 
-      {versionDetail.analysis_status === 'failed' || versionDetail.verdict === 'error' ? (
+      {tab === 'issues' ? (
+        <IssuePanel {...discussion} version={versionDetail} />
+      ) : versionDetail.analysis_status === 'failed' || versionDetail.verdict === 'error' ? (
         <div className="empty-state">当前版本解析失败，未生成自动格式检测明细。</div>
       ) : tab === 'rulebook' ? (
         rulebook.length === 0 ? (

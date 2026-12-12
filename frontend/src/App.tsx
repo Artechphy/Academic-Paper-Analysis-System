@@ -39,6 +39,7 @@ import type {
   SpecTemplateDetail,
   VersionDetail,
   WorkspaceSummary,
+  IssueAnchor,
 } from './types/v2';
 
 type ActiveView =
@@ -75,13 +76,38 @@ export default function App() {
   const [selectedVersionId, selectVersion] = useState<string | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [runRefresh, setRunRefresh] = useState(0);
+  const [issueAnchor, setIssueAnchor] = useState<IssueAnchor | null>(null);
+  const [draftIndex, setDraftIndex] = useState<number | null>(null);
   function setSelectedVersionId(id: string | null) {
+    setIssueAnchor(null);
+    setDraftIndex(null);
     selectVersion(id);
     setSelectedRunId(null);
   }
   const [versionDetail, setVersionDetail] = useState<VersionDetail | null>(null);
   const [loadingVersion, setLoadingVersion] = useState(false);
   const [activeViolationId, setActiveViolationId] = useState<string | null>(null);
+
+  function draftAt(index: number | null) {
+    setDraftIndex(index);
+    setInspectorCollapsed(false);
+    setActiveViolationId(null);
+    setIssueAnchor(index !== null && versionDetail?.run_id
+      ? { version_id: versionDetail.id, run_id: versionDetail.run_id, paragraph_index: index } : null);
+  }
+
+  function locateIssue(anchor: IssueAnchor) {
+    setSelectedVersionId(anchor.version_id);
+    setSelectedRunId(anchor.run_id);
+    setActiveViolationId(null);
+    setIssueAnchor(anchor);
+    if (window.matchMedia('(max-width: 759px)').matches) setInspectorCollapsed(true);
+  }
+
+  function selectViolation(id: string | null) {
+    setIssueAnchor(null);
+    setActiveViolationId(id);
+  }
 
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -263,6 +289,7 @@ export default function App() {
 
   function openWorkspace(workspaceId: string) {
     const ws = workspaces.find((w) => w.id === workspaceId);
+    if (workspaceId !== activeWorkspaceId) setVersionDetail(null);
     setActiveWorkspaceId(workspaceId);
     setActiveViolationId(null);
     if (ws && ws.versions.length > 0) {
@@ -742,8 +769,12 @@ export default function App() {
               selectedVersionId={selectedVersionId}
               versionDetail={versionDetail}
               loadingVersion={loadingVersion}
+              issueAnchor={issueAnchor}
+              onDraft={draftAt}
               canUpload={user.role === 'student'}
               onSelectRun={(id) => {
+                setIssueAnchor(null);
+                setDraftIndex(null);
                 setSelectedRunId(id);
                 setActiveViolationId(null);
               }}
@@ -769,12 +800,13 @@ export default function App() {
               onReanalyze={(id) => handleUploadVersion(undefined, id)}
               reanalyzing={uploading}
               activeViolationId={activeViolationId}
-              onSelectViolation={setActiveViolationId}
+              onSelectViolation={selectViolation}
             />
           )}
 
           {view === 'mentor-classes' && (
             <MentorClassesView
+              tasks={tasks}
               classes={classes}
               selectedClassId={selectedClassId}
               members={classMembers}
@@ -838,6 +870,12 @@ export default function App() {
                   notify(err instanceof ApiError ? err.message : '加载模板详情失败');
                 }
               }}
+              onRuleSaved={(updated) => {
+                setSelectedTemplateDetail((prev) => prev && ({
+                  ...prev, rule_items: prev.rule_items.map((item) => item.id === updated.id ? updated : item),
+                }));
+                notify('规则已更新，已发布的快照保持不变');
+              }}
               onToggleRule={handleToggleRule}
             />
           )}
@@ -861,9 +899,12 @@ export default function App() {
             </button>
           </div>
           <WorkspaceInspector
+            key={activeWorkspace.id}
+            discussion={{ workspace: activeWorkspace, mentor: user.role === 'mentor', draftIndex,
+              onDraft: draftAt, onLocate: locateIssue }}
             versionDetail={versionDetail}
             activeViolationId={activeViolationId}
-            onSelectViolation={setActiveViolationId}
+            onSelectViolation={selectViolation}
           />
         </aside>
       )}

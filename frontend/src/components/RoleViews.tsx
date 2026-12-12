@@ -1,3 +1,5 @@
+import { MaterialButton } from './TaskMaterials';
+import { RuleEditor } from './RuleEditor';
 import { AccountSetup } from './AccountSetup';
 import { GuidanceQueue } from './GuidanceQueue';
 import { useState, type FormEvent } from 'react';
@@ -18,6 +20,7 @@ import type {
   ClassGroup,
   DegreeLevel,
   PaperTask,
+  SubmissionPolicy,
   RuleItem,
   SpecSnapshot,
   SpecTemplate,
@@ -114,6 +117,7 @@ export function StudentTasksView({
                   </div>
                 </div>
                 <div className="action-row-ops">
+                  <MaterialButton taskId={task.id} role="student" />
                   {claimedId ? (
                     <button
                       type="button"
@@ -167,6 +171,7 @@ export function StudentTasksView({
 }
 
 interface MentorClassesViewProps {
+  tasks: PaperTask[];
   classes: ClassGroup[];
   selectedClassId: string | null;
   members: Account[];
@@ -180,6 +185,7 @@ interface MentorClassesViewProps {
 }
 
 export function MentorClassesView({
+  tasks,
   classes,
   selectedClassId,
   members,
@@ -207,6 +213,12 @@ export function MentorClassesView({
         </p>
       </header>
 
+      {tasks.length > 0 && <section>
+        <div className="section-head"><h2 className="section-title">任务与选题建议</h2></div>
+        {tasks.map((task) => <div className="material-actions" key={task.id}>
+          <span>{task.title}</span><MaterialButton taskId={task.id} role="mentor" groups={classes} />
+        </div>)}
+      </section>}
       <div className="section-head">
         <h2 className="section-title">我的班级 ({classes.length})</h2>
       </div>
@@ -456,6 +468,7 @@ export function SecretaryTasksView({
                     )}
                   </td>
                   <td data-label="操作">
+                    <MaterialButton taskId={task.id} role="secretary" />
                     {task.status === 'draft' ? (
                       <button
                         type="button"
@@ -487,6 +500,7 @@ interface SecretarySpecsViewProps {
   templates: SpecTemplate[];
   selectedDetail: SpecTemplateDetail | null;
   onSelectTemplate: (templateId: string) => void;
+  onRuleSaved: (rule: RuleItem) => void;
   onToggleRule: (templateId: string, rule: RuleItem) => void;
 }
 
@@ -494,6 +508,7 @@ export function SecretarySpecsView({
   templates,
   selectedDetail,
   onSelectTemplate,
+  onRuleSaved,
   onToggleRule,
 }: SecretarySpecsViewProps) {
   return (
@@ -575,6 +590,7 @@ export function SecretarySpecsView({
                       </span>
                     </td>
                     <td data-label="启用">
+                      <RuleEditor rule={rule} onSave={onRuleSaved} />
                       <button
                         type="button"
                         className="btn-subtle"
@@ -634,6 +650,9 @@ interface CreateTaskFormProps {
     source_rule_set_id: string;
     target_class_ids: string[];
     submit_deadline: string;
+    review_deadline: string;
+    description: string;
+    submission_policy: SubmissionPolicy;
   }) => Promise<void>;
   onCancel: () => void;
 }
@@ -645,6 +664,11 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
   const [selectedClasses, setSelectedClasses] = useState<string[]>([]);
   const [deadline, setDeadline] = useState('2027-05-20');
+  const [review, setReview] = useState('');
+  const [description, setDescription] = useState('');
+  const [format, setFormat] = useState('both');
+  const [resubmit, setResubmit] = useState(true);
+  const reviewDate = review || (deadline ? new Date(Date.parse(deadline) + 7 * 86400000).toISOString().slice(0, 10) : '');
   const [submitting, setSubmitting] = useState(false);
 
   const effectiveTemplateId = templateId || templates[0]?.id || '';
@@ -660,7 +684,10 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
         degree_level: degreeLevel,
         source_rule_set_id: effectiveTemplateId,
         target_class_ids: selectedClasses,
-        submit_deadline: new Date(`${deadline}T23:59:59Z`).toISOString(),
+        description: description.trim(),
+        submit_deadline: new Date(`${deadline}T23:59:59`).toISOString(),
+        review_deadline: new Date(`${reviewDate}T23:59:59`).toISOString(),
+        submission_policy: { mode: 'soft', formats: format === 'both' ? ['docx', 'pdf'] : [format === 'pdf' ? 'pdf' : 'docx'], allow_resubmit: resubmit },
       });
     } finally {
       setSubmitting(false);
@@ -731,6 +758,20 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
           required
         />
       </div>
+      <label className="form-field">评审截止日期（本地时间）
+        <input id="review-deadline" type="date" className="form-input" required value={reviewDate} onChange={(e) => setReview(e.target.value)} />
+      </label>
+      {reviewDate <= deadline && <p role="alert" className="inline-error">评审截止须晚于提交截止</p>}
+      <label className="form-field">任务说明与交付要求
+        <textarea id="task-description" className="form-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </label>
+      <label className="form-field">交付格式
+        <select className="form-input" value={format} onChange={(e) => setFormat(e.target.value)}>
+          <option value="both">DOCX 或 PDF</option><option value="docx">仅 DOCX</option><option value="pdf">仅 PDF</option>
+        </select>
+      </label>
+      <label><input type="checkbox" aria-label="允许自主重交" checked={resubmit} onChange={(e) => setResubmit(e.target.checked)} /> 允许学生在截止前自主重交</label>
+      <p>提交时确认未解决问题，自动检测不阻止交付。终评按选题 25%、方法 30%、实验 30%、写作 15% 评分。保存后可在任务资料中上传模板。</p>
       {classes.length > 0 && (
         <div className="form-field">
           <label>适用班级（不勾选表示面向全部学生公开）</label>
@@ -758,7 +799,7 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
         <button type="button" className="btn-subtle" onClick={onCancel}>
           取消
         </button>
-        <button type="submit" className="cta-primary" disabled={submitting}>
+        <button type="submit" className="cta-primary" disabled={submitting || reviewDate <= deadline}>
           <Plus size={13} strokeWidth={1.65} />
           <span>{submitting ? '创建中…' : '创建任务草稿'}</span>
         </button>

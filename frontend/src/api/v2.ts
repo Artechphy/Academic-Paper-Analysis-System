@@ -1,10 +1,15 @@
 import type {
   Account,
+  IssueAction,
+  WorkspaceIssue,
   ClassGroup,
   DegreeLevel,
   ImportMembersResult,
   LoginResponse,
   PaperTask,
+  SubmissionPolicy,
+  TaskMaterial,
+  TaskMaterials,
   PendingGuidance,
   RenderBlockKind,
   RenderBlocksPage,
@@ -156,6 +161,19 @@ export const apiV2 = {
   listTasks() {
     return request<PaperTask[]>('/tasks');
   },
+  materials(id: string) {
+    return request<TaskMaterials>(`/tasks/${id}/materials`);
+  },
+  publishMaterial(id: string, kind: 'templates' | 'advice', body: FormData) {
+    return request<TaskMaterial>(`/tasks/${id}/materials/${kind}`, { method: 'POST', body });
+  },
+  async materialFile(taskId: string, id: string) {
+    const response = await fetch(`/api/v2/tasks/${taskId}/materials/${id}/file`, {
+      headers: { Authorization: `Bearer ${getStoredToken()}` },
+    });
+    if (!response.ok) throw new ApiError(response.status, '附件不可用，请刷新资料并检查权限');
+    return response.blob();
+  },
   createTask(payload: {
     title: string;
     description?: string;
@@ -164,6 +182,8 @@ export const apiV2 = {
     source_rule_set_id: string;
     target_class_ids: string[];
     submit_deadline: string;
+    review_deadline?: string;
+    submission_policy?: SubmissionPolicy;
   }) {
     return request<PaperTask>('/tasks', {
       method: 'POST',
@@ -205,6 +225,21 @@ export const apiV2 = {
   },
   rejudgeVersion(workspaceId: string, versionId: string) {
     return request<{ id: string }>(`/workspaces/${workspaceId}/versions/${versionId}/runs`, { method: 'POST' });
+  },
+  listIssues(workspaceId: string) {
+    return request<WorkspaceIssue[]>(`/workspaces/${workspaceId}/issues`);
+  },
+  createIssue(workspaceId: string, data: {
+    version_id: string; run_id: string; paragraph_index: number; category: string; title: string; body: string;
+  }) {
+    return request<WorkspaceIssue>(`/workspaces/${workspaceId}/issues`, {
+      method: 'POST', body: JSON.stringify(data),
+    });
+  },
+  issueEvent(workspaceId: string, id: string, version_id: string, run_id: string, action: IssueAction, message: string) {
+    return request<WorkspaceIssue>(`/workspaces/${workspaceId}/issues/${id}/events`, {
+      method: 'POST', body: JSON.stringify({ version_id, run_id, action, message }),
+    });
   },
   getVersion(workspaceId: string, versionId: string, runId?: string | null) {
     const query = runId ? `?run_id=${encodeURIComponent(runId)}` : '';

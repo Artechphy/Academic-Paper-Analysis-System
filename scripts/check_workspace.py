@@ -99,7 +99,7 @@ def workflow(student, mentor, secretary):
     secretary.click(".ws-topbar .cta-primary")
     secretary.fill("#task-title", "平板回归任务")
     secretary.fill("#task-deadline", "2035-05-01")
-    secretary.locator("dialog[open] input[type=checkbox]").check()
+    secretary.locator("dialog[open] input[type=checkbox]:not([aria-label])").check()
     submit(secretary)
     secretary.get_by_text("发布并冻结快照").click()
     expect(secretary.locator("main")).to_contain_text("已发布")

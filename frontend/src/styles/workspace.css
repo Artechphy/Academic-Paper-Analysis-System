@@ -1359,3 +1359,59 @@
   .dual-spine { display: none; }
   .cta-label-text { display: none; }
 }
+
+@layer overlays {
+  .ws-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 32px);
+  }
+  .ws-dialog-head { flex-shrink: 0; }
+  .ws-dialog-body { overflow-y: auto; }
+  .ws-dialog:has(.task-materials) { width: min(690px, calc(100% - 24px)); }
+  .task-materials { line-height: 1.65; overflow-wrap: anywhere; }
+  .task-materials h3 { color: var(--text-primary); font-size: 15px; margin-bottom: 6px; }
+  .task-materials header, .task-materials section { padding: 10px 4px 14px; }
+  .task-materials section { border-top: 1px solid var(--border-hairline); }
+  .task-materials summary { cursor: pointer; padding: 4px 0; }
+  .task-materials details details { padding-inline-start: 12px; }
+  .task-materials article { padding-block: 6px; }
+  .task-materials p { white-space: pre-wrap; }
+  .task-materials img { max-width: 100%; max-height: 320px; margin-top: 8px; }
+  .task-materials form, .rule-editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin-block: 12px;
+  }
+  .task-materials input { max-width: 100%; }
+  .task-materials form button { justify-self: start; }
+  .material-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-block: 5px;
+    font-size: 13px;
+  }
+}
+
+.issue-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.issue-buttons .btn-subtle { padding-inline: 6px; font-size: 12px; }
+.issue-buttons [aria-pressed="true"] { color: var(--track-auto); background: var(--surface-canvas); }
+.discussion { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.discussion :is(select, input, textarea) {
+  width: 100%; min-width: 0; padding: 6px; background: var(--surface-canvas);
+  border: 1px solid var(--border-hairline); border-radius: 6px; color: var(--text-primary);
+}
+.discussion textarea { resize: vertical; min-height: 72px; }
+.issue-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.discussion blockquote { border-left: 2px solid var(--border-hairline); padding-left: 8px; color: var(--text-muted); }
+.discussion .issue-toggle { display: grid; gap: 6px; text-align: left; }
+.discussion [data-source="manual"] .issue-source { color: var(--track-manual, #936020); }
+.discussion p { white-space: pre-wrap; }
+.discussion ol { display: grid; gap: 8px; border-left: 1px solid var(--border-hairline); padding-left: 10px; }
+.discussion li button, .paragraph-question { font-size: 12px; color: var(--track-auto); }
+.paragraph-question { margin-inline-start: 8px; padding: 1px 4px; opacity: 0.75; text-indent: 0; }
+.discussion button:hover, .paragraph-question:hover { text-decoration: underline; }
