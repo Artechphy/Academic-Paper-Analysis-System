@@ -15,14 +15,16 @@ updated_at: "2026-12-10"
 | --- | --- | --- | --- | --- |
 | S0 | 教秘发任务冻结快照、导师建班、学生认领并上传版本执行自动分析 | 8 | 8 | DONE |
 | S4 | 上传论文后 WORM 写入 MongoDB Split（IR/产物/多态块）与本地渲染资产并提交 PG 指针，前端按页渲染正文/表格/插图并联动高亮 | 4 | 4 | DONE |
+| S1 | 统一任务资料获取与自动纠错/导师人工 Issue 双轨并行闭环 | 2 | 2 | DONE |
+| S5 | S1 关联验收：学生在任务内集中查阅与下载资料 | 1 | 1 | DONE |
 
 ## 当前实建 UML
 
 > 闭片时就地刷新；实线=已跑通并绑定真实路径，虚线=占位/待建。纯内部重构不改图。
 
-决策问题：记录 S4 闭片后的实建多模架构（PG 18 关系主库 + MongoDB 7.0 Split 文档库 + 本地内容寻址渲染资产与前端按页多态画布已贯通，Issue 与终评留待 S1/S2）
-绑定模块路径：MOD-AUTH@v1=backend/app/modules/auth,MOD-TASK@v1=backend/app/modules/tasks,MOD-SPACE@v1=backend/app/modules/workspaces,MOD-ANALYZER@v1=backend/app/engine
-关联边界规则：PR-01@v1,PR-02@v1,PR-05@v1,PR-06@v1,PR-UI-01@v1
+决策问题：记录 S1 实建协作架构（PG 18 关系主库 + MongoDB 7.0 Split 文档库 + 本地内容寻址渲染资产与前端按页多态画布已贯通，自动复检与师生讨论已接入，终评留待 S2）
+绑定模块路径：MOD-AUTH@v1=backend/app/modules/auth,MOD-TASK@v1=backend/app/modules/tasks,MOD-SPACE@v1=backend/app/modules/workspaces,MOD-ANALYZER@v1=backend/app/engine,MOD-ISSUE@v1=backend/app/modules/issues
+关联边界规则：PR-01@v1,PR-02@v1,PR-03@v1,PR-05@v1,PR-06@v1,PR-UI-01@v1
 ```mermaid
 flowchart LR
     AUTH["MOD-AUTH@v1 (backend/app/modules/auth)"] --> TASK["MOD-TASK@v1 (backend/app/modules/tasks)"]
@@ -30,7 +32,7 @@ flowchart LR
     SPACE --> ANALYZER["MOD-ANALYZER@v1 (backend/app/engine/subsystem.py + render_blocks.py)"]
     ANALYZER --> MONGO["MongoDB 7.0 Split (backend/app/db/mongo_store.py)"]
     ANALYZER --> ASSETS["本地内容寻址资产 (backend/storage/render_assets)"]
-    ANALYZER -.-> ISSUE["MOD-ISSUE@v1 (待建·S1)"]
+    SPACE --> ISSUE["MOD-ISSUE@v1 (backend/app/modules/issues)"]
     ISSUE -.-> REVIEW["MOD-REVIEW@v1 (待建·S2)"]
 ```
 
@@ -71,5 +73,35 @@ flowchart LR
 <summary>闭片记录</summary>
 
 `{"build_id":"build-95b42e787723cc46e9e824f8b2af0ab980338b274897aa24f48e8d6ab0e2d651","evidence":["run-73d30494e84842da9a90d69f507003db","run-90c170e3dc3646739725e4b3cc1d1624","run-a2010c5c84d74b398d1e7748cf0de4d8","run-ff6bd986372348818af7e19de357c228"],"slice":"S4","spec_rev":"c3bba1ca7eaf4a424da0c109bc58e659af83014d02a917d2d6a330c10327fb4c","untested":[]}`
+
+</details>
+
+<!-- HARNESS:COMPLETE S1 -->
+### S1
+
+- 用户可见能力：统一任务资料获取与自动纠错/导师人工 Issue 双轨并行闭环
+- 本轮问题与处理：按固定分母核对闭片条件。
+- 证据：run-b9295096de964dfea2d6ba2798f5307a, run-bdc8806549164e51b0c15d8b581bd7a9
+- 下一步：在候选树提交并复核证据。
+
+<details>
+<summary>闭片记录</summary>
+
+`{"build_id":"build-7a016d6872148cf3eaeaf300a463bc8135222dd23466559685b8fd474a6918b6","evidence":["run-b9295096de964dfea2d6ba2798f5307a","run-bdc8806549164e51b0c15d8b581bd7a9"],"slice":"S1","spec_rev":"03610b1c75cd394265809a315a9fb2f374e39c646e2dd6de45b348857828f1f4","untested":[]}`
+
+</details>
+
+<!-- HARNESS:COMPLETE S5 -->
+### S5
+
+- 用户可见能力：S1 关联验收：学生在任务内集中查阅与下载资料
+- 本轮问题与处理：按固定分母核对闭片条件。
+- 证据：run-6d6086a881cb49758a6a4b9a3eef783d
+- 下一步：在候选树提交并复核证据。
+
+<details>
+<summary>闭片记录</summary>
+
+`{"build_id":"build-7a016d6872148cf3eaeaf300a463bc8135222dd23466559685b8fd474a6918b6","evidence":["run-6d6086a881cb49758a6a4b9a3eef783d"],"slice":"S5","spec_rev":"030b484d6f5fe0f17c53abd25c52b65be30f850cf4e56d4f7ce71d64ac721db7","untested":[]}`
 
 </details>

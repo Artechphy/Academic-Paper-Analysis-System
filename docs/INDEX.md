@@ -27,12 +27,18 @@ updated_at: "2026-12-06"
 - [standard.lock.json](standard.lock.json)
 - [contracts/api/account-guidance.json](contracts/api/account-guidance.json)
 - [contracts/api/auth-classes-v1.json](contracts/api/auth-classes-v1.json)
+- [contracts/api/issues.json](contracts/api/issues.json)
+- [contracts/api/task-materials.json](contracts/api/task-materials.json)
 - [contracts/api/tasks-specs-v1.json](contracts/api/tasks-specs-v1.json)
+- [contracts/api/workspace-run-history.json](contracts/api/workspace-run-history.json)
 - [contracts/api/workspaces-render-v1.json](contracts/api/workspaces-render-v1.json)
 - [contracts/api/workspaces-versions-v1.json](contracts/api/workspaces-versions-v1.json)
 - [contracts/db/account-guidance-expand.json](contracts/db/account-guidance-expand.json)
+- [contracts/db/issues.json](contracts/db/issues.json)
 - [contracts/db/s0-5-polyglot-expand.json](contracts/db/s0-5-polyglot-expand.json)
 - [contracts/db/s0-core-expand.json](contracts/db/s0-core-expand.json)
+- [contracts/db/task-materials.json](contracts/db/task-materials.json)
+- [contracts/db/workspace-run-history.json](contracts/db/workspace-run-history.json)
 - [contracts/dto/analyzer-boundary-v1.json](contracts/dto/analyzer-boundary-v1.json)
 - [contracts/ui/frontend-v1.json](contracts/ui/frontend-v1.json)
 <!-- HARNESS:SLOT:DOC_TREE:END -->
@@ -50,11 +56,17 @@ updated_at: "2026-12-06"
 | API-003@v1 | frozen | [DESIGN.md#api-003-v1](DESIGN.md#api-003-v1) |
 | API-004@v1 | frozen | [DESIGN.md#api-004-v1](DESIGN.md#api-004-v1) |
 | API-005@v1 | draft | [DESIGN.md#api-005-v1](DESIGN.md#api-005-v1) |
+| API-006@v1 | draft | [DESIGN.md#api-006-v1](DESIGN.md#api-006-v1) |
+| API-007@v1 | draft | [DESIGN.md#api-007-v1](DESIGN.md#api-007-v1) |
+| API-008@v1 | draft | [DESIGN.md#api-008-v1](DESIGN.md#api-008-v1) |
 | BR-001@v1 | draft | [REQUIREMENT.md#br-001-v1](REQUIREMENT.md#br-001-v1) |
 | CON-001@v1 | frozen | [REQUIREMENT.md#con-001-v1](REQUIREMENT.md#con-001-v1) |
 | DB-001@v1 | frozen | [DESIGN.md#db-001-v1](DESIGN.md#db-001-v1) |
 | DB-002@v1 | frozen | [DESIGN.md#db-002-v1](DESIGN.md#db-002-v1) |
 | DB-003@v1 | draft | [DESIGN.md#db-003-v1](DESIGN.md#db-003-v1) |
+| DB-004@v1 | draft | [DESIGN.md#db-004-v1](DESIGN.md#db-004-v1) |
+| DB-005@v1 | draft | [DESIGN.md#db-005-v1](DESIGN.md#db-005-v1) |
+| DB-006@v1 | draft | [DESIGN.md#db-006-v1](DESIGN.md#db-006-v1) |
 | FLOW-001@v1 | frozen | [FLOW.md#flow-001-v1](FLOW.md#flow-001-v1) |
 | FLOW-002@v1 | draft | [FLOW.md#flow-002-v1](FLOW.md#flow-002-v1) |
 | FLOW-003@v1 | draft | [FLOW.md#flow-003-v1](FLOW.md#flow-003-v1) |

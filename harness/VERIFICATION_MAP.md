@@ -17,11 +17,11 @@
 | AC-01 发布任务、模板修改不影响原快照 | `snapshot-immutable`、`task-publish-and-discover` | `stu-ws-spec-popover`（查看） | S0 后端覆盖发布、模板修改和快照隔离。 |
 | AC-02 无任务时导师建班、邀请或导入 | `independent-class` | — | S0 后端覆盖独立建班、加入与导入。 |
 | AC-03 发现适用任务、认领免补录 | `task-publish-and-discover`、`claim-no-reentry`、`ui-s0-workbench-tokens` | `stu-todo-open-workspace`（已认领入口） | S0 后端覆盖适用任务、认领和拒绝分支。正式 UI 的交互和三档视口缺证。 |
-| AC-04 集中获取规范、模板、建议、双截止与终评标准 | `unified-materials` | `stu-todo-open-materials`、`stu-mat-download-template` | 关联验收 S5，待执行。 |
-| AC-05 上传后生成带定位和指引的聚合自动 Issue | `analyze-and-parse-error`、`auto-issue-dedup-and-reopen`。S4 阅读和定位可补充 `polymorphic-blocks-and-asset-auth`、`ui-reader-multimodal-blocks` | `stu-ws-upload-dialog`、`stu-ws-select-auto-issue` | S0 有分析与规则书，S4 有多态内容读口和资产鉴权。持久化 Issue 及正式 UI 联动待验证。 |
-| AC-06 导师创建定位 Issue、学生看到并回复 | `manual-issue-parallel`（部分） | `mnt-todo-new-issue` | S1 开放。判据覆盖创建、并行和权限，学生即时可见与讨论回复需要专门观察。 |
-| AC-07 双轨并行，等待回复时照常改稿 | `manual-issue-parallel` | `stu-ws-filter-track`、`mnt-todo-new-issue` | S1 开放。原型操作用于观察分轨呈现，实际并发推进待验证。 |
-| AC-08 复检关闭自动 Issue，人工 Issue 由导师关闭 | `auto-issue-dedup-and-reopen`、`manual-issue-parallel` | `stu-ws-upload-dialog`（上传入口） | S1 开放。缺跨版本状态与导师关闭的正式运行证据。 |
+| AC-04 集中获取规范、模板、建议、双截止与终评标准 | `unified-materials` | `stu-todo-open-materials`、`stu-mat-download-template` | S5 已通过，三角色查阅资料并核对原件字节。[实测](../report/p1/collaboration.md) |
+| AC-05 上传后生成带定位和指引的聚合自动 Issue | `analyze-and-parse-error`、`auto-issue-dedup-and-reopen`。S4 阅读和定位可补充 `polymorphic-blocks-and-asset-auth`、`ui-reader-multimodal-blocks` | `stu-ws-upload-dialog`、`stu-ws-select-auto-issue` | S1 已通过，自动问题定位与文件名复检关闭已实测。[实测](../report/p1/collaboration.md) |
+| AC-06 导师创建定位 Issue、学生看到并回复 | `manual-issue-parallel`（部分） | `mnt-todo-new-issue` | S1 已通过，导师自正文提问，学生打开讨论后回复。[实测](../report/p1/collaboration.md) |
+| AC-07 双轨并行，等待回复时照常改稿 | `manual-issue-parallel` | `stu-ws-filter-track`、`mnt-todo-new-issue` | S1 已通过，学生请求复核 v2 后上传 v3。[实测](../report/p1/collaboration.md) |
+| AC-08 复检关闭自动 Issue，人工 Issue 由导师关闭 | `auto-issue-dedup-and-reopen`、`manual-issue-parallel` | `stu-ws-upload-dialog`（上传入口） | S1 已通过，导师查看 v2 后关闭，双方刷新回看 v1。[实测](../report/p1/collaboration.md) |
 | AC-09 正式交付不可变，后续草稿隔离 | `formal-submission-snapshot` | `stu-ws-submit-dialog` | S2 开放。历史交付与后续草稿的运行对照待做。 |
 | AC-10 连续终评一次保存到下一篇 | `continuous-review-queue` | `mnt-todo-enter-review`、`mnt-rev-quote-excerpt`、`mnt-rev-score-dimension`、`mnt-rev-save-next` | S2 开放。真实队列流转与草稿恢复待做。 |
 | AC-11 教秘实时看板与导出同口径 | `secretary-realtime-export` | `sec-board-filter-pending`、`sec-board-export-csv` | S2 基本流已列；范围关联待核。 |

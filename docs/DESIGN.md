@@ -603,3 +603,130 @@ flowchart LR
   }
 }
 ```
+
+## DB-004@v1 工作空间分析运行历史
+<a id="db-004-v1"></a>
+状态：draft
+依赖：DB-003@v1,MOD-SPACE@v1,PR-05@v1,PR-06@v1
+
+PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定。每个 CheckRun 保存判定使用的规范快照、规则聚合、违规明细和产物引用。初次上传兼容原有产物编号，重判产物以运行 UUID 区分。回收时扫描全部运行。按版本聚合会累计历史运行，当前判定统计须限定运行编号。
+
+### 契约 contracts/db/workspace-run-history.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-004@v1",
+  "rule_refs": ["PR-05@v1", "PR-06@v1"],
+  "body": {
+    "from": "0007_guidance_history", "to": "0009_run_protection", "phase": "expand",
+    "compatible_readers": ["v2-run-history"], "compatible_writers": ["v2-run-history"],
+    "retire_after": "历史运行及交付依据需要长期保存",
+    "rollback": "有历史重判记录或判定规范不同于原稿时拒绝退至 0007。0009 降级只撤销新增的明细和删除保护。",
+    "operations": [
+      {"op":"add_columns","table":"check_runs","columns":["artifact_doc_id VARCHAR(96) NULL","rulebook_summary JSONB NULL"]},
+      {"op":"backfill","table":"check_runs","source":"paper_versions.check_run_id"},
+      {"op":"unique","table":"check_runs","columns":["workspace_version_id","spec_snapshot_id"]},
+      {"op":"create_table","table":"sealed_workspace_runs","columns":["run_id UUID PRIMARY KEY REFERENCES check_runs"]},
+      {"op":"guard","table":"check_runs","detail":"保护工作空间运行及其明细"}
+    ]
+  }
+}
+```
+
+## API-006@v1 运行历史与免重传重判
+<a id="api-006-v1"></a>
+状态：draft
+依赖：API-004@v1,DB-004@v1,PR-02@v1,PR-05@v1
+
+### 契约 contracts/api/workspace-run-history.json
+```json
+{
+  "kind":"api","owner_ref":"API-006@v1","rule_refs":["PR-02@v1","PR-05@v1"],
+  "body":{
+    "operation":"GET /api/v2/workspaces/{workspace_id}/versions/{version_id} | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs/{run_id} | POST /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs",
+    "direction":"provider","compatible_with":["v2-s0.5-polyglot-api"],
+    "request":{"auth":"学生本人或当前负责导师可读，只有学生本人可发起重判","version_query":{"run_id":"可选 UUID，默认当前运行"},"post":"空请求体，仅当前未提交有效版本，规范由服务端选取"},
+    "response":{"version":["upload_snapshot_id","spec_snapshot_id","current_run_id","run_id","runs","rulebook_summary","violations"],"runs":"运行摘要列表，按检测时间降序","detail":["spec_snapshot","rulebook_summary","artifact","violations"],"post":"幂等返回版本与规范对应的运行摘要"},
+    "error_semantics":{"401":"未登录","403":"无工作空间权限或操作越权","404":"版本或运行不匹配","409":"草稿、规范或可用解析快照不满足重判条件","503":"产物不可读或存储异常"}
+  }
+}
+```
+
+## DB-005@v1 任务附件与班级建议历史
+<a id="db-005-v1"></a>
+状态：draft
+依赖：DB-004@v1,MOD-TASK@v1,PR-02@v1
+
+### 契约 contracts/db/task-materials.json
+```json
+{
+  "kind":"db","owner_ref":"DB-005@v1","rule_refs":["PR-02@v1"],
+  "body":{
+    "from":"0009_run_protection","to":"0010_task_materials","phase":"expand",
+    "compatible_readers":["v2-materials"],"compatible_writers":["v2-materials"],
+    "retire_after":"交付与教学记录仍依赖历史附件时保留","rollback":"资料表非空时阻止降级",
+    "operations":[{"op":"create_table","table":"task_materials","columns":["id","task_id","author_id","class_id","kind","body","file_name","sha256","media_type","created_at"]},{"op":"guard","table":"task_materials","detail":"追加历史，禁止原位修改与删除。文件按内容摘要存放并在下载时校验。"}]
+  }
+}
+```
+
+## API-007@v1 任务资料聚合、选题建议与下载
+<a id="api-007-v1"></a>
+状态：draft
+依赖：API-002@v1,DB-005@v1,REQ-004@v1,PR-02@v1
+
+### 契约 contracts/api/task-materials.json
+```json
+{
+  "kind":"api","owner_ref":"API-007@v1","rule_refs":["PR-02@v1"],
+  "body":{
+    "operation":"GET /api/v2/tasks/{task_id}/materials | POST /api/v2/tasks/{task_id}/materials/templates | POST /api/v2/tasks/{task_id}/materials/advice | GET /api/v2/tasks/{task_id}/materials/{material_id}/file",
+    "direction":"provider","compatible_with":["v2-s0"],
+    "request":{"auth":"按任务可见性校验。建议和配图同时校验当前班级。","template":"任务创建教秘上传 DOCX 或 PDF 文件 file","advice":"导师向自己的适用班级 class_id 发布 body，可附 PNG 或 JPEG 文件 image","create_task":"提交与评审截止，缺省评审期 7 天。submission_policy 支持 formats 和 allow_resubmit，软约束，使用固定 25/30/30/15 评分表。模板通过独立上传接口添加。"},
+    "response":{"materials":["task","snapshot","templates","advice"],"file":"摘要校验后的二进制内容，禁止共享缓存","published":"追加的资料元数据，列表按新到旧排列"},
+    "error_semantics":{"401":"未登录","403":"角色、班级或任务不匹配","404":"任务或文件不存在","409":"任务已结束","422":"格式、日期或内容非法","503":"附件缺失或摘要不符"}
+  }
+}
+```
+
+## DB-006@v1 工作空间问题与追加事件
+<a id="db-006-v1"></a>
+状态：draft
+依赖：DB-005@v1,MOD-ISSUE@v1,PR-03@v1
+
+### 契约 contracts/db/issues.json
+```json
+{
+  "kind":"db","owner_ref":"DB-006@v1","rule_refs":["PR-03@v1"],
+  "body":{
+    "from":"0010_task_materials","to":"0011_issues","phase":"expand",
+    "compatible_readers":["v2-issues"],"compatible_writers":["v2-issues"],
+    "retire_after":"交付、评审与复核仍引用问题时保留","rollback":"含问题历史的数据拒绝降级",
+    "operations":[
+      {"op":"create_table","table":"issues","columns":["id","workspace_id","source","automatic_key","rule_code","title","body","category","status","remaining","anchor","created_at"]},
+      {"op":"create_table","table":"issue_events","columns":["id","issue_id","version_id","run_id","automatic_run_id","actor_id","action","status","message","remaining","anchor","created_at"]},
+      {"op":"guard","table":"issues","detail":"只导入当前有效稿的规则摘要。工作空间内自动键唯一。工作空间行锁串行化讨论和复检。"},
+      {"op":"guard","table":"issue_events","detail":"仅追加，自动验证按问题及运行唯一。早到的高版本不受迟到的低版本影响。"}
+    ]
+  }
+}
+```
+
+## API-008@v1 工作空间问题、评论及复核
+<a id="api-008-v1"></a>
+状态：draft
+依赖：DB-006@v1,REQ-006@v1,PR-03@v1
+
+### 契约 contracts/api/issues.json
+```json
+{
+  "kind":"api","owner_ref":"API-008@v1","rule_refs":["PR-03@v1"],
+  "body":{
+    "operation":"GET /api/v2/workspaces/{workspace_id}/issues | POST /api/v2/workspaces/{workspace_id}/issues | POST /api/v2/workspaces/{workspace_id}/issues/{issue_id}/events",
+    "direction":"provider","compatible_with":["v2-materials"],
+    "request":{"auth":"本人及工作空间负责导师或评审人","create":"导师提交 version_id、run_id、paragraph_index、category、title、body","event":"version_id、run_id、action 和可选 message。双方评论，学生以新版申请复核，导师关闭或重开人工问题。"},
+    "response":{"issue":["id","source","rule_code","title","body","category","status","remaining","anchor","events"],"history":"事件包含实际版本、运行、作者、时间、动作、状态、备注和定位。列表按创建时间倒序，事件按写入顺序。"},
+    "error_semantics":{"401":"未登录","403":"角色或工作空间不匹配","404":"版本、问题或空间不存在","409":"状态冲突或缺少新稿","422":"段落不存在或输入无效","503":"解析记录不可用"}
+  }
+}
+```

@@ -9,6 +9,10 @@
     "include": [
       "backend/app/**",
       "backend/alembic/**",
+      "backend/tests/test_collaboration.py",
+      "backend/tests/test_run_history.py",
+      "scripts/check_collaboration.py",
+      "scripts/check_materials.py",
       "frontend/src/**",
       "docs/**",
       "harness/checks/**"
@@ -249,7 +253,8 @@
       "modules": [
         "MOD-AUTH",
         "MOD-TASK",
-        "MOD-SPACE"
+        "MOD-SPACE",
+        "MOD-ISSUE"
       ],
       "inputs": [
         "backend/app/api/v2/router.py"
@@ -265,10 +270,7 @@
   "modules": {
     "MOD-ANALYZER@v1": "backend/app/engine",
     "MOD-AUTH@v1": "backend/app/modules/auth",
-    "MOD-ISSUE@v1": {
-      "path": "backend/app/modules/issues",
-      "state": "planned"
-    },
+    "MOD-ISSUE@v1": "backend/app/modules/issues",
     "MOD-REVIEW@v1": {
       "path": "backend/app/modules/reviews",
       "state": "planned"
