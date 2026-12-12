@@ -138,6 +138,8 @@ class CheckRun(Base):
     paper_id: Mapped[UUID] = mapped_column(ForeignKey("papers.id", ondelete="CASCADE"))
     rule_set_id: Mapped[UUID] = mapped_column(ForeignKey("rule_sets.id"))
     spec_snapshot_id: Mapped[UUID | None] = mapped_column(ForeignKey("spec_snapshots.id"))
+    artifact_doc_id: Mapped[str | None] = mapped_column(String(96))
+    rulebook_summary: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     workspace_version_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("paper_versions.id", name="fk_check_runs_workspace_version", use_alter=True)
     )
@@ -152,6 +154,7 @@ class CheckRun(Base):
 
     __table_args__ = (
         CheckConstraint("verdict IN ('pass', 'fail', 'error')", name="ck_check_runs_verdict"),
+        UniqueConstraint("workspace_version_id", "spec_snapshot_id", name="uq_run_version_snapshot"),
         Index("ix_check_runs_batch_verdict", batch_id, verdict),
         Index("ix_check_runs_paper_checked_at", paper_id, checked_at.desc()),
         Index("ix_check_runs_rule_set_verdict", rule_set_id, verdict),

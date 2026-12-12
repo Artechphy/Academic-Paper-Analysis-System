@@ -17,12 +17,14 @@ from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 from app.db.mongo_store import DocumentStoreError, read_render_asset, render_summary
-from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, PaperWorkspace, User
+from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, PaperWorkspace, SpecSnapshot, User
 from app.engine.render_blocks import legacy_render_blocks
 from app.modules.auth.router import Actor, Database, active_student_classes, require_role
 from app.modules.auth.guidance import applicable, assign_group, lock_student
 from app.modules.tasks.router import get_task
-from app.modules.workspaces.analysis import DISPATCH_FAILURE, fail_analysis_dispatch, run_analysis
+from app.modules.workspaces.analysis import (
+    DISPATCH_FAILURE, StaleAnalysis, fail_analysis_dispatch, rejudge_draft, run_analysis,
+)
 from app.schemas.checks import IRSummary, ViolationResponse
 from app.schemas.ir import DocumentIR
 from app.services.check_service import _ir_summary, _violation_order
@@ -72,9 +74,11 @@ def _version_query():
 
 def _version_payload(version, paper, run):
     return {key: getattr(version, key) for key in (
-        "id", "version_no", "spec_snapshot_id", "analysis_status", "parse_error",
+        "id", "version_no", "analysis_status", "parse_error",
         "rulebook_summary", "note", "created_at",
     )} | {
+        "spec_snapshot_id": run.spec_snapshot_id if run else version.spec_snapshot_id,
+        "upload_snapshot_id": version.spec_snapshot_id, "run_id": run.id if run else None,
         "file_name": paper.file_name, "file_ext": paper.file_ext,
         "verdict": run.verdict if run else None, "score": float(run.score) if run else None,
         "error_count": run.error_count if run else 0, "warning_count": run.warning_count if run else 0,
@@ -267,9 +271,73 @@ def _legacy_render(paper):
     return legacy_render_blocks(document)
 
 
+def _run_summary(run):
+    return {key: getattr(run, key) for key in (
+        "id", "workspace_version_id", "spec_snapshot_id", "checked_at", "verdict", "score",
+        "error_count", "warning_count", "passed_rules_count", "skipped_rules_count", "duration_ms",
+    )}
+
+
+@router.get("/workspaces/{workspace_id}/versions/{version_id}/runs")
+def list_runs(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database):
+    _version_for_actor(workspace_id, version_id, actor, db)
+    runs = db.scalars(select(CheckRun).where(CheckRun.workspace_version_id == version_id)
+                      .order_by(CheckRun.checked_at.desc(), CheckRun.id))
+    return [_run_summary(run) for run in runs]
+
+
+@router.get("/workspaces/{workspace_id}/versions/{version_id}/runs/{run_id}")
+def run_detail(workspace_id: UUID, version_id: UUID, run_id: UUID, request: Request, actor: Actor, db: Database):
+    version, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    run = db.get(CheckRun, run_id)
+    if not run or run.workspace_version_id != version.id:
+        raise HTTPException(404, "该版本没有此分析运行")
+    spec = db.get(SpecSnapshot, run.spec_snapshot_id)
+    artifact = None
+    if run.artifact_doc_id:
+        with _document_store(request) as store:
+            artifact = store.load_artifact(run.artifact_doc_id)
+            if (artifact["version_id"] != str(version_id) or artifact["workspace_id"] != str(workspace_id)
+                    or artifact["spec_snapshot_sha256"] != spec.sha256 or artifact["ir_doc_id"] != paper.ir_doc_id):
+                raise DocumentStoreError("Artifact does not match the committed evaluation")
+    findings = db.scalars(select(CheckViolation).where(CheckViolation.check_run_id == run.id))
+    return _run_summary(run) | {
+        "spec_snapshot": {key: getattr(spec, key) for key in
+                          ("id", "code", "name", "version", "sha256", "rules_payload", "manual_checklist")},
+        "rulebook_summary": run.rulebook_summary, "artifact": artifact,
+        "violations": [ViolationResponse.model_validate(v) for v in sorted(findings, key=_violation_order)],
+    }
+
+
+@router.post("/workspaces/{workspace_id}/versions/{version_id}/runs")
+def rejudge(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
+    require_role(actor, "student")
+    version, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    workspace = db.get(PaperWorkspace, workspace_id)
+    task = get_task(db, workspace.task_id)
+    try:
+        run = rejudge_draft(db, getattr(request.app.state, "document_store", None), workspace, version, paper, task)
+        payload = _run_summary(run)
+        db.commit()
+        return payload
+    except StaleAnalysis as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (PyMongoError, DocumentStoreError) as exc:
+        raise HTTPException(503, "暂时无法读取解析快照或保存重判结果") from exc
+
+
 @router.get("/workspaces/{workspace_id}/versions/{version_id}")
-def version_detail(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
+def version_detail(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database,
+                   run_id: UUID | None = None):
     version, paper, run = _version_for_actor(workspace_id, version_id, actor, db)
+    if run_id is not None:
+        run = db.get(CheckRun, run_id)
+        if not run or run.workspace_version_id != version.id:
+            raise HTTPException(404, "该版本没有此分析运行")
+    history = db.execute(select(CheckRun.id, SpecSnapshot.name, SpecSnapshot.sha256, CheckRun.checked_at)
+                         .join(SpecSnapshot, CheckRun.spec_snapshot_id == SpecSnapshot.id)
+                         .where(CheckRun.workspace_version_id == version_id)
+                         .order_by(CheckRun.checked_at.desc(), CheckRun.id)).mappings().all()
     findings = (db.scalars(select(CheckViolation).where(CheckViolation.check_run_id == run.id)).all() if run else [])
     if paper.ir_doc_id or version.render_doc_id:
         with _document_store(request) as store:
@@ -285,6 +353,8 @@ def version_detail(workspace_id: UUID, version_id: UUID, request: Request, actor
         legacy = _legacy_render(paper)
         rendering = render_summary(page_count=legacy.page_count, pages=legacy.pages, block_counts=legacy.block_counts)
     return _version_payload(version, paper, run) | {
+        "runs": [dict(row) for row in history], "current_run_id": version.check_run_id,
+        "rulebook_summary": run.rulebook_summary if run and run.rulebook_summary is not None else version.rulebook_summary,
         "violations": [ViolationResponse.model_validate(finding) for finding in sorted(findings, key=_violation_order)],
         "ir_summary": ir_summary, "paragraphs": list(_paragraphs({"paragraphs": paragraphs})),
         "render_summary": rendering,

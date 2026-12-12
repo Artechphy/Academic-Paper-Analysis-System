@@ -46,6 +46,25 @@ def _error(message):
     return SnapshotAnalysis(parse_status="failed", parse_error=message, verdict="error", score=0, rulebook_entries=[])
 
 
+def record_run(db, version, result, rule_set_id, snapshot_id, artifact_id, *, run_id=None):
+    summary = _pg_text([item.model_dump(mode="json") for item in result.rulebook_entries])
+    run = CheckRun(
+        id=run_id, paper_id=version.paper_id, rule_set_id=rule_set_id, spec_snapshot_id=snapshot_id,
+        workspace_version_id=version.id, artifact_doc_id=artifact_id, rulebook_summary=summary,
+        **result.model_dump(include={"verdict", "score", "error_count", "warning_count", "passed_rules_count",
+                                     "skipped_rules_count", "duration_ms"}),
+    )
+    db.add(run)
+    db.flush()
+    db.add_all(CheckViolation(check_run_id=run.id, **_pg_text(finding.model_dump(exclude={"rule_item_id"})))
+               for finding in result.violations)
+    # Compatibility projection for readers of the current result.
+    version.check_run_id = run.id
+    version.artifact_doc_id = artifact_id
+    version.rulebook_summary = summary
+    return run
+
+
 def _finish(sessions, version_id, result, pointers=None):
     with sessions.begin() as db:
         version = db.get(PaperVersion, version_id)
@@ -67,21 +86,10 @@ def _finish(sessions, version_id, result, pointers=None):
         paper.page_count = document.page_count if document is not None else None
         paper.detected_title = (next((_pg_text(p.text)[:512] for p in document.paragraphs if p.role == "cover_title"), None)
                                 if document is not None else None)
-        run = CheckRun(
-            paper_id=paper.id, rule_set_id=task.source_rule_set_id, spec_snapshot_id=version.spec_snapshot_id,
-            workspace_version_id=version.id,
-            **result.model_dump(include={"verdict", "score", "error_count", "warning_count", "passed_rules_count",
-                                         "skipped_rules_count", "duration_ms"}),
-        )
-        db.add(run)
-        db.flush()
-        # A snapshot rule keeps its original identity even if its template item is later removed.
-        db.add_all(CheckViolation(check_run_id=run.id, **_pg_text(finding.model_dump(exclude={"rule_item_id"})))
-                   for finding in result.violations)
-        version.check_run_id = run.id
+        record_run(db, version, result, task.source_rule_set_id, version.spec_snapshot_id,
+                   pointers.artifact_doc_id if pointers else None)
         version.analysis_status = "completed" if result.parse_status == "success" else "failed"
         version.parse_error = paper.parse_error
-        version.rulebook_summary = _pg_text([item.model_dump(mode="json") for item in result.rulebook_entries])
         if version.analysis_status == "completed":
             previous_no = select(PaperVersion.version_no).where(
                 PaperVersion.id == PaperWorkspace.latest_valid_version_id,
@@ -153,6 +161,8 @@ def gc_unreferenced_documents(sessions, store):
             irs = db.scalars(select(Paper.ir_doc_id).where(Paper.ir_doc_id.is_not(None))).all()
             artifacts = db.scalars(select(PaperVersion.artifact_doc_id)
                                    .where(PaperVersion.artifact_doc_id.is_not(None))).all()
+            artifacts.extend(db.scalars(select(CheckRun.artifact_doc_id)
+                                        .where(CheckRun.artifact_doc_id.is_not(None))))
             renders = db.scalars(select(PaperVersion.render_doc_id).where(PaperVersion.render_doc_id.is_not(None))).all()
         return store.gc_orphan_documents(irs, artifacts, renders)
 
@@ -231,3 +241,57 @@ def recover_analyses(sessions, executor, store=None):
         except Exception:
             logger.exception("Could not reschedule analysis for version %s", version_id)
             fail_analysis_dispatch(sessions, version_id)
+
+
+class StaleAnalysis(ValueError):
+    """The draft, its submission status or the applicable snapshot changed during evaluation."""
+
+
+def rejudge_draft(db, store, workspace, version, paper, task):
+    """Reuse immutable IR. Check the current assignment again after expensive evaluation."""
+    from uuid import uuid4
+
+    def eligible():
+        return (workspace.status == "in_progress" and task.status == "published"
+                and workspace.latest_valid_version_id == version.id and not version.is_void
+                and version.analysis_status == "completed" and task.active_spec_snapshot_id is not None)
+
+    if not eligible():
+        raise StaleAnalysis("仅可重判当前未提交的有效草稿")
+    snapshot_id = task.active_spec_snapshot_id
+    query = select(CheckRun).where(CheckRun.workspace_version_id == version.id,
+                                   CheckRun.spec_snapshot_id == snapshot_id)
+    existing = db.scalar(query)
+    if existing:
+        return existing
+    snapshot = db.get(SpecSnapshot, snapshot_id)
+    if paper.ir_doc_id:
+        if store is None:
+            raise DocumentStoreError("Document store unavailable")
+        result = rejudge_version_from_mongo(store, paper.ir_doc_id, paper.file_name, paper.file_ext,
+                                            snapshot.rules_payload)
+    elif paper.parsed_ir:
+        result = analyze_snapshot(file_name=paper.file_name, file_ext=paper.file_ext, parsed_ir=paper.parsed_ir,
+                                  spec_snapshot_rules=snapshot.rules_payload)
+    else:
+        raise StaleAnalysis("原版本缺少解析快照，无法免重传重判")
+
+    db.refresh(workspace, with_for_update=True)
+    db.refresh(task, with_for_update={"read": True})
+    db.refresh(version, with_for_update=True)
+    if not eligible() or snapshot_id != task.active_spec_snapshot_id:
+        raise StaleAnalysis("草稿状态或生效规范已变化，请刷新")
+    existing = db.scalar(query)
+    if existing:
+        return existing
+    run_id = uuid4()
+    artifact_id = None
+    if paper.ir_doc_id:
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(select(func.pg_advisory_xact_lock_shared(*_DOCUMENT_LOCK)))
+        artifact_id = store.save_artifact(
+            version.id, workspace.id, version.version_no, paper.ir_doc_id, snapshot.sha256,
+            result.model_dump(mode="json", exclude={"parsed_ir"}), run_id=run_id,
+        )
+    return record_run(db, version, result, snapshot.source_rule_set_id or task.source_rule_set_id,
+                      snapshot_id, artifact_id, run_id=run_id)

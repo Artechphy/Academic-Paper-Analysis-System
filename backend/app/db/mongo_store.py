@@ -122,8 +122,10 @@ class DocumentStore:
         record = self._one(IR_HEADERS, {"_id": ir_doc_id}, tuple(f"header.{key}" for key in IR_SUMMARY_FIELDS))
         return record["header"] if record is not None else None
 
-    def save_artifact(self, version_id, workspace_id, version_no, ir_doc_id, spec_snapshot_sha256, result):
+    def save_artifact(self, version_id, workspace_id, version_no, ir_doc_id, spec_snapshot_sha256, result, *, run_id=None):
         artifact_id = f"artifact:{version_id}" + (":v2" if ir_doc_id.endswith(":v2") else "")
+        if run_id is not None:
+            artifact_id = f"run:{run_id}"
         artifact = dict(result)
         artifact.pop("parsed_ir", None)
         artifact.update(_id=artifact_id, version_id=str(version_id), workspace_id=str(workspace_id),
@@ -132,6 +134,14 @@ class DocumentStore:
         artifact["digest"] = _digest({key: val for key, val in artifact.items() if key != "duration_ms"})
         self._insert(ARTIFACTS, artifact, ("digest",))
         return artifact_id
+
+    def load_artifact(self, artifact_id):
+        artifact = self._one(ARTIFACTS, {"_id": artifact_id})
+        if artifact is None or artifact.get("digest") != _digest({
+            key: value for key, value in artifact.items() if key not in {"digest", "duration_ms"}
+        }):
+            raise DocumentStoreError("Missing or invalid analysis artifact")
+        return artifact
 
     def save_render_blocks(self, sha256, blocks, page_count, pages, block_counts, *, file_ext=None, pagination_source=None):
         schema = "v2" if file_ext == "docx" else "v1"
@@ -237,6 +247,7 @@ class MongoDocumentStore(DocumentStore):
             artifacts.create_index([("workspace_id", 1), ("version_no", 1)])
             artifacts.create_index([("ir_doc_id", 1), ("spec_snapshot_sha256", 1)])
             artifacts.create_index("violations.rule_code")
+            artifacts.create_index("version_id")
             render = self.db[RENDER_BLOCKS]
             render.create_index([("render_doc_id", 1), ("page_no", 1), ("order", 1)])
             render.create_index([("render_doc_id", 1), ("kind", 1), ("page_no", 1)])
@@ -292,7 +303,7 @@ class MongoDocumentStore(DocumentStore):
     def aggregate_violation_stats(self, version_ids=None):
         pipeline = []
         if version_ids is not None:
-            pipeline.append({"$match": {"_id": {"$in": [f"artifact:{key}" for key in version_ids]}}})
+            pipeline.append({"$match": {"version_id": {"$in": [str(key) for key in version_ids]}}})
         pipeline.extend([
             {"$unwind": "$violations"},
             {"$group": {
