@@ -25,10 +25,12 @@ updated_at: "2026-12-06"
 - [DESIGN.md](DESIGN.md)
 - [CRITERIA.md](CRITERIA.md)
 - [standard.lock.json](standard.lock.json)
+- [contracts/api/account-guidance.json](contracts/api/account-guidance.json)
 - [contracts/api/auth-classes-v1.json](contracts/api/auth-classes-v1.json)
 - [contracts/api/tasks-specs-v1.json](contracts/api/tasks-specs-v1.json)
 - [contracts/api/workspaces-render-v1.json](contracts/api/workspaces-render-v1.json)
 - [contracts/api/workspaces-versions-v1.json](contracts/api/workspaces-versions-v1.json)
+- [contracts/db/account-guidance-expand.json](contracts/db/account-guidance-expand.json)
 - [contracts/db/s0-5-polyglot-expand.json](contracts/db/s0-5-polyglot-expand.json)
 - [contracts/db/s0-core-expand.json](contracts/db/s0-core-expand.json)
 - [contracts/dto/analyzer-boundary-v1.json](contracts/dto/analyzer-boundary-v1.json)
@@ -47,10 +49,12 @@ updated_at: "2026-12-06"
 | API-002@v1 | frozen | [DESIGN.md#api-002-v1](DESIGN.md#api-002-v1) |
 | API-003@v1 | frozen | [DESIGN.md#api-003-v1](DESIGN.md#api-003-v1) |
 | API-004@v1 | frozen | [DESIGN.md#api-004-v1](DESIGN.md#api-004-v1) |
+| API-005@v1 | draft | [DESIGN.md#api-005-v1](DESIGN.md#api-005-v1) |
 | BR-001@v1 | draft | [REQUIREMENT.md#br-001-v1](REQUIREMENT.md#br-001-v1) |
 | CON-001@v1 | frozen | [REQUIREMENT.md#con-001-v1](REQUIREMENT.md#con-001-v1) |
 | DB-001@v1 | frozen | [DESIGN.md#db-001-v1](DESIGN.md#db-001-v1) |
 | DB-002@v1 | frozen | [DESIGN.md#db-002-v1](DESIGN.md#db-002-v1) |
+| DB-003@v1 | draft | [DESIGN.md#db-003-v1](DESIGN.md#db-003-v1) |
 | FLOW-001@v1 | frozen | [FLOW.md#flow-001-v1](FLOW.md#flow-001-v1) |
 | FLOW-002@v1 | draft | [FLOW.md#flow-002-v1](FLOW.md#flow-002-v1) |
 | FLOW-003@v1 | draft | [FLOW.md#flow-003-v1](FLOW.md#flow-003-v1) |
@@ -58,14 +62,14 @@ updated_at: "2026-12-06"
 | FLOW-005@v1 | draft | [FLOW.md#flow-005-v1](FLOW.md#flow-005-v1) |
 | MOD-ANALYZER@v1 | frozen | [ARCHITECTURE.md#mod-analyzer-v1](ARCHITECTURE.md#mod-analyzer-v1) |
 | MOD-AUTH@v1 | frozen | [ARCHITECTURE.md#mod-auth-v1](ARCHITECTURE.md#mod-auth-v1) |
-| MOD-ISSUE@v1 | draft | [ARCHITECTURE.md#mod-issue-v1](ARCHITECTURE.md#mod-issue-v1) |
+| MOD-ISSUE@v1 | frozen | [ARCHITECTURE.md#mod-issue-v1](ARCHITECTURE.md#mod-issue-v1) |
 | MOD-REVIEW@v1 | draft | [ARCHITECTURE.md#mod-review-v1](ARCHITECTURE.md#mod-review-v1) |
 | MOD-SPACE@v1 | frozen | [ARCHITECTURE.md#mod-space-v1](ARCHITECTURE.md#mod-space-v1) |
 | MOD-TASK@v1 | frozen | [ARCHITECTURE.md#mod-task-v1](ARCHITECTURE.md#mod-task-v1) |
 | NFR-001@v1 | frozen | [REQUIREMENT.md#nfr-001-v1](REQUIREMENT.md#nfr-001-v1) |
 | PR-01@v1 | frozen | [DESIGN.md#pr-01-v1](DESIGN.md#pr-01-v1) |
 | PR-02@v1 | frozen | [DESIGN.md#pr-02-v1](DESIGN.md#pr-02-v1) |
-| PR-03@v1 | draft | [DESIGN.md#pr-03-v1](DESIGN.md#pr-03-v1) |
+| PR-03@v1 | frozen | [DESIGN.md#pr-03-v1](DESIGN.md#pr-03-v1) |
 | PR-04@v1 | draft | [DESIGN.md#pr-04-v1](DESIGN.md#pr-04-v1) |
 | PR-05@v1 | frozen | [DESIGN.md#pr-05-v1](DESIGN.md#pr-05-v1) |
 | PR-06@v1 | frozen | [DESIGN.md#pr-06-v1](DESIGN.md#pr-06-v1) |
@@ -73,9 +77,9 @@ updated_at: "2026-12-06"
 | REQ-001@v1 | frozen | [REQUIREMENT.md#req-001-v1](REQUIREMENT.md#req-001-v1) |
 | REQ-002@v1 | frozen | [REQUIREMENT.md#req-002-v1](REQUIREMENT.md#req-002-v1) |
 | REQ-003@v1 | frozen | [REQUIREMENT.md#req-003-v1](REQUIREMENT.md#req-003-v1) |
-| REQ-004@v1 | draft | [REQUIREMENT.md#req-004-v1](REQUIREMENT.md#req-004-v1) |
+| REQ-004@v1 | frozen | [REQUIREMENT.md#req-004-v1](REQUIREMENT.md#req-004-v1) |
 | REQ-005@v1 | frozen | [REQUIREMENT.md#req-005-v1](REQUIREMENT.md#req-005-v1) |
-| REQ-006@v1 | draft | [REQUIREMENT.md#req-006-v1](REQUIREMENT.md#req-006-v1) |
+| REQ-006@v1 | frozen | [REQUIREMENT.md#req-006-v1](REQUIREMENT.md#req-006-v1) |
 | REQ-007@v1 | draft | [REQUIREMENT.md#req-007-v1](REQUIREMENT.md#req-007-v1) |
 | REQ-008@v1 | draft | [REQUIREMENT.md#req-008-v1](REQUIREMENT.md#req-008-v1) |
 | REQ-009@v1 | frozen | [REQUIREMENT.md#req-009-v1](REQUIREMENT.md#req-009-v1) |

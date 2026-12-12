@@ -17,7 +17,7 @@
 | AC-01 发布任务、模板修改不影响原快照 | `snapshot-immutable`、`task-publish-and-discover` | `stu-ws-spec-popover`（查看） | S0 后端覆盖发布、模板修改和快照隔离。 |
 | AC-02 无任务时导师建班、邀请或导入 | `independent-class` | — | S0 后端覆盖独立建班、加入与导入。 |
 | AC-03 发现适用任务、认领免补录 | `task-publish-and-discover`、`claim-no-reentry`、`ui-s0-workbench-tokens` | `stu-todo-open-workspace`（已认领入口） | S0 后端覆盖适用任务、认领和拒绝分支。正式 UI 的交互和三档视口缺证。 |
-| AC-04 集中获取规范、模板、建议、双截止与终评标准 | `unified-materials` | `stu-todo-open-materials`、`stu-mat-download-template` | 标准用例已列，S1 范围待核。 |
+| AC-04 集中获取规范、模板、建议、双截止与终评标准 | `unified-materials` | `stu-todo-open-materials`、`stu-mat-download-template` | 关联验收 S5，待执行。 |
 | AC-05 上传后生成带定位和指引的聚合自动 Issue | `analyze-and-parse-error`、`auto-issue-dedup-and-reopen`。S4 阅读和定位可补充 `polymorphic-blocks-and-asset-auth`、`ui-reader-multimodal-blocks` | `stu-ws-upload-dialog`、`stu-ws-select-auto-issue` | S0 有分析与规则书，S4 有多态内容读口和资产鉴权。持久化 Issue 及正式 UI 联动待验证。 |
 | AC-06 导师创建定位 Issue、学生看到并回复 | `manual-issue-parallel`（部分） | `mnt-todo-new-issue` | S1 开放。判据覆盖创建、并行和权限，学生即时可见与讨论回复需要专门观察。 |
 | AC-07 双轨并行，等待回复时照常改稿 | `manual-issue-parallel` | `stu-ws-filter-track`、`mnt-todo-new-issue` | S1 开放。原型操作用于观察分轨呈现，实际并发推进待验证。 |
@@ -81,7 +81,7 @@
 
 <a id="pending-scope"></a>
 
-## 待决的切片范围
+## 单范围绑定与关联验收
 
 [执行工具](script/harness_slice.py)将「范围」作为单个冻结闭包的绑定键，闭片读取该范围的固定用例，其他范围的用例需要显式安排。基本流文字可比当前范围宽。下表记录这种差异，供下次绑定时决定。
 
@@ -91,4 +91,4 @@
 | S2 · REQ-007@v1 | 正式交付、连续终评及看板导出 | `secretary-realtime-export` 归 REQ-008@v1。REQ-007 范围只能读到交付与终评两项。 |
 | S3 · REQ-008@v1 | 规范升版重判、逾期宽限、统一首页 | `spec-upgrade-rejudge` 归已冻结的 REQ-002@v1。宽限与退回涉及 REQ-007；统一首页涉及 REQ-008，但 REQ-008 现有判据只列看板导出。 |
 
-待决定采用「保持单范围绑定，另行安排并记录关联用例的验收」还是「使用明确涵盖基本流的范围版本，再按正常流程冻结和绑定」。前者保留现有闭片分母，后者会改变切片绑定或验收分母。S1 开工前需要先确定 `unified-materials` 的归属及验收责任；S2、S3 在各自绑定前处理。
+按交接计划保留 19 项用例及原归属。S1 绑定 REQ-006，关闭后串行执行 S5 / GAP-06 / REQ-004 的 unified-materials。S1 和 S5 均有证据后再汇总 AC-04 至 AC-08。S2、S3 在各自绑定前独立核对上表关联项。新增用例的入口为 harness/checks/collaboration_probe.py，要求显式设置隔离双库，不接受跳过。

@@ -194,10 +194,72 @@
       "ref": "PR-UI-01@v1",
       "rule": "PR-UI-01@v1",
       "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/collaboration_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "auto-issue-dedup-and-reopen",
+      "rule": "PR-03@v1",
+      "ref": "PR-03@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/collaboration_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "manual-issue-parallel",
+      "rule": "PR-03@v1",
+      "ref": "REQ-006@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/collaboration_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "unified-materials",
+      "rule": "PR-02@v1",
+      "ref": "REQ-004@v1",
+      "tier": "core"
     }
   ],
   "enabled_capabilities": [],
-  "extractors": [],
+  "extractors": [
+    {
+      "name": "fastapi-routes",
+      "tool_version": "1",
+      "modules": [
+        "MOD-AUTH",
+        "MOD-TASK",
+        "MOD-SPACE"
+      ],
+      "inputs": [
+        "backend/app/api/v2/router.py"
+      ],
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/extractors/fastapi_routes.py"
+      ]
+    }
+  ],
   "layout_version": 3,
   "mode": "lite",
   "modules": {

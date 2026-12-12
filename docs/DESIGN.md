@@ -160,7 +160,7 @@ flowchart LR
 
 ## PR-03@v1 自动纠错 Issue 去重与诚实跨版本验证承诺
 <a id="pr-03-v1"></a>
-状态：draft
+状态：frozen
 依赖：REQ-005@v1,REQ-006@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
 承诺：重复检测不生成重复自动 Issue；解析失败不破坏既有版本与 Issue；跨版本定位不确定时如实标记待确认而不伪造关闭
 普通反例：损坏文件或非法格式触发可读解析失败状态（退出码 1）
@@ -538,6 +538,68 @@ flowchart LR
       "422": "非法页码、未知块类型或非法 SHA-256 哈希格式"
     },
     "compatible_with": ["v2-s0", "v2-s0.5"]
+  }
+}
+```
+
+## DB-003@v1 本地账号激活与历史指导归属
+<a id="db-003-v1"></a>
+状态：draft
+依赖：DB-002@v1,MOD-AUTH@v1,MOD-SPACE@v1,PR-02@v1
+
+已有账号的会话修订号初始为零。办理密码成功时递增修订号并清空设置码摘要和有效期。移出成员时先保留原归属，当前授权仅查询工作空间的现行关系。旧应用无法执行新会话吊销逻辑，切换期间不得混跑身份服务。
+
+### 契约 contracts/db/account-guidance-expand.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-003@v1",
+  "rule_refs": ["PR-02@v1"],
+  "body": {
+    "from": "0005_polyglot_mongo_render", "to": "0007_guidance_history", "phase": "expand",
+    "compatible_readers": ["v2-account-guidance"], "compatible_writers": ["v2-account-guidance"],
+    "retire_after": "当前授权和历史审计依赖这些字段，暂不移除",
+    "rollback": "有归属历史时拒绝降级。空库可退至 0005，已有用户须先使全部旧会话失效，未使用的设置码须重新办理。",
+    "operations": [
+      {"op":"add_columns","table":"users","columns":["setup_digest VARCHAR(64) NULL","setup_expires_at TIMESTAMPTZ NULL","auth_revision INTEGER NOT NULL DEFAULT 0"]},
+      {"op":"create_table","table":"guidance_history","columns":["id","workspace_id","class_id","mentor_id","reviewer_id","removed_by","ended_at"]}
+    ]
+  }
+}
+```
+
+## API-005@v1 账号开通、成员管理与待分配指导班级
+<a id="api-005-v1"></a>
+状态：draft
+依赖：API-001@v1,API-003@v1,DB-003@v1,PR-02@v1
+
+已导入账号按已有账号办理。教秘核验学生或导师身份，教秘账号仅通过本机管理员交互终端办理。设置码只显示一次，30 分钟内可用，重新签发使旧码失效。移出成员保留版本，撤销该班指导与默认评审，独立评审人不被覆盖。唯一适用且无独立评审人的未分配在写草稿可自动挂接，多班级由教秘指定，不提供草稿读取权限。
+
+### 契约 contracts/api/account-guidance.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-005@v1",
+  "rule_refs": ["PR-02@v1"],
+  "body": {
+    "operation": "POST /api/v2/auth/setup-codes | POST /api/v2/auth/set-password | POST /api/v2/classes/{class_id}/reset-invite | DELETE /api/v2/classes/{class_id}/members/{student_id} | GET /api/v2/guidance | PUT /api/v2/guidance/{workspace_id}",
+    "direction": "provider",
+    "compatible_with": ["v2-s0"],
+    "request": {
+      "setup-codes": {"action":"create|reset","role":"student|mentor","username":"string","display_name":"string","student_no":"student only"},
+      "set-password": {"username":"string","code":"secret","password":"secret 12..256"},
+      "assign": {"class_id":"uuid"},
+      "auth":"除设置密码外须登录。重置邀请码和移出仅限本班导师，签发设置码和分配仅限教秘。"
+    },
+    "response": {
+      "setup-codes":{"code":"secret","expires_at":"datetime"},
+      "set-password":{"updated":"true"},
+      "reset-invite":"class_group，新码 7 天有效",
+      "remove":{"removed":"true"},
+      "guidance":[{"workspace_id":"uuid","student_name":"string","student_no":"string|null","task_title":"string","candidates":[{"id":"uuid","name":"string","mentor_name":"string"}]}],
+      "assign":{"workspace_id":"uuid","class_id":"uuid"}
+    },
+    "error_semantics":{"400":"设置码不可用","401":"未登录或会话失效","403":"权限不足","404":"记录不存在","409":"账号冲突或分配已变化","422":"输入非法、班级已归档或不适用"}
   }
 }
 ```
