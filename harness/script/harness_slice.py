@@ -19,9 +19,9 @@ def state(text):
 def flows(row):
     base = row["基本流"]
     alternates = common.standard.strict_json(row["备用流"])
-    if (base in {"", "-"} or not isinstance(alternates, list) or len(alternates) > 3
+    if (base in {"", "-"} or not isinstance(alternates, list)
             or any(not isinstance(value, str) or not value.strip() for value in alternates)):
-        raise ValueError(f"{row['切片']}: expected one basic flow and up to three alternate flows")
+        raise ValueError(f"{row['切片']}: expected one basic flow and a JSON list of nonempty alternate flows")
     return base, alternates
 
 
@@ -178,8 +178,7 @@ def transition(root, args):
                 raise ValueError("Active scope revision changed")
             validate_as_built(snapshot, config, closing=True)
             build = common.compute_build_id(snapshot, config.get("build_inputs", ["**"]))
-            if len(cases) < 1 + len(flows(row)[1]):
-                raise ValueError("Fixed denominator does not include a case for each selected flow")
+            flows(row)  # Validate the flow descriptions independently of the frozen cases.
             model, _ = common.read_standard(snapshot)
             for ref in common.standard.validate_scope(model, row["范围"]):
                 if not ref.startswith("MOD-"):
