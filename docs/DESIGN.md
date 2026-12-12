@@ -7,11 +7,11 @@ updated_at: "2026-12-06"
 
 # DESIGN — 校园论文分析与协作平台 设计基线、SDD 契约与边界承诺
 
-> 本文件归属 **标准层（`docs/`）**，定义边界承诺（`PR-*`）、关键架构决策（`ADR-*`）、三行锚头基线 UML 及后续切片冻结的 SDD 契约（`API/DB/UI` 契约将在软件设计阶段按切片补齐）。
+> 本文件定义边界承诺（`PR-*`）、架构决策（`ADR-*`）、基线 UML 和 SDD 契约。各版本状态与契约哈希见[标准锁](standard.lock.json)，派生契约入口见[标准索引](INDEX.md)。
 
-## 前端主导设计哲学与任务工学契约（S0 定调草案）
+## 前端主导设计哲学与任务工学
 
-> 遵循 `agent-engineering` 的 `L0–L3` 主导设计哲学协议：本项目不直接命中 5 份内置预设（禁止混拼预设），按真实教学协作场景推导自定义 `directed` 宪章。所有条款与衍生 UI 契约当前保持 `draft`，待 S0 原型视觉基线收敛后与 S0 后端契约一并冻结。
+> 按 `agent-engineering` 的 `L0–L3` 协议从教学协作场景推导自定义 `directed` 宪章，避免混拼 5 份内置预设。正式 UI 承诺见 [PR-UI-01@v1](#pr-ui-01-v1) 与 [UI 契约](contracts/ui/frontend-v1.json)。
 
 - **选定风格与模式**：`style_id: saas-editorial-workspace`（Notion 桌面工作台气质 · 温润石膏三栏层次 × 墨黑唯一主控 × 图标优先） · `mode: directed`
 
@@ -409,6 +409,135 @@ flowchart LR
       "422": "非 .docx/.pdf 文件扩展名、空文件或超出大小限制"
     },
     "compatible_with": ["v2-s0"]
+  }
+}
+```
+
+## ADR-003@v1 关系型 + 文档型多模持久化与多态图表渲染边界
+<a id="adr-003-v1"></a>
+状态：frozen
+依赖：MOD-SPACE@v1,MOD-ANALYZER@v1,REQ-009@v1
+
+决策内容：采用「关系主库（PostgreSQL）+ 文档存储（MongoDB Split 模型）+ 本地内容寻址静态资产」多模持久化架构。关系主库专注账号、班级、任务、不可变规范快照、工作空间、版本链与文档指针；MongoDB 承载不可变解析 IR（头文档 + 段落子集合，消除 16 MiB 单文档上限、消除关系库超大 JSONB+GIN 膨胀与 `\u0000` 拒写、支撑亚毫秒按页/按节查询与免重解析重判）、不可变分析产物（违规流与规则书聚合，支撑聚合管道统计）及多态渲染块集合（`paragraph`/`table`/`figure`/`formula`）；裁剪后的插图、降级无竖线三线表图与 DOCX 原图以 SHA-256 内容寻址落盘本地静态资产目录并经工作空间鉴权读口提供，避免 GridFS 小文件写放大。PDF 图表识别沿用确定性解析与裁剪图保真兜底（路线 A），不引入重型 OCR 替换样式解析。
+
+决策问题：明确关系主库、文档存储与内容寻址静态资产在论文版本写入、多态渲染与免重解析重判中的写权边界
+绑定模块路径：MOD-SPACE@v1,MOD-ANALYZER@v1
+关联边界规则：PR-05@v1,PR-06@v1
+```mermaid
+flowchart LR
+    S["MOD-SPACE@v1\n关系主库事务与版本指针"] -->|"提交文件或按指针取回 IR"| A["MOD-ANALYZER@v1\n解析、规则检测与多态块提取"]
+    A -->|"1. WORM 幂等写入 IR/产物/渲染块"| M["文档存储（MongoDB Split）\nheaders / paragraphs / artifacts / render_blocks"]
+    A -->|"2. SHA-256 原子落盘裁剪图与原图"| F["内容寻址静态渲染资产\nrender_assets"]
+    M -->|"返回不可变文档键"| S
+    F -->|"返回资产哈希"| S
+```
+
+## PR-06@v1 多模存储 WORM 一致性、无损 IR 与渲染资产隔离承诺
+<a id="pr-06-v1"></a>
+状态：frozen
+依赖：REQ-009@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v1
+承诺：v2 论文版本分析采用「先幂等写入不可变文档与内容寻址资产，再在关系事务提交版本指针」顺序写；含 `\u0000` 的真实论文 IR 必须无损落盘且支持免重解析等价重判；多态渲染块与裁剪图片资产读口强制受工作空间角色归属鉴权隔离；关系事务回滚不得产生脏指针，未引用孤儿文档可被安全清理
+普通反例：非法页码/块类型筛选、不存在的资产哈希或未认证请求返回明确 4xx 拒绝（退出码 1）
+核心击穿：含 `\u0000` 论文写入崩溃、跨角色越权读取他人裁剪图或渲染块、关系回滚留下脏指针、重判结果与基线不一致或破坏既有 v1/S0 回归返回退出码 2
+缺证：文档存储服务未就绪、迁移未应用或真实样本文件缺失返回退出码 3
+
+## DB-002@v1 多模文档指针扩展与 MongoDB Split 集合契约（Expand）
+<a id="db-002-v1"></a>
+状态：frozen
+依赖：REQ-009@v1,MOD-SPACE@v1,MOD-ANALYZER@v1,DB-001@v1,ADR-003@v1,PR-06@v1
+
+采用 `expand → backfill → contract` 兼容迁移策略：在关系库仅新增可空文档指针列（保留既有 `papers.parsed_ir` 列 100% 兼容 v1 接口与 204 项回归），同步在文档库建立 4 个不可变/多态集合及复合索引，v2 新版本分析写入文档库并回填指针，读取端支持无指针历史版本自动回退关系库。
+
+### 契约 contracts/db/s0-5-polyglot-expand.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-002@v1",
+  "rule_refs": ["PR-05@v1", "PR-06@v1"],
+  "body": {
+    "from": "0004_s0_platform_core",
+    "to": "0005_polyglot_mongo_render",
+    "phase": "expand",
+    "compatible_readers": ["v1-api", "v2-s0-api", "v2-s0.5-polyglot-api"],
+    "compatible_writers": ["v1-api", "v2-s0.5-polyglot-api"],
+    "retire_after": "全量版本完成回填且 v1 批次入口下线后进入 contract 阶段（可移除关系库 parsed_ir GIN 索引与冗余列）",
+    "rollback": "alembic downgrade 0004_s0_platform_core（仅涉及新增可空指针列，可无损回退）",
+    "operations": [
+      {
+        "op": "add_nullable_columns",
+        "table": "papers",
+        "columns": ["ir_doc_id VARCHAR(96) NULL"]
+      },
+      {
+        "op": "add_nullable_columns",
+        "table": "paper_versions",
+        "columns": ["artifact_doc_id VARCHAR(96) NULL", "render_doc_id VARCHAR(96) NULL"]
+      }
+    ],
+    "document_collections": [
+      {
+        "collection": "paper_ir_headers",
+        "primary_key": "_id = ir:{sha256}:{schema_ver}",
+        "immutability": "WORM 幂等去重",
+        "indexes": [["sha256"]]
+      },
+      {
+        "collection": "paper_ir_paragraphs",
+        "primary_key": "ObjectId / deterministic composite",
+        "immutability": "WORM",
+        "indexes": [["ir_doc_id", "index"], ["ir_doc_id", "page_no", "index"], ["ir_doc_id", "section_key", "index"]]
+      },
+      {
+        "collection": "analysis_artifacts",
+        "primary_key": "_id = artifact:{version_id}",
+        "immutability": "WORM",
+        "indexes": [["workspace_id", "version_no"], ["ir_doc_id", "spec_snapshot_sha256"], ["violations.rule_code"]]
+      },
+      {
+        "collection": "paper_render_blocks",
+        "primary_key": "deterministic block key",
+        "immutability": "WORM",
+        "indexes": [["render_doc_id", "page_no", "order"], ["render_doc_id", "kind", "page_no"], ["render_doc_id", "section_key", "order"]]
+      }
+    ],
+    "binary_asset_store": "本地 SHA-256 内容寻址只读静态目录（render_assets/{sha256}.png），不走 GridFS，由应用层工作空间权限守卫鉴权分发"
+  }
+}
+```
+
+## API-004@v1 工作空间多态渲染块、受鉴权资产与文档聚合扩展 API
+<a id="api-004-v1"></a>
+状态：frozen
+依赖：REQ-009@v1,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v1,DB-002@v1,API-003@v1,PR-06@v1
+
+在 100% 向后兼容 `API-003@v1` 全部端点与字段的基础上，新增按页/按节/按类型读取多态渲染块接口、受工作空间权限隔离的渲染图片资产读口，并在版本详情补充渲染分页与块统计摘要，支撑前端无截断还原正文、二维表格与高清插图。
+
+### 契约 contracts/api/workspaces-render-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-004@v1",
+  "rule_refs": ["PR-02@v1", "PR-05@v1", "PR-06@v1"],
+  "body": {
+    "operation": "GET /api/v2/workspaces/{workspace_id}/versions/{version_id} (extended) | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/blocks | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/assets/{sha256}",
+    "direction": "provider",
+    "request": {
+      "auth": "Bearer JWT（严格执行学生本人 / 所带导师或评审人工作空间归属校验，禁止教秘直接访问未正式提交草稿）",
+      "list_blocks_query": {"page": "int|null (>=1)", "section": "string|null", "kind": "paragraph|table|figure|formula|null", "limit": "int (default 100, max 500)", "offset": "int (default 0)"},
+      "get_asset_path": {"sha256": "64-hex string belonging to the target version's render blocks"}
+    },
+    "response": {
+      "version_detail_extension": {"render_summary": {"render_doc_id": "string|null", "page_count": "int", "pages": ["int"], "block_counts": {"paragraph": "int", "table": "int", "figure": "int", "formula": "int"}}},
+      "blocks_page": {"version_id": "uuid", "render_doc_id": "string|null", "page": "int|null", "total": "int", "page_count": "int", "pages": ["int"], "items": [{"block_id": "string", "kind": "paragraph|table|figure|formula", "page_no": "int|null", "order": "int", "section_key": "string|null", "paragraph_index": "int|null", "text": "string|null", "is_heading": "bool|null", "heading_level": "int|null", "caption": "string|null", "bbox": "list|null", "table": "object|null", "figure": "object|null", "formula": "object|null"}]},
+      "asset_binary": "image/png binary stream with Cache-Control: private, max-age=3600"
+    },
+    "error_semantics": {
+      "401": "未认证或令牌失效",
+      "403": "跨学生、跨导师或教秘越权访问未正式提交工作空间的渲染块或图片资产",
+      "404": "工作空间、版本、资产哈希不存在或该资产不属于目标版本",
+      "422": "非法页码、未知块类型或非法 SHA-256 哈希格式"
+    },
+    "compatible_with": ["v2-s0", "v2-s0.5"]
   }
 }
 ```

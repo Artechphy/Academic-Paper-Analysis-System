@@ -169,6 +169,98 @@ export interface DocumentParagraph {
   heading_level: number | null;
 }
 
+export type RenderBlockKind = 'paragraph' | 'table' | 'figure' | 'formula';
+
+export interface RenderImage {
+  asset_sha256?: string;
+  asset_mime?: string;
+  asset_width?: number;
+  asset_height?: number;
+  fallback_reason?: string;
+  occurrence_id?: string;
+}
+
+interface RenderObject extends RenderImage {
+  paragraph_indices?: number[];
+  caption_paragraph_index?: number;
+  caption_position?: 'above' | 'below' | 'unknown';
+  association_status?: string;
+  extraction_method?: string;
+}
+
+export interface RenderTableCell {
+  content?: ({rows: RenderTableCell[][]} | {text: string; images: RenderImage[]})[];
+  images?: RenderImage[];
+  text: string;
+  row_index: number;
+  col_index: number;
+  rowspan: number;
+  colspan: number;
+  is_header: boolean;
+}
+
+export interface RenderTableDetail extends RenderObject {
+  rows: RenderTableCell[][];
+  row_count: number;
+  col_count: number;
+}
+
+export interface RenderFigureDetail extends RenderObject {
+  source_type?: string;
+  subfigure_count?: number;
+  members?: RenderImage[];
+}
+
+export interface RenderFormulaDetail {
+  number?: string;
+  ocr_text?: string | null;
+  asset_sha256?: string;
+  asset_mime?: string;
+  asset_width?: number;
+  asset_height?: number;
+}
+
+export interface RenderBlock {
+  block_id: string;
+  kind: RenderBlockKind;
+  page_no: number | null;
+  order: number;
+  section_key: string | null;
+  paragraph_index: number | null;
+  text: string | null;
+  is_heading: boolean | null;
+  heading_level: number | null;
+  caption: string | null;
+  bbox: number[] | null;
+  table: RenderTableDetail | null;
+  figure: RenderFigureDetail | null;
+  formula: RenderFormulaDetail | null;
+}
+
+export interface RenderSummary {
+  paragraph_pages?: Record<number, number>;
+  pagination_source?: 'saved' | 'flow';
+  render_doc_id: string | null;
+  page_count: number;
+  pages: number[];
+  block_counts: {
+    paragraph?: number;
+    table?: number;
+    figure?: number;
+    formula?: number;
+  };
+}
+
+export interface RenderBlocksPage {
+  version_id: string;
+  render_doc_id: string | null;
+  page: number | null;
+  total: number;
+  page_count: number;
+  pages: number[];
+  items: RenderBlock[];
+}
+
 export interface VersionDetail extends VersionSummary {
   violations: ViolationItem[];
   paragraphs: DocumentParagraph[];
@@ -176,4 +268,5 @@ export interface VersionDetail extends VersionSummary {
     page_count?: number | null;
     stats?: Record<string, unknown>;
   } | null;
+  render_summary?: RenderSummary | null;
 }

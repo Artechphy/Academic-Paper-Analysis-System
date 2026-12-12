@@ -3,11 +3,11 @@
 | 文档属性 | 内容 |
 | :--- | :--- |
 | **产品名称** | 校园论文分析与协作平台（原「论文格式合规性分析系统」产品级重构） |
-| **文档版本** | `v2.0-draft`（产品定义与能力资产梳理阶段） |
+| **文档版本** | `v2.0-draft`（产品定义稿，第 17.1 节记录已确认决策） |
 | **更新日期** | 2026-12-06 |
 | **适用范围** | 面向学生、指导/评审老师、教学秘书的校园论文交付与协作全流程 |
-| **替代关系与历史追溯** | 本文档自生效起替代根目录 [SPEC.md](./SPEC.md) 与 [PHASE5_SPEC.md](./PHASE5_SPEC.md) 作为当前项目的**顶层产品定义**。原有 `SPEC.md`、`PHASE5_SPEC.md` 与 [HANDOFF.md](./HANDOFF.md) 保留为「论文分析子系统（v1）」的历史技术规格与实现基线，不再定义平台级产品边界。 |
-| **工程治理对接** | 本文档仅定义产品模型、业务流程、能力需求、旧系统资产映射与验收口径，不替代软件架构设计（Software Design）、数据库表设计或 API 契约；第 18 章提供面向 `agent-engineering`（`docs/` 标准层）与 `project-harness`（`harness/` 切片执行层）的直接移交输入。 |
+| **替代关系与历史追溯** | 本文档自生效起替代根目录 [SPEC.md](./SPEC.md) 与 [PHASE5_SPEC.md](./PHASE5_SPEC.md) 作为当前项目的**顶层产品定义**。两份规格保留 v1 技术历史。[2026-12-06 交接快照](history/HANDOFF-2026-12-06.md)的第 6 节记录 v1 复用证据，第 2–4 节记录 v2 原型及蓝图。 |
+| **工程治理对接** | 本文档仅定义产品模型、业务流程、能力需求、旧系统资产映射与验收口径，不替代软件架构设计（Software Design）、数据库表设计或 API 契约；[第 18 章](#engineering-entry)链接现行标准和切片。 |
 
 ---
 
@@ -486,7 +486,9 @@ stateDiagram-v2
 
 ## 13. 旧系统能力资产映射（基于代码与运行实测证据）
 
-本节严格区分**原有文档声明**、**实际代码实现**与**本次实测验证的运行能力**（2026-12-06 本地只读运行 `backend/.venv/bin/pytest -q`，实测 **204 passed, 0 failed**，覆盖解析器、规则引擎、API、修订会话与真实 PDF 回归测试）。
+<a id="legacy-analysis"></a>
+
+代码路径和行号对应 v1 提交 `dd09a67`。本节严格区分**原有文档声明**、**实际代码实现**与**本次实测验证的运行能力**（2026-12-06 本地只读运行 `backend/.venv/bin/pytest -q`，实测 **204 passed, 0 failed**，覆盖解析器、规则引擎、API、修订会话与真实 PDF 回归测试）。
 
 ### 13.1 两大关键研究问题结论（决定重构成本的核心发现）
 
@@ -501,14 +503,14 @@ stateDiagram-v2
      - `rule_sets.degree_level` 数据库约束写死为 `('master', 'doctor', 'general')`（`models.py:36`），缺少本科（`bachelor`）/课程论文（`course`）等校园高频类型；
      - `backend/app/revisions/docx_fixer.py:105-110` 修复偶数页页眉时硬编码了 `"福建师范大学{major}{degree_name}学位论文"`；
      - `backend/app/schemas/rules.py:36` 与 `backend/app/services/revision_service.py:18,345` 直接引用 `FJNU_RULES_BY_CODE`；
-     - `backend/app/engine/utils.py:25-45` 与 `backend/app/parsers/base.py:43-58` 的章节/封面识别主要覆盖中文学位论文，且据 `HANDOFF.md` 实测记录暂不支持全英文论文正文。
+     - `backend/app/engine/utils.py:25-45` 与 `backend/app/parsers/base.py:43-58` 的章节/封面识别主要覆盖中文学位论文，且据[原交接 §6.1](history/HANDOFF-2026-12-06.md#legacy-assets)的样本记录暂不支持全英文论文正文。
 
 #### 问题二：旧分析结果是否具备稳定的错误分类、规则标识与定位信息，能否支撑跨版本 Issue 关联与解决验证？
 
 - **已有高价值结构化资产：**
   - `CheckViolation`（`models.py:156-175`）提供稳定 `rule_code`、9 类 `category`、`severity`、`expected`、`actual`、`message` 与 `location JSONB`（含 `page`、`page_end`、`paragraph_index`、`paragraph_indices`、`section`、`excerpt`、`highlight_excerpt`、`bbox`）。
   - `merge_paragraph_violations()`（`evaluator.py:84-91`）已合并同规则同段多子问题。
-  - **`backend/app/revisions/consolidator.py`（高价值可复用资产！）** 已将 21 条规则分为 `global`（全局项）、`cluster`（同类聚合项）、`point`（单点内容项）三档并生成 `RulebookEntry`（含 `status`、`total_count`、`original_count`、`affected_pages`、`representative_anchors`）。结合 `HANDOFF.md` 真实学位论文实测数据（单篇论文可产生 36–375 条原始违规），直接复用 `consolidator` 的规则书聚合语义作为「自动纠错 Issue 生成层」，可彻底避免原始违规刷屏。
+  - **`backend/app/revisions/consolidator.py`（高价值可复用资产！）** 已将 21 条规则分为 `global`（全局项）、`cluster`（同类聚合项）、`point`（单点内容项）三档并生成 `RulebookEntry`（含 `status`、`total_count`、`original_count`、`affected_pages`、`representative_anchors`）。结合 `97496b6:HANDOFF.md` 的真实学位论文实测数据（单篇论文可产生 36–375 条原始违规），直接复用 `consolidator` 的规则书聚合语义作为「自动纠错 Issue 生成层」，可彻底避免原始违规刷屏。
 - **跨版本匹配的明确物理边界：**
   - 当学生在外部 Word/LaTeX 编辑论文并上传 `v2` 时，增删段落或重排分页会导致 **`paragraph_index`、`page`、`bbox` 整体漂移**；`CheckViolation.id` 为每次检测新生成的 `uuid4()`，缺少跨版本稳定指纹。
   - **产品与工程结论**：
@@ -521,17 +523,17 @@ stateDiagram-v2
 - **中度耦合、需解耦扩展区**：`backend/app/db/models.py` 与 `check_service.py` 强绑定旧「单人批次（`check_batches`）」模型，且 `create_batch` 在单个 HTTP 请求内同步串行解析与检测（大文件或多学生并发时易阻塞 1–2 个 Uvicorn Worker）；`v_batch_summary` / `v_rule_violation_stats` 视图面向全局单租户聚合，无任务/权限隔离。
 - **重度耦合、须重构或降级隔离区**：
   - `frontend/src/App.tsx`（582 行单文件 SPA，无路由、无登录态、写死 3 个旧 Tab）必须按新信息架构重构，但内部展示组件（如 `ViolationDrawer` 的按页/按规则视图、`RuleTemplatesView`、`VerdictBadge`、`RulebookPanel`）可抽取适配；
-  - `RevisionSession` 在线 DOCX 修订工作台（Phase 5）重度耦合单人 `CheckRun`，且存在 `HANDOFF.md` 已记录的 2 项遗留短板（PDF 无原生阅读器、ECharts 图片识别异常），新平台非目标建设在线编辑器，故不应将其绑定进 MVP 核心协作闭环。
+  - `RevisionSession` 在线 DOCX 修订工作台（Phase 5）重度耦合单人 `CheckRun`，且旧工作台存在[原交接 §6.2](history/HANDOFF-2026-12-06.md#legacy-backlog)记录的 2 项遗留短板（PDF 无原生阅读器、ECharts 图片识别异常），新平台非目标建设在线编辑器，故不应将其绑定进 MVP 核心协作闭环。
 
 ### 13.2 完整能力资产映射表
 
 | # | 新产品能力 | 对应新需求 | 服务业务场景 | 原系统实现位置及核验证据 | 当前真实可用程度 | 处置判断 | 主要依赖及限制 | 改造成本与风险 | 对产品范围的影响 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1 | **论文文件上传与存储** | `FR-05` | 学生上传草稿版本与定稿 | `backend/app/services/paper_service.py`（`upload_name`、SHA-256 原子硬链落盘）；`nginx.conf`（150MB 上限）；`test_api.py` 通过 | **高（已验证运行）** | **复用 + 扩展** | 仅支持 `.docx`/`.pdf`；无权限鉴权、无工作空间/版本号归属；当前走批次上传入口 | **低**（增加单篇版本上传入口与归属元数据，保留底层存储） | 无负面影响，可支撑 MVP |
-| 2 | **DOCX / PDF 文档解析** | `FR-05` | 提取统一格式快照 `DocumentIR` | `backend/app/parsers/{base,docx_parser,pdf_parser}.py`、`schemas/ir.py`；204 项 pytest 含 7 篇真实知网 PDF 回归通过 | **高（中文论文已实测；存在已知边界）** | **复用** | 暂不支持全英文论文正文；`HANDOFF.md` 记录 ECharts 导出图存在漏检/渲染异常；同步解析大 PDF 耗 CPU | **低–中**（封装为异步/隔离调用，解析逻辑本身零推倒重来） | MVP 明确限定中文论文为主，解析异常走 `EX-01` 容错 |
+| 2 | **DOCX / PDF 文档解析** | `FR-05` | 提取统一格式快照 `DocumentIR` | `backend/app/parsers/{base,docx_parser,pdf_parser}.py`、`schemas/ir.py`；204 项 pytest 含 7 篇真实知网 PDF 回归通过 | **高（中文论文已实测；存在已知边界）** | **复用** | 暂不支持全英文论文正文；[历史图表样本](history/HANDOFF-2026-12-06.md#legacy-backlog)记录 ECharts 导出图存在漏检/渲染异常；同步解析大 PDF 耗 CPU | **低–中**（封装为异步/隔离调用，解析逻辑本身零推倒重来） | MVP 明确限定中文论文为主，解析异常走 `EX-01` 容错 |
 | 3 | **格式规范检测引擎** | `FR-02`, `FR-05` | 自动规范检测与换规则免重传重判 | `backend/app/engine/{evaluator,rules_catalog,utils}.py`；完全解耦 DB，`test_engine.py` 通过 | **高（已验证运行）** | **复用 + 封装** | 固定 21 条规则代码；PDF 对页眉双横线/目录排版等仅部分支持（通过 `applies_to` 诚实跳过） | **低**（外包一层任务规范快照加载适配器） | MVP 不支持无代码编写新规则代码，采用参数化配置 |
 | 4 | **修改建议与规则书聚合** | `FR-06` | 将数百条原始违规收敛为可读指引与自动 Issue | `backend/app/revisions/consolidator.py`（`global`/`cluster`/`point` 聚类）；`llm_advisor.py`（DeepSeek 建议 + 确定性降级）；`test_revisions.py` 通过 | **高（已验证运行）** | **组合 + 适配** | `consolidator` 目前嵌入在 `revision_service` 内部；LLM 调用有外部 API 费用与 25s 超时风险 | **低–中**（将 `consolidator` 抽离为分析子系统独立能力；LLM 保持可选降级） | **关键降本点**：用规则书聚合直接支撑自动 Issue，避免刷屏 |
-| 5 | **违规结果与原文定位展示** | `FR-05`, `FR-06` | 学生/导师查看检测依据与定位摘录 | `frontend/src/components/{ViolationDrawer,RulebookPanel,VerdictBadge}.tsx`（按页/按规则双视图、高亮异常片段） | **中–高（UI 已构建；PDF 无原生预览）** | **场景适配** | 当前 `.pdf` 无内嵌原生阅读器（仅文本摘录，见 `HANDOFF.md` P0-1），图表无法直接预览 | **中**（拆解组件嵌入新工作空间与 Issue 详情；原生 PDF 预览可列为 v2.1 或按需补齐） | MVP 以「页码/章节/原文摘录 + 下载原件」保底，不阻塞闭环 |
+| 5 | **违规结果与原文定位展示** | `FR-05`, `FR-06` | 学生/导师查看检测依据与定位摘录 | `frontend/src/components/{ViolationDrawer,RulebookPanel,VerdictBadge}.tsx`（按页/按规则双视图、高亮异常片段） | **中–高（UI 已构建；PDF 无原生预览）** | **场景适配** | 当前 `.pdf` 无内嵌原生阅读器（仅文本摘录，见[历史 P0-1](history/HANDOFF-2026-12-06.md#legacy-backlog)），图表无法直接预览 | **中**（拆解组件嵌入新工作空间与 Issue 详情；原生 PDF 预览可列为 v2.1 或按需补齐） | MVP 以「页码/章节/原文摘录 + 下载原件」保底，不阻塞闭环 |
 | 6 | **任务专属分析环境（规范库）** | `FR-02` | 教秘为不同论文任务配置并冻结规范 | `models.py`（`RuleSet`/`RuleItem`）、`api/v1/rule_sets.py`、`schemas/rules.py`、`frontend/.../RuleTemplatesView.tsx` | **中（支持模板克隆与调参，但缺快照冻结）** | **扩展** | `PATCH /rule-items` 原地修改破坏 `UX-07`；`degree_level` 枚举缺本科/课程；校验引用 `FJNU_RULES_BY_CODE` | **中**（新增规范快照冻结机制、扩展学位/任务类型标签、解除福师大校验耦合） | MVP 支持选择内置模板或克隆调参并冻结快照，不支持自由写代码规则 |
 | 7 | **论文版本管理** | `FR-05`, `FR-07` | 工作空间内连续版本演进与正式快照 | `models.py`（`Paper` + `CheckRun` 独立记录，无版本链） | **低（仅有单文件存储与重检，无版本链）** | **扩展** | 旧 `Paper` 按文件名分行，缺少 `workspace_id`、`version_no`、`is_archived` 与正式交付快照模型 | **中**（在既有 `Paper` 之上引入版本链与交付快照关联） | 核心主干能力，MVP 必做 |
 | 8 | **自动纠错 Issue 与复检闭环** | `FR-06` | 自动发现问题、复检消错、防重复建单 | 无原生 Issue 模型；可组合 `evaluator.py` + `consolidator.py` 产出 | **无现成业务模型（有强算法底座）** | **能力组合 + 新增** | 外部编辑重传后 `paragraph_index`/`bbox` 会漂移，无法保证单点精确匹配 | **中**（建设统一 Issue 领域模型 + 规则级跨版本对账器） | MVP 采规则级匹配 + 不确定提示（不伪造精确段落匹配） |
@@ -564,8 +566,8 @@ stateDiagram-v2
 
 ### 14.2 v2.1（体验增强与能力深化）
 
-- **内嵌原生 PDF 阅读器与坐标高亮定位**（承接 `HANDOFF.md` P0-1，让导师和学生在页内直接看图/表并点选 `bbox` 发起 Issue）。
-- **解析专项增强**：修复 ECharts 图表识别（`HANDOFF.md` P0-2）及 3 处盲测边角；新增外语专业全英文论文模板。
+- **内嵌原生 PDF 阅读器与坐标高亮定位**（承接[历史 P0-1](history/HANDOFF-2026-12-06.md#legacy-backlog)，让导师和学生在页内直接看图/表并点选 `bbox` 发起 Issue）。
+- **解析专项增强**：修复 ECharts 图表识别及 3 处[历史盲测边角](history/HANDOFF-2026-12-06.md#legacy-backlog)；新增外语专业全英文论文模板。
 - **精细化评审扩展**：支持教秘自定义评分维度权重、盲审/交叉评审指派（利用 MVP 预留的 `reviewer_id` 语义）。
 - **辅助修订工具融合**：按试点反馈决定是否解耦福师大硬编码后，将 DOCX 一键样式修复与批注 PDF 导出深度接入工作空间。
 
@@ -614,6 +616,8 @@ stateDiagram-v2
 
 ## 16. 产品验收标准
 
+<a id="product-acceptance"></a>
+
 产品验收以**业务闭环成立、异常韧性可靠、权限隔离严密与真实易用性改善**为核心，不以页面数、菜单数或接口数作为验收标准。
 
 ### 16.1 核心业务闭环验收（13 项必验）
@@ -650,6 +654,8 @@ stateDiagram-v2
 
 ## 17. 已确认的核心产品决策与设计假设
 
+<a id="product-decisions"></a>
+
 ### 17.1 已确认的核心产品决策（2026-12-06 确认落定）
 
 | 决策编号 | 决策主题 | 已确认方案（取代备选方案） | 备选方案留档（供追溯） |
@@ -660,7 +666,7 @@ stateDiagram-v2
 | **D-04** | **指导老师与最终评审老师关系** | **方案 A（已确认·MVP 导师兼任终评 + 预留独立 `reviewer`）**：首期默认由学生所属班级指导老师完成最终评审，数据模型预留独立评审人字段支撑 v2.1 盲审/交叉评审。 | 方案 B（MVP 强制教秘手动分配独立评委，已否决）。 |
 | **D-05** | **规范发布后变更策略** | **方案 A（已确认·不可变快照 + 升版免重传重判）**：任务发布固化不可变规范快照；教秘修订生成新版本号，历史提交保留原依据，未提交工作空间可复用 `parsed_ir` 免重传重判。 | 方案 B（发布后彻底禁止改规范，已否决）。 |
 | **D-06** | **首期认证与师生入驻方式** | **方案 A（已确认·本地账号 + 邀请码/名单导入）**：采用平台本地账号体系与班级邀请码/CSV 名单导入，不依赖校园统一身份认证（CAS/OAuth）与教务系统 API。 | 方案 B（首期对接校园 CAS 与教务系统，已否决）。 |
-| **D-07** | **前端视觉题材与风格方向** | **现代 SaaS 项目主题（已确认）**：放弃学习 WPS 审阅台定位，改用清晰、工程化的现代 SaaS 工作台主题方向；前端详细视觉设计与原型待后续独立阶段重新定调。 | 沿用旧版 v1 主题或学习 WPS 审阅台定位（已排除）。 |
+| **D-07** | **前端视觉题材与风格方向** | **现代 SaaS 工作台（已确认）**：面向三角色教学事务，采用此前选定的 `saas-editorial-workspace` 桌面三栏设计。详细约束见 [PR-UI-01@v1](docs/DESIGN.md#pr-ui-01-v1)，交互设计见[三角色原型](prototype/index.html)。 | 沿用旧版 v1 主题或学习 WPS 审阅台定位（已排除）。 |
 
 ### 17.2 当前推进所采用的非关键设计假设
 
@@ -673,36 +679,11 @@ stateDiagram-v2
 
 ---
 
-## 18. 面向后续软件设计与工程治理的输入
+## 18. 工程实现入口
 
-本节为后续 **Software Design（软件设计）** 与 **`agent-engineering` / `project-harness` 工程落地**提供直接边界输入，本阶段不预先创建空壳目录或修改业务代码。
+<a id="engineering-entry"></a>
 
-### 18.1 必须传递至 Software Design 的核心技术约束
-
-1. **分析引擎子系统化**：保留 `backend/app/parsers/`、`backend/app/engine/`、`backend/app/schemas/ir.py`、`backend/app/revisions/consolidator.py` 作为内聚子系统，对外仅通过清晰服务边界接收「文件/已有 IR + 不可变规范快照」并返回「结构化分析结论与规则书聚合项」。
-2. **规范不可变快照改造**：解耦旧 `PATCH /rule-items` 原地变更模式，保证任何已发布任务与已生成提交引用的规范永不被后续编辑污染，同时放开 `rule_sets.degree_level` 枚举限制与 `FJNU_RULES_BY_CODE` 硬编码校验。
-3. **跨版本对账边界**：自动 Issue 对账器严格以规则级（`global`/`cluster`）为主，`point` 类规则显式表达不确定性状态，不强求脆弱的段落偏移映射。
-4. **单篇分析异步化/防阻塞**：解除旧 `create_batch` 的 HTTP 同步长事务模式，隔离大 PDF 解析对并发请求的影响。
-5. **全链路鉴权收口**：旧系统 18 个开放接口不得裸露在新平台路由下；新平台 API 统一基于角色与资源归属（班级/任务/工作空间）做服务端强校验。
-
-### 18.2 对接 `agent-engineering`（标准层 `docs/`）的建议映射
-
-待上述 6 项核心决策（`D-01`~`D-06`）经用户确认后，可通过 `agent-engineering`（`ae-bootstrap`）初始化 `docs/` 5 份真源并按切片**增量冻结**：
-
-| 标准层真源 | 由本文档映射的核心内容 | 建议 `S0` 最小穿刺范围（其余留 `draft`） |
-| :--- | :--- | :--- |
-| `docs/ARCHITECTURE.md` | 逻辑模块与权威写权：`MOD-IDENTITY`（身份与班级）、`MOD-TASK`（任务与规范快照）、`MOD-WORKSPACE`（工作空间与版本）、`MOD-ANALYZER`（复用旧分析子系统）、`MOD-ISSUE`（统一 Issue）、`MOD-REVIEW`（正式交付与终评） | 先冻结 `MOD-IDENTITY`、`MOD-TASK`、`MOD-WORKSPACE`、`MOD-ANALYZER` 最小接缝 |
-| `docs/REQUIREMENT.md` | `FR-01`~`FR-08`、`UX-01`~`UX-12`、正反例与排除范围 | 先冻结「教秘发任务快照 + 导师建班 + 学生认领与上传自动分析」闭合需求 |
-| `docs/FLOW.md` | 第 5 章五阶段主流程 + 第 6 章 `EX-01`~`EX-08` 逆向流 | 先冻结 `S0` 基本流（1 条）+ 3 条备用流（解析失败、规范升版重判、跨角色越权拒绝） |
-| `docs/DESIGN.md` | 领域契约、前端 `directed` 风格宪章（需经 `ae-frontend-style` 选型）与 `PR-*` 边界承诺 | 在软件设计阶段补齐 `S0` API/DB/UI 契约与 `expand → backfill → contract` 迁移窗口 |
-| `docs/CRITERIA.md` | 第 16 章 `AC-01`~`AC-13` 固定验收分母 | 先冻结 `S0` 对应固定分母条数 |
-
-### 18.3 对接 `project-harness`（规划与实现层 `harness/`）的初始化预演卡
-
-当前仓库经 `harness_cli.py status` 检测为 `unmanaged / unbound`（尚无 `harness/` 目录）。待 PRD 决策确认且 `docs/` 完成 `S0` 冻结后，可按以下方案初始化 `project-harness`：
-
-- **检测布局**：`unmanaged`（无 `docs/standard.lock.json`，无 `harness/`，保留根目录 `SPEC.md` / `PHASE5_SPEC.md` / `HANDOFF.md` / `PRD.md`）。
-- **目标档位**：建议 **`Lite` 档起步**（`config.json`、`INDEX.md`、`TASK_SEQUENCE.md`、`progress-log.md`、`REVIEW.md`、`checks/`、`script/`），进入集成发布前再原地 `upgrade --to full`。
-- **首个穿刺范围（S0）**：规范快照 + 账号/班级权限基线 + 任务发布/认领 + 复用旧分析引擎生成首版自动 Issue。
-- **将创建与保留的路径**：创建 `docs/`（标准层）与 `harness/`（实现治理层）；100% 保留现有 `backend/`、`frontend/`、`deploy/` 与 v1 历史规格文档。
-- **冲突项**：无（目标目录均为空，零覆盖风险）。
+- [标准索引](docs/INDEX.md)收录现行需求、流程、固定验收用例、架构分工和设计契约。
+- [执行索引](harness/INDEX.md)提供切片和实建进度入口。[验收追溯](harness/VERIFICATION_MAP.md)关联第 16–17 章、工程用例、原型观测和运行证据。
+- 分析引擎接收文件或已有 IR 及规范快照，对外返回结构化结论与规则书聚合项，见 [ADR-001@v1](docs/DESIGN.md#adr-001-v1)。快照不可变、学位与校本硬编码解耦见 [PR-01@v1](docs/DESIGN.md#pr-01-v1) 和 [DB-001@v1](docs/DESIGN.md#db-001-v1)，跨版本对账见 [PR-03@v1](docs/DESIGN.md#pr-03-v1)。单篇异步分析和服务端角色、资源鉴权见 [PR-05@v1](docs/DESIGN.md#pr-05-v1) 和 [PR-02@v1](docs/DESIGN.md#pr-02-v1)。
+- 可用 `git show 0def6c0:PRD.md` 查看原第 18 章的初始化方案和当时对 S0 的范围设想。

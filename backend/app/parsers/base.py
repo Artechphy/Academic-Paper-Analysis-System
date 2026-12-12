@@ -160,7 +160,7 @@ def pdf_caption_details(text):
 
 
 def caption_parts(text: str, *, pdf=False) -> tuple[str, str] | None:
-    if pdf and (details := pdf_caption_details(text)):
+    if (pdf or text.startswith("续表")) and (details := pdf_caption_details(text)):
         return details[:2]
     match = CAPTION_COMPACT.match(text) or CAPTION.match(text)
     if not match:
@@ -318,64 +318,6 @@ def _sections(paragraphs: list[ParagraphIR]) -> list[DetectedSectionIR]:
             current.title = paragraph.text
         current.chinese_char_count += count_chinese_chars(paragraph.text)
     return [section for section in sections if section.title]
-
-
-def _figures_tables(paragraphs: list[ParagraphIR]) -> list[FigureTableIR]:
-    result = []
-    chapter = None
-    used_objects = set()
-    visible = [p for p in paragraphs if not p.in_table and (p.text.strip() or p.object_kind or p.has_image)]
-    object_chapters = {}
-    for index, paragraph in enumerate(visible):
-        if paragraph.role in {"chapter_heading", "section_heading"}:
-            number = chapter_number(paragraph.text)
-            if number is not None:
-                chapter = number
-        if paragraph.object_kind in {"figure", "table"} and paragraph.section_key in CONTENT_SECTIONS:
-            object_chapters[paragraph.index] = (paragraph, chapter)
-        if paragraph.object_kind == "formula":
-            number = FORMULA_NUMBER.search(paragraph.text)
-            result.append(FigureTableIR(
-                kind="formula", caption_text=paragraph.text, number_raw=number[1] if number else "",
-                paragraph_index=paragraph.index, alignment=paragraph.alignment, chapter_index=chapter, bbox=paragraph.bbox,
-            ))
-        if paragraph.role not in {"figure_caption", "table_caption"}:
-            continue
-        parts = caption_parts(paragraph.text.strip())
-        if parts is None:
-            continue
-        if (index and visible[index - 1].role == paragraph.role
-                and bilingual_captions(visible[index - 1].text, paragraph.text)):
-            continue
-        kind, number = parts
-        position = "unknown"
-        offsets = (-1, -2, 1, 2) if kind == "figure" else (1, 2, -1, -2)
-        for offset in offsets:
-            neighbor_index = index + offset
-            if not 0 <= neighbor_index < len(visible):
-                continue
-            neighbor = visible[neighbor_index]
-            if neighbor.section_key != paragraph.section_key or neighbor.index in used_objects:
-                continue
-            if abs(offset) == 2:
-                between = visible[index + offset // 2]
-                if between.role != paragraph.role or not bilingual_captions(paragraph.text, between.text):
-                    continue
-            if neighbor.object_kind == kind or kind == "figure" and neighbor.has_image:
-                used_objects.add(neighbor.index)
-                position = "below" if offset < 0 else "above"
-                break
-        result.append(FigureTableIR(
-            kind=kind, caption_text=paragraph.text, number_raw=number, paragraph_index=paragraph.index,
-            alignment=paragraph.alignment, relative_position=position, chapter_index=chapter, bbox=paragraph.bbox,
-        ))
-    for index, (paragraph, chapter) in object_chapters.items():
-        if index not in used_objects:
-            result.append(FigureTableIR(
-                kind=paragraph.object_kind, caption_text="", number_raw="", paragraph_index=index, bbox=paragraph.bbox,
-                alignment=paragraph.alignment, chapter_index=chapter,
-            ))
-    return sorted(result, key=lambda item: item.paragraph_index)
 
 
 def _pdf_figure_continuations(objects, heights, captioned):
@@ -553,7 +495,8 @@ def summarize_document(document: DocumentIR, *, text_page_ratio: float = 1.0, pd
     for paragraph in paragraphs:
         paragraph.unit_kind = _unit_kind(paragraph)
     if document.file_ext == "docx":
-        document.figures_tables = _figures_tables(paragraphs)
+        from app.parsers.docx_visuals import associate
+        document.figures_tables = associate(paragraphs)
     elif pdf_objects is not None or not document.figures_tables:
         document.figures_tables = _pdf_figures_tables(paragraphs, pdf_objects or {}, document.page_setups)
     document.references = [parse_reference(p.text, p.index) for p in paragraphs if p.role == "reference_entry"]

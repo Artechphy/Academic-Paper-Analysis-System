@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     seed_demo_accounts: bool = False
     s0_max_upload_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
     storage_dir: Path = Path(__file__).resolve().parents[1] / "storage"
+    mongo_url: str = "mongodb://127.0.0.1:57017"
+    mongo_db: str = "paper_analyzer"
+    mongo_enabled: bool = True
+    render_assets_dir: Path = Path(__file__).resolve().parents[1] / "storage" / "render_assets"
     llm_base_url: str = "https://api.deepseek.com/v1"
     llm_api_key: str | None = None
     llm_model: str = "deepseek-chat"

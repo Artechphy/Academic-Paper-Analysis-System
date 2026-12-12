@@ -1,23 +1,29 @@
 """Personal workspaces, original uploads, and structured analysis read views."""
 
+from contextlib import contextmanager
+from hashlib import sha256
 import logging
 from pathlib import Path
 import re
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Path as PathParam, Query, Request, Response, UploadFile
 from fastapi.routing import APIRoute
+from pymongo.errors import PyMongoError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
+from app.db.mongo_store import DocumentStoreError, read_render_asset, render_summary
 from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, PaperWorkspace, User
+from app.engine.render_blocks import legacy_render_blocks
 from app.modules.auth.router import Actor, Database, active_student_classes, require_role
 from app.modules.tasks.router import get_task, matching_class
 from app.modules.workspaces.analysis import DISPATCH_FAILURE, fail_analysis_dispatch, run_analysis
-from app.schemas.checks import ViolationResponse
+from app.schemas.checks import IRSummary, ViolationResponse
+from app.schemas.ir import DocumentIR
 from app.services.check_service import _ir_summary, _violation_order
 from app.services.paper_service import store_paper, upload_name
 
@@ -157,6 +163,10 @@ def upload_version(workspace_id: UUID, request: Request, actor: Actor, db: Datab
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     data = file.file.read(settings.s0_max_upload_bytes + 1)
+    return _create_version(workspace_id, request, actor, db, data, name, note)
+
+
+def _create_version(workspace_id, request, actor, db, data, name, note):
     if not data or len(data) > settings.s0_max_upload_bytes:
         raise HTTPException(422, "论文文件为空或超出大小限制")
     workspace = _workspace(db, workspace_id, actor, lock=True)
@@ -186,7 +196,7 @@ def upload_version(workspace_id: UUID, request: Request, actor: Actor, db: Datab
         _remove_unreferenced_upload(sessions, storage_path)
         raise
     try:
-        request.app.state.analysis_executor.submit(run_analysis, sessions, identity)
+        request.app.state.analysis_executor.submit(run_analysis, sessions, identity, request.app.state.document_store)
     except Exception as exc:
         logger.exception("Could not schedule analysis for version %s", identity)
         fail_analysis_dispatch(sessions, identity)
@@ -209,16 +219,119 @@ def _paragraphs(snapshot):
         }
 
 
-@router.get("/workspaces/{workspace_id}/versions/{version_id}")
-def version_detail(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database):
+def _version_for_actor(workspace_id, version_id, actor, db):
     _workspace(db, workspace_id, actor)
     row = db.execute(_version_query().where(PaperVersion.workspace_id == workspace_id, PaperVersion.id == version_id,
                                             PaperVersion.is_void.is_(False))).one_or_none()
     if row is None:
         raise HTTPException(404, "论文版本不存在")
-    version, paper, run = row
+    return row
+
+
+@router.post("/workspaces/{workspace_id}/versions/{version_id}/reanalyze", status_code=202)
+def reanalyze_docx(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
+    """Create a fresh version via the normal upload path without modifying the original."""
+    require_role(actor, "student")
+    version, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    if paper.file_ext != "docx" or version.analysis_status not in {"completed", "failed"}:
+        raise HTTPException(409, "仅可重新分析已结束的 DOCX 版本")
+    if getattr(request.app.state, "document_store", None) is None:
+        raise HTTPException(503, "文档存储未启用，暂时无法生成图表预览")
+    try:
+        with Path(paper.storage_path).open("rb") as source:
+            data = source.read(settings.s0_max_upload_bytes + 1)
+    except OSError as exc:
+        raise HTTPException(409, "原始论文不可用，请重新上传") from exc
+    if sha256(data).hexdigest() != paper.sha256:
+        raise HTTPException(409, "原件校验未通过，请重新上传")
+    return _create_version(workspace_id, request, actor, db, data, paper.file_name,
+                           f"使用 v{version.version_no} 原件按当前任务规范重新分析")
+
+
+@contextmanager
+def _document_store(request):
+    store = getattr(request.app.state, "document_store", None)
+    if store is None:
+        raise HTTPException(503, "论文文档存储未启用")
+    try:
+        yield store
+    except (PyMongoError, DocumentStoreError) as exc:
+        logger.warning("Workspace document read failed", exc_info=True)
+        raise HTTPException(503, "论文文档存储暂不可用") from exc
+
+
+def _legacy_render(paper):
+    document = DocumentIR.model_validate(paper.parsed_ir) if paper.parsed_ir is not None else None
+    return legacy_render_blocks(document)
+
+
+@router.get("/workspaces/{workspace_id}/versions/{version_id}")
+def version_detail(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
+    version, paper, run = _version_for_actor(workspace_id, version_id, actor, db)
     findings = (db.scalars(select(CheckViolation).where(CheckViolation.check_run_id == run.id)).all() if run else [])
+    if paper.ir_doc_id or version.render_doc_id:
+        with _document_store(request) as store:
+            summary = store.load_ir_summary(paper.ir_doc_id)
+            rendering = store.get_render_summary(version.render_doc_id)
+            if summary is None or rendering is None:
+                raise DocumentStoreError(f"Missing committed documents for version {version_id}")
+            paragraphs = store.load_paragraphs_preview(paper.ir_doc_id)
+            ir_summary = IRSummary.model_validate(summary)
+    else:
+        ir_summary = _ir_summary(paper.parsed_ir)
+        paragraphs = (paper.parsed_ir or {}).get("paragraphs", [])
+        legacy = _legacy_render(paper)
+        rendering = render_summary(page_count=legacy.page_count, pages=legacy.pages, block_counts=legacy.block_counts)
     return _version_payload(version, paper, run) | {
         "violations": [ViolationResponse.model_validate(finding) for finding in sorted(findings, key=_violation_order)],
-        "ir_summary": _ir_summary(paper.parsed_ir), "paragraphs": list(_paragraphs(paper.parsed_ir)),
+        "ir_summary": ir_summary, "paragraphs": list(_paragraphs({"paragraphs": paragraphs})),
+        "render_summary": rendering,
     }
+
+
+@router.get("/workspaces/{workspace_id}/versions/{version_id}/blocks")
+def version_blocks(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database,
+                   page: Annotated[int | None, Query(ge=1)] = None, section: str | None = None,
+                   kind: Literal["paragraph", "table", "figure", "formula"] | None = None,
+                   limit: Annotated[int, Query(ge=1, le=500)] = 100,
+                   offset: Annotated[int, Query(ge=0)] = 0):
+    version, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    if version.render_doc_id is not None:
+        with _document_store(request) as store:
+            try:
+                payload = store.list_render_blocks(version.render_doc_id, page=page, section=section, kind=kind,
+                                                   limit=limit, offset=offset)
+            except DocumentStoreError:
+                raise
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+    else:
+        legacy = _legacy_render(paper)
+        if page is not None and legacy.page_count and page > legacy.page_count:
+            raise HTTPException(422, "页码超出范围")
+        matching = [block | {"block_id": f"legacy:{version_id}:{block['order']}"} for block in legacy.blocks
+                    if (page is None or block["page_no"] == page)
+                    and (section is None or block["section_key"] == section)
+                    and (kind is None or block["kind"] == kind)]
+        payload = render_summary(page_count=legacy.page_count, pages=legacy.pages,
+                                 block_counts=legacy.block_counts) | {
+            "page": page, "total": len(matching), "items": matching[offset:offset + limit],
+        }
+    payload.pop("block_counts")
+    return {"version_id": version_id} | payload
+
+
+@router.get("/workspaces/{workspace_id}/versions/{version_id}/assets/{sha256}")
+def version_asset(workspace_id: UUID, version_id: UUID, sha256: Annotated[str, PathParam(pattern=r"^[0-9a-f]{64}$")],
+                  request: Request, actor: Actor, db: Database):
+    version, _, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    if version.render_doc_id is None:
+        raise HTTPException(404, "渲染资产不存在")
+    with _document_store(request) as store:
+        if not store.asset_belongs_to_render(version.render_doc_id, sha256):
+            raise HTTPException(404, "渲染资产不存在")
+    asset = read_render_asset(sha256)
+    if asset is None:
+        raise HTTPException(404, "渲染资产不存在")
+    data, media_type = asset
+    return Response(content=data, media_type=media_type, headers={"Cache-Control": "private, max-age=3600"})

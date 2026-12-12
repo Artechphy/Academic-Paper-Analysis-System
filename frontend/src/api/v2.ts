@@ -5,6 +5,8 @@ import type {
   ImportMembersResult,
   LoginResponse,
   PaperTask,
+  RenderBlockKind,
+  RenderBlocksPage,
   RuleItem,
   SpecSnapshot,
   SpecTemplate,
@@ -168,7 +170,56 @@ export const apiV2 = {
       body: form,
     });
   },
+  reanalyzeDocx(workspaceId: string, versionId: string) {
+    return request<{ version_id: string; version_no: number }>(
+      `/workspaces/${workspaceId}/versions/${versionId}/reanalyze`, { method: 'POST' },
+    );
+  },
   getVersion(workspaceId: string, versionId: string) {
     return request<VersionDetail>(`/workspaces/${workspaceId}/versions/${versionId}`);
+  },
+  listVersionBlocks(
+    workspaceId: string,
+    versionId: string,
+    params: {
+      page?: number;
+      section?: string;
+      kind?: RenderBlockKind;
+      limit?: number;
+      offset?: number;
+    } = {},
+    signal?: AbortSignal,
+  ) {
+    const query = new URLSearchParams();
+    if (params.page !== undefined) query.set('page', String(params.page));
+    if (params.section) query.set('section', params.section);
+    if (params.kind) query.set('kind', params.kind);
+    if (params.limit !== undefined) query.set('limit', String(params.limit));
+    if (params.offset !== undefined) query.set('offset', String(params.offset));
+    const qs = query.toString();
+    return request<RenderBlocksPage>(
+      `/workspaces/${workspaceId}/versions/${versionId}/blocks${qs ? `?${qs}` : ''}`,
+      { signal },
+    );
+  },
+  async fetchVersionAsset(
+    workspaceId: string,
+    versionId: string,
+    sha256: string,
+    signal?: AbortSignal,
+  ): Promise<Blob> {
+    const token = getStoredToken();
+    const headers = new Headers();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    const response = await fetch(
+      `/api/v2/workspaces/${workspaceId}/versions/${versionId}/assets/${sha256}`,
+      { headers, signal },
+    );
+    if (!response.ok) {
+      throw new ApiError(response.status, `渲染资产加载失败 (${response.status})`);
+    }
+    return response.blob();
   },
 };

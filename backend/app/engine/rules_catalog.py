@@ -697,6 +697,14 @@ def figure_table(doc, params):
     for item in sorted(doc.figures_tables, key=lambda item: order(item.paragraph_index)):
         if item.kind not in {"figure", "table"}:
             continue
+        if item.docx and item.docx.status == "display_only":
+            continue
+        if item.docx and item.docx.status in {"orphan", "ambiguous"}:
+            reason = "题注未找到对应对象" if item.docx.status == "orphan" else "图形分组或浮动位置待核对"
+            findings.append(Finding("图表与题注对应明确", reason, "请对照原件核对图表和题注。",
+                                    _location(paragraphs.get(item.paragraph_index)), severity="warning"))
+            if item.docx.status == "orphan":
+                continue
         if not item.caption_text:
             if item.is_continuation:
                 continue
@@ -712,7 +720,8 @@ def figure_table(doc, params):
                 _location(paragraphs.get(item.paragraph_index)),
             ))
         expected = params[item.kind]
-        if item.relative_position != expected["position"] or item.alignment != expected["alignment"]:
+        uncertain_position = item.docx and item.docx.status == "ambiguous" and item.relative_position == "unknown"
+        if (not uncertain_position and item.relative_position != expected["position"]) or item.alignment != expected["alignment"]:
             label = "图题" if item.kind == "figure" else "表题"
             position = POSITIONS[item.relative_position]
             align = ALIGNMENTS.get(item.alignment, "对齐未知")

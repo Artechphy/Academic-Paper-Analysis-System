@@ -350,14 +350,17 @@ export default function App() {
     }
   }
 
-  async function handleUploadVersion(e: FormEvent) {
-    e.preventDefault();
-    if (!activeWorkspaceId || !uploadFile) return;
+  async function handleUploadVersion(e?: FormEvent, sourceId?: string) {
+    e?.preventDefault();
+    if (!activeWorkspaceId || (!sourceId && !uploadFile) || uploading) return;
     setUploading(true);
     try {
-      const accepted = await apiV2.uploadVersion(activeWorkspaceId, uploadFile, uploadNote);
+      const accepted = sourceId
+        ? await apiV2.reanalyzeDocx(activeWorkspaceId, sourceId)
+        : await apiV2.uploadVersion(activeWorkspaceId, uploadFile!, uploadNote);
       const updated = await apiV2.getWorkspace(activeWorkspaceId);
       setWorkspaces((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+      setActiveViolationId(null);
       setSelectedVersionId(accepted.version_id);
       setUploadOpen(false);
       setUploadFile(null);
@@ -734,6 +737,8 @@ export default function App() {
                 setActiveViolationId(null);
               }}
               onOpenUpload={() => setUploadOpen(true)}
+              onReanalyze={(id) => handleUploadVersion(undefined, id)}
+              reanalyzing={uploading}
               activeViolationId={activeViolationId}
               onSelectViolation={setActiveViolationId}
             />

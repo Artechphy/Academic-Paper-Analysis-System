@@ -80,7 +80,31 @@ class LineSpacingSampleIR(IRModel):
     bbox: tuple[float, float, float, float]
 
 
+class DocxVisual(IRModel):
+    occurrence_id: str
+    source_type: Literal["raster", "chart", "diagram", "shape", "vml", "embedded"]
+    relationship_id: str | None = None
+    floating: bool = False
+    transformed: bool = False
+    after_text: bool = False
+
+
+class DocxParagraph(IRModel):
+    visuals: list[DocxVisual] = Field(default_factory=list)
+    table_index: int | None = None
+    sequence: str | None = None
+    page_breaks: int = 0
+
+
+class DocxAssociation(IRModel):
+    object_id: str
+    object_indices: list[int]
+    caption_indices: list[int]
+    status: Literal["matched", "missing", "orphan", "ambiguous", "display_only"]
+
+
 class ParagraphIR(TextStyleIR):
+    docx: DocxParagraph | None = Field(default=None, exclude_if=lambda value: value is None)
     index: int
     bbox: tuple[float, float, float, float] | None = None
     page_no: int | None = None
@@ -124,6 +148,7 @@ class DetectedSectionIR(IRModel):
 
 
 class FigureTableIR(IRModel):
+    docx: DocxAssociation | None = Field(default=None, exclude_if=lambda value: value is None)
     kind: Literal["figure", "table", "formula"]
     bbox: tuple[float, float, float, float] | None = None
     caption_text: str

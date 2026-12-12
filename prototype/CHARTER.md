@@ -2,6 +2,8 @@
 
 > `style_id: saas-editorial-workspace` · `mode: directed` · 参考标杆：Notion × 飞书项目 × Linear Light
 
+> 这里保留原型形成期的设计依据和反例。蓝图采集使用 [design-tokens.json](../specs/design-tokens.json) 及 [ia-routes.json](../specs/ia-routes.json)，正式工程查 [PR-UI-01@v1](../docs/DESIGN.md#pr-ui-01-v1) 和 [UI 契约](../docs/contracts/ui/frontend-v1.json)。下文的 `240px`、`#A8550B` 与排印参数为早期取值，可通过[定稿交接 §3](../history/HANDOFF-2026-12-06.md#visual-baseline)查阅收敛记录。
+
 ## 1. 题材边界与适应范围
 - **适用题材**：高校论文教学协作平台（学生、导师、教秘三角色），以任务空间、版本链、统一 Issue 与连续终评为核心。
 - **排除语境**：C 端营销官网、暗黑霓虹控制台、冷灰传统后台表格、WPS 文档审阅台拟物界面。

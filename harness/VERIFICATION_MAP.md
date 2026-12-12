@@ -1,0 +1,94 @@
+# 产品验收与工程证据追溯
+
+<a id="coverage"></a>
+
+## 验收分母
+
+- 产品有 **13 项**必验场景及 7 个易用性观察指标，见 [PRD §16](../PRD.md#product-acceptance)。完整产品流程和易用性基线仍缺运行记录。
+- 工程有 **19 项**判据。S0 冻结范围 8 项，S4 冻结范围 4 项，另有 7 项分属四个需求版本。用例全键、判据和独立读口以[标准判据](../docs/CRITERIA.md#固定分母)为准。
+- 蓝图有 **21 项**交互（学生 11、导师 6、教秘 4），历史清单记录 21/21。另有 16 态截图和 21 个视口检查组合（7 页 × 3 视口），各有自己的计数口径。蓝图版本为 `build-552ec7b950d5` / `6dc9d576f293ebe2`。具体操作和截图见[交互清单](../handoff/acceptance-checklist.json)及[截图索引](../report/screenshots-index.md)。
+
+## 产品场景与工程读口
+
+以下关联用于查找证据。多条用例可支持同一个 AC。蓝图动作对应可观察的界面步骤，生产行为仍需要正式应用的运行证据。表中的 S1–S3 对应基本流或备用流中的描述，范围绑定见[待决事项](#pending-scope)。
+
+| 产品场景 | 工程用例 | 蓝图交互 ID | 正式应用证据及缺口 |
+| --- | --- | --- | --- |
+| AC-01 发布任务、模板修改不影响原快照 | `snapshot-immutable`、`task-publish-and-discover` | `stu-ws-spec-popover`（查看） | S0 后端覆盖发布、模板修改和快照隔离。 |
+| AC-02 无任务时导师建班、邀请或导入 | `independent-class` | — | S0 后端覆盖独立建班、加入与导入。 |
+| AC-03 发现适用任务、认领免补录 | `task-publish-and-discover`、`claim-no-reentry`、`ui-s0-workbench-tokens` | `stu-todo-open-workspace`（已认领入口） | S0 后端覆盖适用任务、认领和拒绝分支。正式 UI 的交互和三档视口缺证。 |
+| AC-04 集中获取规范、模板、建议、双截止与终评标准 | `unified-materials` | `stu-todo-open-materials`、`stu-mat-download-template` | 标准用例已列，S1 范围待核。 |
+| AC-05 上传后生成带定位和指引的聚合自动 Issue | `analyze-and-parse-error`、`auto-issue-dedup-and-reopen`。S4 阅读和定位可补充 `polymorphic-blocks-and-asset-auth`、`ui-reader-multimodal-blocks` | `stu-ws-upload-dialog`、`stu-ws-select-auto-issue` | S0 有分析与规则书，S4 有多态内容读口和资产鉴权。持久化 Issue 及正式 UI 联动待验证。 |
+| AC-06 导师创建定位 Issue、学生看到并回复 | `manual-issue-parallel`（部分） | `mnt-todo-new-issue` | S1 开放。判据覆盖创建、并行和权限，学生即时可见与讨论回复需要专门观察。 |
+| AC-07 双轨并行，等待回复时照常改稿 | `manual-issue-parallel` | `stu-ws-filter-track`、`mnt-todo-new-issue` | S1 开放。原型操作用于观察分轨呈现，实际并发推进待验证。 |
+| AC-08 复检关闭自动 Issue，人工 Issue 由导师关闭 | `auto-issue-dedup-and-reopen`、`manual-issue-parallel` | `stu-ws-upload-dialog`（上传入口） | S1 开放。缺跨版本状态与导师关闭的正式运行证据。 |
+| AC-09 正式交付不可变，后续草稿隔离 | `formal-submission-snapshot` | `stu-ws-submit-dialog` | S2 开放。历史交付与后续草稿的运行对照待做。 |
+| AC-10 连续终评一次保存到下一篇 | `continuous-review-queue` | `mnt-todo-enter-review`、`mnt-rev-quote-excerpt`、`mnt-rev-score-dimension`、`mnt-rev-save-next` | S2 开放。真实队列流转与草稿恢复待做。 |
+| AC-11 教秘实时看板与导出同口径 | `secretary-realtime-export` | `sec-board-filter-pending`、`sec-board-export-csv` | S2 基本流已列；范围关联待核。 |
+| AC-12 损坏文件、升版重判、草稿刷新、Issue 重开 | `analyze-and-parse-error`、`spec-upgrade-rejudge`、`continuous-review-queue`、`auto-issue-dedup-and-reopen` | `stu-ws-sim-parse-error`、`sec-spec-upgrade-dialog`、`mnt-rev-score-dimension`（暂存） | S0 证据覆盖错误与上一有效版本保留，已有 Issue 不被清空仍待联测。S4 的 IR 重判等价性提供技术依据，任务升版、历史正式交付、刷新恢复和 Issue 重开仍缺正式证据。 |
+| AC-13 学生、导师、教秘资源权限 | `role-isolation`、`polymorphic-blocks-and-asset-auth` | — | S0 覆盖工作空间和草稿隔离，S4 覆盖块与资产读口。Issue、终评、教秘篡改评审结果的禁止路径仍待产品闭环验证。 |
+
+其余原型交互也保留在各自的设计边界内。以下四项与表中出现的 17 个不同 ID 合为清单的 21 项。
+
+| 蓝图交互 ID | 对应设计或产品决策 |
+| --- | --- |
+| `stu-ws-toggle-inspector` | PR-UI-01 的检查器交互。 |
+| `stu-ws-version-popover` | 版本链可追溯，关联 REQ-005；S0 UI 用例的浏览器操作缺证。 |
+| `mnt-rev-return-dialog` | D-02、REQ-007、FLOW-004。原型呈现退回确认，S3 重交路径待验。 |
+| `sec-board-grant-grace` | D-01、REQ-007、FLOW-005。原型呈现授权弹窗，授权后的逾期标识、审计及拒绝路径待验。 |
+
+## 决策追溯
+
+方案和否决理由以 [PRD §17.1](../PRD.md#product-decisions) 为准。§17.2 的 A-01 至 A-06 保有假设身份。
+
+| 决策 | 工程条款和待核项 |
+| --- | --- |
+| D-01 提交软约束和逾期宽限 | [REQ-007](../docs/REQUIREMENT.md#req-007-v1)、[FLOW-005](../docs/FLOW.md#flow-005-v1)。宽限、确认页错误数和人工 Issue 数、审计缺正式运行证据；现有 `formal-submission-snapshot` 主要覆盖不可变交付。 |
+| D-02 单层退回重交 | [REQ-007](../docs/REQUIREMENT.md#req-007-v1)、[FLOW-004](../docs/FLOW.md#flow-004-v1)。S3 备用流已列，须观察历史评审、重交和重新入队。 |
+| D-03 Phase 5 独立 DOCX 辅助工具 | [REQ-005](../docs/REQUIREMENT.md#req-005-v1)的排除范围、[旧规格](../PHASE5_SPEC.md)和[旧能力记录](../PRD.md#legacy-analysis)。现有 S0/S4 摘要缺正式学生入口的观察证据。 |
+| D-04 导师兼任终评 | [REQ-007](../docs/REQUIREMENT.md#req-007-v1)。独立 `reviewer` 预留见条款，正式分配和终评联测待完成。 |
+| D-05 升版免重传、历史依据保留 | [REQ-002](../docs/REQUIREMENT.md#req-002-v1)、[PR-01](../docs/DESIGN.md#pr-01-v1)、[FLOW-005](../docs/FLOW.md#flow-005-v1)。S0 有旧快照不变，S4 有 IR 重建重判，产品升版链路见 `spec-upgrade-rejudge`。 |
+| D-06 本地账号和班级邀请码或名单 | [REQ-001](../docs/REQUIREMENT.md#req-001-v1)、[API-001](../docs/DESIGN.md#api-001-v1)和 S0 的 `independent-class`。 |
+| D-07 三角色现代 SaaS 工作台 | [PR-UI-01](../docs/DESIGN.md#pr-ui-01-v1)、[UI 契约](../docs/contracts/ui/frontend-v1.json)和[原型宪章](../prototype/CHARTER.md)。浏览器证据缺口见下节。 |
+
+<a id="closure-evidence"></a>
+
+## 闭片与运行证据
+
+任务状态见[切片表](TASK_SEQUENCE.md)，闭片事件见[进度日志](progress-log.md#分切片完成日志)。以下 run ID 在本机对应 `harness/script/logs/<run_id>.summary.json` 和 `<run_id>.meta.json`，该目录由 Git 忽略。候选版本的内容哈希以 Harness 的 `build_inputs` 计算，规格版本以冻结闭包计算。
+
+| 切片 | 闭片记录 | 提交与绑定 | 正式签认 |
+| --- | --- | --- | --- |
+| S0 | DONE。历史 run `run-bb1a45d548364856a9cad4a1d46daceb` 有 8 个探针成功 | `d016fb4` 的工程构建 ID 与闭片一致（`build-643550c5…`），S0 规格版本一致（`1e662072…`）。 | 仓内未找到签认记录。 |
+| S4 | DONE。下表 4 个历史 run 各有 1 个探针成功 | 当前分支以 `d016fb4` 为 HEAD，S4 实现和闭片记录位于工作区。整理前重算 `build-6cc9476b…`，闭片 run 绑定 `build-95b42e78…`，两者的 S4 规格版本均为 `c3bba1ca…`。当前候选仍需重新绑定证据。 | 仓内未找到签认记录。 |
+
+[S0 探针](checks/s0_probe.py)执行七个后端用例和一个 UI 用例。产品流程之外的工程读口包括 `analyzer-subsystem-boundary` 与 `ui-s0-workbench-tokens`。边界探针做了导入检查和文件/IR 输入测试，本次查到的 S0 摘要未单列 204 项完整回归。UI 探针只记录静态预筛，缺正式应用交互和三档视口观察。
+
+[S4 的 REQ-009@v1](../docs/REQUIREMENT.md#req-009-v1) 同时承接存储一致性和工作空间阅读体验。PostgreSQL 指针和 MongoDB 集合的契约由 [DB-002](../docs/DESIGN.md#db-002-v1) 承载，阅读器的 API 与 UI 验证分别落到以下用例。
+
+| 条款 | 用例与历史 run | 探针实测范围与缺口 |
+| --- | --- | --- |
+| [PR-06](../docs/DESIGN.md#pr-06-v1) | `polyglot-worm-and-nul-lossless` · `run-73d30494e84842da9a90d69f507003db` | 真实公式 PDF 的 45 个 NUL、重复上传复用、回滚无脏指针和孤儿清理。 |
+| [API-004](../docs/DESIGN.md#api-004-v1) | `polymorphic-blocks-and-asset-auth` · `run-a2010c5c84d74b398d1e7748cf0de4d8` | 合成富图表 DOCX 与两篇真实 PDF 的多态块、受鉴权资产及越权拒绝。 |
+| [ADR-003](../docs/DESIGN.md#adr-003-v1) | `mongo-rejudge-and-aggregation` · `run-ff6bd986372348818af7e19de357c228` | 真实样本及两套规则的等价重判、关系库与文档库统计对账。该 run 只执行一个测试节点。另一历史构建 `build-1fa5107b…` 上，S0 复跑 `run-f0cad56208f24e1fbaab4b0055de463f` 记录八项退出码 3（缺证）；单项 `run-010ad14b155f45bd934f2d3288e5f228` 同样缺证。S4 闭片构建上的完整 v1 回归与 S0 全量复跑仍需独立记录。 |
+| [PR-UI-01](../docs/DESIGN.md#pr-ui-01-v1) | `ui-reader-multimodal-blocks` · `run-90c170e3dc3646739725e4b3cc1d1624` | 静态预筛、TypeScript 与 Vite 构建。[S4 探针](checks/s4_probe.py)明确要求另补真实应用浏览器证据，涵盖表格和插图上屏、按页全文、违规联动与三档视口。 |
+
+### 工程依据和旧系统样本
+
+- [IR 存储 POC](../poc/mongo_ir_poc/README.md)用 9 篇真实 PDF 和 1 份生成 DOCX 比较存储方案。[早期 NUL 反例](../poc/mongo_ir_poc/HOST_NUL_REPRO.md)保留 PostgreSQL JSONB 对该样本拒写的原始记录。样本规模、NUL 处理方式和基准重判口径见 POC 本地输出 `results/POC_REPORT.md`。
+- [图表渲染 POC](../poc/chart_render_poc/README.md)用 3 篇 PDF 和 1 份生成 DOCX 比较 309 页的块和资产，两库回读一致。本地报告 `results/CHART_POC_REPORT.md` 中，ECharts 样本的未配对候选位于第 55 页，误把正文当题注仍是待核假设。POC 的 GridFS 与正式 ADR 的本地内容寻址资产分别适用各自实现。
+- [v1 复用边界](../PRD.md#legacy-analysis)、[原交接的真实样本与已知遗留](../history/HANDOFF-2026-12-06.md#legacy-backlog)保留原生 PDF 阅读、ECharts 和三处盲测记录。S4 的结构化阅读和裁剪回退有上述探针证据，原生 PDF 阅读仍是 PRD 的后续规划。
+
+<a id="pending-scope"></a>
+
+## 待决的切片范围
+
+[执行工具](script/harness_slice.py)将「范围」作为单个冻结闭包的绑定键，闭片读取该范围的固定用例，其他范围的用例需要显式安排。基本流文字可比当前范围宽。下表记录这种差异，供下次绑定时决定。
+
+| 切片 | 已写入基本流的工作 | 用例实际归属与影响 |
+| --- | --- | --- |
+| S1 · REQ-006@v1 | 统一任务资料与双轨 Issue | `unified-materials` 归 REQ-004@v1，REQ-006 的两项用例均是 Issue。资料明确在基本流内，按现有范围绑定无法把该用例纳入 S1 闭片分母。 |
+| S2 · REQ-007@v1 | 正式交付、连续终评及看板导出 | `secretary-realtime-export` 归 REQ-008@v1。REQ-007 范围只能读到交付与终评两项。 |
+| S3 · REQ-008@v1 | 规范升版重判、逾期宽限、统一首页 | `spec-upgrade-rejudge` 归已冻结的 REQ-002@v1。宽限与退回涉及 REQ-007；统一首页涉及 REQ-008，但 REQ-008 现有判据只列看板导出。 |
+
+待决定采用「保持单范围绑定，另行安排并记录关联用例的验收」还是「使用明确涵盖基本流的范围版本，再按正常流程冻结和绑定」。前者保留现有闭片分母，后者会改变切片绑定或验收分母。S1 开工前需要先确定 `unified-materials` 的归属及验收责任；S2、S3 在各自绑定前处理。

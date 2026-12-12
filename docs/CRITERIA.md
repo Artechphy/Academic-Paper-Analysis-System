@@ -7,7 +7,7 @@ updated_at: "2026-12-06"
 
 # CRITERIA — 校园论文分析与协作平台 验收口径与固定分母
 
-> 行动前确立**不可私自删减的固定分母**与独立观察读口，承接 `PRD.md` 第 16 章 `AC-01`~`AC-13`。每个 `(范围, 条款, case)` 唯一；按切片增量冻结。
+> 在行动前确立**不可私自删减的固定分母**与独立观察读口。分母涵盖 PRD 第 16 章的业务目标及工程回归。每个 `(范围, 条款, case)` 唯一，按切片增量冻结。
 
 ## 固定分母
 
@@ -21,6 +21,10 @@ updated_at: "2026-12-06"
 | REQ-005@v1 | PR-02@v1 | role-isolation | 学生 A 不可访问学生 B 工作空间与版本；导师 A 不可访问非所带学生记录；教秘不可直接查阅未正式提交学生草稿；未登录请求返回 401 | 三角色交叉越权请求 HTTP 状态与响应体核验 |
 | REQ-005@v1 | ADR-001@v1 | analyzer-subsystem-boundary | 分析子系统仅经公开契约接收文件/IR 与规范快照，不反向依赖业务模块或福师大规则硬编码，既有 204 项 v1 回归全绿 | 静态导入检查、pytest 回归与数据库迁移结构检查 |
 | REQ-005@v1 | PR-UI-01@v1 | ui-s0-workbench-tokens | S0 正式前端（登录/班级/任务发现认领/论文上传与分析工作台）严格消费 `frontend/src/styles/tokens.css` 语义 Token、遵守三栏层次、预筛零硬错/Slop 且三档视口零横向溢出 | `standard_cli.py prescreen` 与 Playwright 三档视口/交互探针独立核验 |
+| REQ-009@v1 | PR-06@v1 | polyglot-worm-and-nul-lossless | 含 `\u0000` 的真实论文经 v2 链路无损写入 MongoDB Split（`paper_ir_headers`/`paper_ir_paragraphs`）与 `analysis_artifacts`，同 `sha256` 二次上传幂等复用 `ir_doc_id`，PG 事务回滚零脏指针且孤儿文档可被清理 | 关系指针表、MongoDB 集合独立查询与回滚/GC 探针核验 |
+| REQ-009@v1 | API-004@v1 | polymorphic-blocks-and-asset-auth | 上传富图表 DOCX（合并单元格表+内嵌图）与 PDF（图表+三线表）生成多态 `paper_render_blocks` 与内容寻址裁剪图；按页/按节查询返回完整多态块与受鉴权图片流，跨学生/非负责导师/教秘访问返回 403、未登录返回 401 | `/blocks` 与 `/assets/{sha256}` 接口响应、二进制校验与三角色越权矩阵核验 |
+| REQ-009@v1 | ADR-003@v1 | mongo-rejudge-and-aggregation | 基于 MongoDB Split 重建 IR 执行免重解析重判结果与原引擎 100% 等价，MongoDB 聚合管道违规统计与关系表一致，且既有 204 项 v1 回归与 8 项 S0 探针零退化 | 重判对比脚本、聚合管道核对、pytest 回归与 S0 探针独立核验 |
+| REQ-009@v1 | PR-UI-01@v1 | ui-reader-multimodal-blocks | 正式前端阅读画布按页渲染多态块（宋体正文 + HTML 合并单元格三线表 + 鉴权加载的高清插图/降级表裁剪图 + 违规高亮联动），无 260 段硬截断，预筛零硬错/Slop 且三档视口零横向溢出 | `standard_cli.py prescreen` 与 Playwright 真实后端多态渲染/三档视口探针核验 |
 | REQ-004@v1 | REQ-004@v1 | unified-materials | 学生在任务空间「任务」视图一站式获取规范、模板、导师选题建议、双截止时间与终评标准 | 任务空间资料聚合接口与页面独立核验 |
 | REQ-006@v1 | PR-03@v1 | auto-issue-dedup-and-reopen | 重复上传不重复生成自动 Issue；修复复检归零自动关闭并记版本号；后续版本复现自动 Reopen；不确定点位显式标待确认 | Issue 主表唯一性与状态变更历史独立查询 |
 | REQ-006@v1 | REQ-006@v1 | manual-issue-parallel | 未清零自动 Issue 时导师可创建人工评审 Issue；等待导师回复期间学生可正常上传新版本并推进其他 Issue；仅导师可关闭人工 Issue | 并发操作链路状态与 Issue 权限拒绝响应核验 |

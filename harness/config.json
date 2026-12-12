@@ -134,6 +134,66 @@
       "ref": "PR-UI-01@v1",
       "rule": "PR-UI-01@v1",
       "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s4_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "polyglot-worm-and-nul-lossless",
+      "ref": "PR-06@v1",
+      "rule": "PR-06@v1",
+      "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s4_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "polymorphic-blocks-and-asset-auth",
+      "ref": "API-004@v1",
+      "rule": "PR-06@v1",
+      "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s4_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "mongo-rejudge-and-aggregation",
+      "ref": "ADR-003@v1",
+      "rule": "PR-06@v1",
+      "tier": "smoke"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s4_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "ui-reader-multimodal-blocks",
+      "ref": "PR-UI-01@v1",
+      "rule": "PR-UI-01@v1",
+      "tier": "smoke"
     }
   ],
   "enabled_capabilities": [],

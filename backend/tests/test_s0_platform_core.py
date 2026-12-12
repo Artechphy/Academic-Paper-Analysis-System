@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy import create_engine, event, func, inspect, select, text
@@ -69,6 +70,7 @@ def s0_client(s0_db, tmp_path, monkeypatch):
             yield session
 
     monkeypatch.setattr(settings, "storage_dir", tmp_path / "papers")
+    monkeypatch.setattr(settings, "mongo_enabled", False)
     monkeypatch.setattr(settings, "seed_demo_accounts", False)
     monkeypatch.setattr(settings, "s0_demo_password", "Demo@2026")
     monkeypatch.setattr(main, "SessionLocal", s0_db)
@@ -367,7 +369,7 @@ def test_postgresql_s0_immutable_trigger_and_expand_round_trip(db_engine):
         assert connection.scalar(text("SELECT degree_level FROM rule_sets WHERE code = 'retain_on_rollback'")) == "bachelor"
         command.upgrade(config, "head")
         assert inspect(connection).has_table("paper_versions")
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0004_s0_platform_core"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == ScriptDirectory.from_config(config).get_current_head()
 
 
 def test_s0_01_demo_accounts_and_worker_jwt_settings(monkeypatch):
@@ -440,7 +442,7 @@ def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_clien
         command.downgrade(config, "0003_spacing_rule_severity")
 
     with db_engine.begin() as conn:
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0004_s0_platform_core"
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == ScriptDirectory.from_config(config).get_current_head()
         run_id = conn.scalar(select(CheckRun.id).where(CheckRun.workspace_version_id == UUID(uploaded["version_id"])))
         assert run_id is not None
     _json(s0_client.get(f"/api/v1/check-runs/{run_id}"), 404)
@@ -457,7 +459,7 @@ def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_clien
         command.downgrade(config, "0003_spacing_rule_severity")
         assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0003_spacing_rule_severity"
         command.upgrade(config, "head")
-        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0004_s0_platform_core"
+        assert conn.scalar(text("SELECT version_num FROM alembic_version")) == ScriptDirectory.from_config(config).get_current_head()
 
 
 def test_s0_04_scheduler_failure_preserves_previous_version(s0_client, tmp_path, monkeypatch):

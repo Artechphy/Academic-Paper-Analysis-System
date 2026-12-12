@@ -42,7 +42,7 @@ def _upload(client, template_id, *paths, batch_name=None):
 
 
 def test_health(client):
-    assert _json(client.get(f"{API}/health")) == {"status": "ok", "database": "connected"}
+    assert _json(client.get(f"{API}/health")) == {"status": "ok", "database": "connected", "mongodb": "disabled"}
 
 
 def test_list_clone_and_import_templates(client, master):

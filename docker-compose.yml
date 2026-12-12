@@ -19,5 +19,21 @@ services:
       retries: 10
       start_period: 10s
 
+  mongo:
+    image: mongo:7.0
+    container_name: paper_analyzer_mongo7
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
+    ports:
+      - "57017:27017"
+    volumes:
+      - mongo7_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping: 1}).ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
 volumes:
   pg18_data:
+  mongo7_data:
