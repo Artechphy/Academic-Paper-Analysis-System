@@ -179,6 +179,9 @@ def _create_version(workspace_id, request, actor, db, data, name, note):
     # The authorization read may already have put the workspace in the identity map.
     db.refresh(workspace)
     task = db.get(PaperTask, workspace.task_id)
+    formats = task.submission_policy.get("formats", ["docx", "pdf"])
+    if Path(name).suffix.lower().lstrip(".") not in formats:
+        raise HTTPException(422, "文件格式不符合任务的交付要求")
     if task.active_spec_snapshot_id is None:
         raise HTTPException(409, "任务尚无生效规范")
     identity = uuid4()

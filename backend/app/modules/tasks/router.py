@@ -1,12 +1,13 @@
 """Template configuration, frozen snapshots, and task discovery."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
 from uuid import UUID
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import AwareDatetime, Field, JsonValue
+from pydantic import AwareDatetime, Field, JsonValue, StrictBool, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -20,6 +21,20 @@ from app.services.check_service import rule_items_query
 router = APIRouter(tags=["任务与规范"])
 
 
+FIXED_RUBRIC = [
+    {"id": "topic", "label": "选题价值与综述", "weight": 25},
+    {"id": "method", "label": "研究方法与深度", "weight": 30},
+    {"id": "experiment", "label": "实验与数据分析", "weight": 30},
+    {"id": "writing", "label": "学术规范与写作", "weight": 15},
+]
+
+
+class SubmissionPolicy(RequestModel):
+    mode: Literal["soft"] = "soft"
+    formats: list[Literal["docx", "pdf"]] = Field(default_factory=lambda: ["docx", "pdf"], min_length=1, max_length=2)
+    allow_resubmit: StrictBool = True
+
+
 class TaskCreate(RequestModel):
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
@@ -29,9 +44,23 @@ class TaskCreate(RequestModel):
     target_class_ids: list[UUID] = Field(default_factory=list)
     submit_deadline: AwareDatetime
     review_deadline: AwareDatetime | None = None
-    submission_policy: dict[str, JsonValue] | None = None
+    submission_policy: SubmissionPolicy | None = None
     rubric_config: list[JsonValue] | None = None
     template_files: list[JsonValue] | None = None
+
+    @model_validator(mode="after")
+    def validate_task(self):
+        if not self.title.strip():
+            raise ValueError("请填写任务名称")
+        if self.review_deadline and self.review_deadline <= self.submit_deadline:
+            raise ValueError("评审截止须晚于提交截止")
+        if self.template_files:
+            raise ValueError("请通过资料上传入口添加模板")
+        if self.rubric_config and self.rubric_config != FIXED_RUBRIC:
+            raise ValueError("当前仅支持统一四维评分表")
+        if self.submission_policy and len(set(self.submission_policy.formats)) != len(self.submission_policy.formats):
+            raise ValueError("交付格式不可重复")
+        return self
 
 
 def _template(db, template_id, *, lock=False):
@@ -203,9 +232,10 @@ def create_task(request: TaskCreate, actor: Actor, db: Database):
         if actual != set(request.target_class_ids):
             raise HTTPException(404, "目标班级不存在")
     fields = request.model_dump(exclude={"target_class_ids", "submission_policy", "rubric_config", "template_files"})
+    fields["review_deadline"] = request.review_deadline or request.submit_deadline + timedelta(days=7)
     task = PaperTask(**fields, created_by=actor.id,
                      target_class_ids=list(dict.fromkeys(map(str, request.target_class_ids))),
-                     submission_policy=request.submission_policy or {}, rubric_config=request.rubric_config or [],
+                     submission_policy=(request.submission_policy or SubmissionPolicy()).model_dump(), rubric_config=FIXED_RUBRIC,
                      template_files=request.template_files or [])
     db.add(task)
     db.flush()

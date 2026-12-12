@@ -392,3 +392,22 @@ class PaperVersion(Base):
     is_void: Mapped[bool] = mapped_column(Boolean, server_default=false())
     uploaded_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TaskMaterial(Base):
+    __tablename__ = "task_materials"
+    __table_args__ = (
+        CheckConstraint("(kind='template' AND class_id IS NULL AND sha256 IS NOT NULL) OR "
+                        "(kind='advice' AND class_id IS NOT NULL AND body IS NOT NULL)", name="ck_material_kind"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"), index=True)
+    author_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    class_id: Mapped[UUID | None] = mapped_column(ForeignKey("class_groups.id"))
+    kind: Mapped[str] = mapped_column(String(16))
+    body: Mapped[str | None] = mapped_column(Text)
+    file_name: Mapped[str | None] = mapped_column(String(255))
+    sha256: Mapped[str | None] = mapped_column(CHAR(64))
+    media_type: Mapped[str | None] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
