@@ -161,6 +161,11 @@ class CheckRun(Base):
     )
 
 
+class SealedWorkspaceRun(Base):
+    __tablename__ = "sealed_workspace_runs"
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("check_runs.id"), primary_key=True)
+
+
 class CheckViolation(Base):
     __tablename__ = "check_violations"
     __table_args__ = (

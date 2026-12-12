@@ -448,7 +448,9 @@ def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_clien
     _json(s0_client.get(f"/api/v1/check-runs/{run_id}"), 404)
 
     with db_engine.begin() as conn:
-        # Remove only this test's S0 data in its disposable database schema.
+        # Roll back the seal before cleaning this disposable schema for the S0 downgrade.
+        config.attributes["connection"] = conn
+        command.downgrade(config, "0008_workspace_run_history")
         conn.execute(PaperVersion.__table__.update().values(check_run_id=None))
         conn.execute(CheckRun.__table__.delete().where(CheckRun.workspace_version_id.is_not(None)))
         for model in (PaperVersion, PaperWorkspace, PaperTask):

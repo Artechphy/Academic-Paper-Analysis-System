@@ -58,6 +58,7 @@ def record_run(db, version, result, rule_set_id, snapshot_id, artifact_id, *, ru
     db.flush()
     db.add_all(CheckViolation(check_run_id=run.id, **_pg_text(finding.model_dump(exclude={"rule_item_id"})))
                for finding in result.violations)
+    db.flush()  # Publish the pointer only after all findings have been written.
     # Compatibility projection for readers of the current result.
     version.check_run_id = run.id
     version.artifact_doc_id = artifact_id
