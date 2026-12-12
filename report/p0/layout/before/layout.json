@@ -1,0 +1,194 @@
+[
+  {
+    "role": "stu_zhang",
+    "width": 390,
+    "main": 390,
+    "height": 844,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "stu_zhang",
+    "width": 759,
+    "main": 759,
+    "height": 1024,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "stu_zhang",
+    "width": 760,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "stu_zhang",
+    "width": 768,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "stu_zhang",
+    "width": 1024,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "stu_zhang",
+    "width": 1080,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "stu_zhang",
+    "width": 1081,
+    "main": 845,
+    "height": 1024,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "stu_zhang",
+    "width": 1440,
+    "main": 1204,
+    "height": 900,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "mentor_chen",
+    "width": 390,
+    "main": 390,
+    "height": 844,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "mentor_chen",
+    "width": 759,
+    "main": 759,
+    "height": 1024,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "mentor_chen",
+    "width": 760,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "mentor_chen",
+    "width": 768,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "mentor_chen",
+    "width": 1024,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "mentor_chen",
+    "width": 1080,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "mentor_chen",
+    "width": 1081,
+    "main": 845,
+    "height": 1024,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "mentor_chen",
+    "width": 1440,
+    "main": 1204,
+    "height": 900,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "sec_lin",
+    "width": 390,
+    "main": 390,
+    "height": 844,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "sec_lin",
+    "width": 759,
+    "main": 759,
+    "height": 1024,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "sec_lin",
+    "width": 760,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "sec_lin",
+    "width": 768,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "sec_lin",
+    "width": 1024,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "sec_lin",
+    "width": 1080,
+    "main": 0,
+    "height": 1024,
+    "fits": false,
+    "passed": false
+  },
+  {
+    "role": "sec_lin",
+    "width": 1081,
+    "main": 845,
+    "height": 1024,
+    "fits": true,
+    "passed": true
+  },
+  {
+    "role": "sec_lin",
+    "width": 1440,
+    "main": 1204,
+    "height": 900,
+    "fits": true,
+    "passed": true
+  }
+]
