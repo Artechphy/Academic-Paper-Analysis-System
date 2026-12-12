@@ -411,3 +411,44 @@ class TaskMaterial(Base):
     sha256: Mapped[str | None] = mapped_column(CHAR(64))
     media_type: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Issue(Base):
+    __tablename__ = "issues"
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "automatic_key", name="uq_issue_identity"),
+        CheckConstraint("(source='auto' AND automatic_key IS NOT NULL AND rule_code IS NOT NULL) OR "
+                        "(source='manual' AND automatic_key IS NULL AND rule_code IS NULL)", name="ck_issue_source"),
+        CheckConstraint("status IN ('open','pending_confirmation','awaiting_review','closed')", name="ck_issue_status"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("paper_workspaces.id"))
+    source: Mapped[str] = mapped_column(String(12))
+    automatic_key: Mapped[str | None] = mapped_column(Text)
+    rule_code: Mapped[str | None] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24))
+    remaining: Mapped[int | None] = mapped_column(Integer)
+    anchor: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class IssueEvent(Base):
+    __tablename__ = "issue_events"
+    __table_args__ = (UniqueConstraint("issue_id", "automatic_run_id", name="uq_issue_auto_run"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    issue_id: Mapped[UUID] = mapped_column(ForeignKey("issues.id"))
+    version_id: Mapped[UUID] = mapped_column(ForeignKey("paper_versions.id"))
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("check_runs.id"))
+    automatic_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("check_runs.id"))
+    actor_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(24))
+    status: Mapped[str] = mapped_column(String(24))
+    message: Mapped[str] = mapped_column(Text)
+    remaining: Mapped[int | None] = mapped_column(Integer)
+    anchor: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

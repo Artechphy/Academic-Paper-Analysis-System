@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db.mongo_store import DocumentStoreError, save_render_asset
 from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, PaperWorkspace, SpecSnapshot
+from app.modules.issues.service import sync_issues
 from app.engine.render_blocks import extract_render_blocks
 from app.engine.subsystem import SnapshotAnalysis, analyze_snapshot
 
@@ -95,9 +96,11 @@ def _finish(sessions, version_id, result, pointers=None):
             previous_no = select(PaperVersion.version_no).where(
                 PaperVersion.id == PaperWorkspace.latest_valid_version_id,
             ).correlate(PaperWorkspace).scalar_subquery()
-            db.execute(update(PaperWorkspace).where(
+            promoted = db.execute(update(PaperWorkspace).where(
                 PaperWorkspace.id == workspace.id, func.coalesce(previous_no, 0) < version.version_no,
             ).values(latest_valid_version_id=version.id).execution_options(synchronize_session=False))
+            if promoted.rowcount:
+                sync_issues(db, version, result, paper.sha256)
 
 
 def fail_analysis_dispatch(sessions, version_id):
@@ -294,5 +297,7 @@ def rejudge_draft(db, store, workspace, version, paper, task):
             version.id, workspace.id, version.version_no, paper.ir_doc_id, snapshot.sha256,
             result.model_dump(mode="json", exclude={"parsed_ir"}), run_id=run_id,
         )
-    return record_run(db, version, result, snapshot.source_rule_set_id or task.source_rule_set_id,
-                      snapshot_id, artifact_id, run_id=run_id)
+    run = record_run(db, version, result, snapshot.source_rule_set_id or task.source_rule_set_id,
+                     snapshot_id, artifact_id, run_id=run_id)
+    sync_issues(db, version, result, paper.sha256)
+    return run

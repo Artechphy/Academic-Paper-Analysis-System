@@ -59,5 +59,6 @@ def analyze_snapshot(
     book = consolidate(result.violations, result.violations, spec_snapshot_rules, editable=ext == "docx")
     return SnapshotAnalysis(
         **result.model_dump(exclude={"duration_ms"}), parse_status="success", parsed_ir=document,
+        evaluated_codes=result.evaluated_codes,
         duration_ms=round((perf_counter() - start) * 1000), rulebook_entries=book,
     )

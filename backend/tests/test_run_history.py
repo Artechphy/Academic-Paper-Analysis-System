@@ -45,6 +45,8 @@ def test_run_history(s4_runtime, tmp_path, ext):
     url = _version_url(workspace, version)
     first = _completed(client, student, url)
     runs = url + "/runs"
+    issues_url = url.split("/versions/")[0] + "/issues"
+    before = _json(client.get(issues_url, headers=student))
     original, = _json(client.get(runs, headers=student))
     assert original["spec_snapshot_id"] == first["spec_snapshot_id"]
     old_url = runs + "/" + original["id"]
@@ -67,6 +69,11 @@ def test_run_history(s4_runtime, tmp_path, ext):
     assert _json(client.get(old_url, headers=student)) == old
     current = _json(client.get(url, headers=student))
     assert current["spec_snapshot_id"] == new_id and current["run_id"] == results[0]["id"]
+    after = _json(client.get(issues_url, headers=student))
+    skipped = [i for i in before if i["rule_code"] != "FILE_NAME_PATTERN"]
+    assert skipped and all(i in after for i in skipped)
+    name, = [i for i in after if i["rule_code"] == "FILE_NAME_PATTERN"]
+    assert [e["run_id"] for e in name["events"]] == [original["id"], results[0]["id"]]
     assert current["error_count"] == 1 and current["rulebook_summary"] != first["rulebook_summary"]
     assert current["id"] == first["id"] and current["version_no"] == 1
     assert gc_unreferenced_documents(sessions, store)[ARTIFACTS] == 0
@@ -117,3 +124,44 @@ def test_late_evaluation_cannot_replace_current(s4_runtime, monkeypatch):
     with pytest.raises(IntegrityError, match="immutable"), sessions.begin() as db:
         db.get(CheckRun, UUID(initial["run_id"])).error_count += 1
     assert store.db[ARTIFACTS].count_documents({}) == 2
+
+
+def test_committed_run_protection(s4_runtime):
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import delete, update, text
+    from sqlalchemy.exc import IntegrityError, DBAPIError
+
+    client, sessions, store = s4_runtime
+    student, workspace = _workspace(client)
+    version = _upload(client, student, workspace, "draft.docx", _rich_docx()[0])
+    url = _version_url(workspace, version)
+    initial = _completed(client, student, url)
+    run_id = UUID(initial["run_id"])
+    upgrade_fixture(sessions, workspace)
+    _json(client.post(url + "/runs", headers=student))
+    for statement in (
+        update(CheckViolation).where(CheckViolation.check_run_id == run_id).values(message="changed"),
+        delete(CheckViolation).where(CheckViolation.check_run_id == run_id),
+        delete(CheckRun).where(CheckRun.id == run_id),
+    ):
+        with sessions() as db:
+            with pytest.raises(IntegrityError, match="immutable"):
+                db.execute(statement)
+    with sessions() as db:
+        artifact_id = db.get(CheckRun, run_id).artifact_doc_id
+    config = Config(Path(__file__).parents[1] / "alembic.ini")
+    with pytest.raises(DBAPIError, match="issue history exists"), sessions.kw["bind"].begin() as conn:
+        config.attributes["connection"] = conn
+        command.downgrade(config, "0007_guidance_history")
+    with pytest.raises(DBAPIError, match="historical evaluations exist"), sessions.kw["bind"].begin() as conn:
+        # Isolate the older guard inside this disposable transaction. Its failure rolls back the truncate.
+        conn.execute(text("TRUNCATE issue_events, issues"))
+        config.attributes["connection"] = conn
+        command.downgrade(config, "0007_guidance_history")
+    with sessions() as db:
+        assert db.scalar(text("SELECT count(*) FROM issue_events")) > 0
+        assert db.scalar(text("SELECT count(*) FROM sealed_workspace_runs")) == 2
+    store.db[ARTIFACTS].delete_one({"_id": artifact_id})
+    _json(client.get(url + "/runs/" + str(run_id), headers=student), 503)
+    assert _json(client.get(url, headers=student))["run_id"] != str(run_id)
