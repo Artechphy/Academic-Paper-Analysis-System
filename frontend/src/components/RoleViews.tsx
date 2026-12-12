@@ -1,3 +1,5 @@
+import { AccountSetup } from './AccountSetup';
+import { GuidanceQueue } from './GuidanceQueue';
 import { useState, type FormEvent } from 'react';
 import {
   ArrowRight,
@@ -170,6 +172,8 @@ interface MentorClassesViewProps {
   members: Account[];
   workspaces: WorkspaceSummary[];
   onSelectClass: (classId: string) => void;
+  onResetInvite: (group: ClassGroup) => void;
+  onRemoveMember: (group: ClassGroup, student: Account) => void;
   onCopyInvite: (code: string) => void;
   onOpenImport: (classId: string) => void;
   onOpenWorkspace: (workspaceId: string) => void;
@@ -181,6 +185,8 @@ export function MentorClassesView({
   members,
   workspaces,
   onSelectClass,
+  onResetInvite,
+  onRemoveMember,
   onCopyInvite,
   onOpenImport,
   onOpenWorkspace,
@@ -227,6 +233,9 @@ export function MentorClassesView({
                   <Copy size={13} strokeWidth={1.65} />
                   <span>复制邀请码</span>
                 </button>
+                <button type="button" className="btn-subtle" onClick={() => onResetInvite(cls)}>
+                  重置邀请码
+                </button>
                 <button
                   type="button"
                   className="btn-subtle"
@@ -266,6 +275,7 @@ export function MentorClassesView({
                     <th>学号</th>
                     <th>账号</th>
                     <th>院系</th>
+                    <th>操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -281,6 +291,11 @@ export function MentorClassesView({
                         {m.username}
                       </td>
                       <td data-label="院系">{m.department || '—'}</td>
+                      <td data-label="操作">
+                        <button className="btn-subtle" type="button" onClick={() => onRemoveMember(activeClass, m)}>
+                          移出成员
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -385,6 +400,9 @@ export function SecretaryTasksView({
           创建并发布论文任务，发布时自动固化不可变规范快照；后续编辑基础模板不会影响已发布任务。
         </p>
       </header>
+
+      <AccountSetup />
+      <GuidanceQueue />
 
       {tasks.length === 0 ? (
         <div className="empty-state">尚未创建论文任务，点击右上角「新建论文任务」开始配置。</div>

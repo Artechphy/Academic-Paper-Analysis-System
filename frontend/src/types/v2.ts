@@ -270,3 +270,11 @@ export interface VersionDetail extends VersionSummary {
   } | null;
   render_summary?: RenderSummary | null;
 }
+
+export interface PendingGuidance {
+  workspace_id: string;
+  student_name: string;
+  student_no: string | null;
+  task_title: string;
+  candidates: Pick<ClassGroup, 'id' | 'name' | 'mentor_name'>[];
+}

@@ -10,15 +10,29 @@ interface LoginViewProps {
 export function LoginView({ onAuthenticated }: LoginViewProps) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [setting, setSetting] = useState(false);
+  const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function handleSubmit(event: FormEvent) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!username.trim() || !password) return;
     setSubmitting(true);
     setError(null);
     try {
+      if (setting) {
+        const form = new FormData(event.currentTarget);
+        if (password !== form.get('confirm')) {
+          setError('两次输入的密码不一致');
+          return;
+        }
+        await apiV2.setPassword(username.trim(), String(form.get('code')).trim(), password);
+        setSetting(false);
+        setPassword('');
+        setMessage('密码已设置，请使用新密码登录');
+        return;
+      }
       const res = await apiV2.login(username.trim(), password);
       setStoredToken(res.access_token);
       onAuthenticated(res.user);
@@ -40,10 +54,10 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
             <span>校园论文分析与协作平台</span>
           </div>
           <h1 id="login-heading" className="login-title">
-            登录工作台
+            {setting ? '首次设置或重置密码' : '登录工作台'}
           </h1>
           <p className="login-sub">
-            按学生、导师或教秘身份进入专属论文协作空间。
+            {setting ? '学生和导师请向教秘领取设置码，教秘请联系本机管理员。' : '按学生、导师或教秘身份进入专属论文协作空间。'}
           </p>
         </div>
 
@@ -63,21 +77,30 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
             />
           </div>
 
+          {setting && <label className="form-field">一次性设置码
+            <input className="form-input" type="password" name="code" required autoComplete="one-time-code" />
+          </label>}
           <div className="form-field">
-            <label htmlFor="login-password">密码</label>
+            <label htmlFor="login-password">{setting ? '新密码（至少 12 个字符）' : '密码'}</label>
             <input
               id="login-password"
               name="password"
               type="password"
-              autoComplete="current-password"
+              autoComplete={setting ? 'new-password' : 'current-password'}
+              minLength={setting ? 12 : 1}
+              maxLength={256}
               className="form-input"
-              placeholder="输入登录密码"
+              placeholder={setting ? '输入新密码' : '输入登录密码'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
             />
           </div>
 
+          {setting && <label className="form-field">确认新密码
+            <input className="form-input" type="password" name="confirm" required autoComplete="new-password" />
+          </label>}
+          {message && <p role="status">{message}</p>}
           {error && (
             <div className="inline-error" role="alert">
               {error}
@@ -86,8 +109,14 @@ export function LoginView({ onAuthenticated }: LoginViewProps) {
 
           <button type="submit" className="cta-primary cta-lg cta-full" disabled={submitting}>
             <LogIn size={15} strokeWidth={1.65} />
-            <span>{submitting ? '正在验证身份…' : '登录工作台'}</span>
+            <span>{submitting ? '处理中…' : setting ? '确认设置密码' : '登录工作台'}</span>
           </button>
+          <button type="button" className="btn-subtle" disabled={submitting} onClick={() => {
+            setPassword('');
+            setMessage('');
+            setError(null);
+            setSetting(!setting);
+          }}>{setting ? '返回登录' : '首次设置或重置密码'}</button>
         </form>
 
         <div className="login-hint">

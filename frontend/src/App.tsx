@@ -163,10 +163,12 @@ export default function App() {
   // Load class members when mentor selects a class
   useEffect(() => {
     if (!user || user.role !== 'mentor' || !selectedClassId) return;
-    apiV2
-      .listClassMembers(selectedClassId)
-      .then(setClassMembers)
-      .catch(() => setClassMembers([]));
+    let current = true;
+    setClassMembers([]);
+    apiV2.listClassMembers(selectedClassId)
+      .then((members) => { if (current) setClassMembers(members); })
+      .catch(() => { if (current) notify('成员名单加载失败'); });
+    return () => { current = false; };
   }, [user, selectedClassId]);
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
@@ -244,6 +246,8 @@ export default function App() {
     setUser(null);
     setWorkspaces([]);
     setClasses([]);
+    setSelectedClassId(null);
+    setClassMembers([]);
     setTasks([]);
     setTemplates([]);
     setActiveWorkspaceId(null);
@@ -330,7 +334,8 @@ export default function App() {
       setImportClassId(null);
       setImportText('');
       await loadRoleData(user);
-      setClassMembers(await apiV2.listClassMembers(importClassId));
+      setSelectedClassId(importClassId);
+      if (importClassId === selectedClassId) setClassMembers(await apiV2.listClassMembers(importClassId));
       notify(`导入完成：新增 ${res.added_count} 人，跳过 ${res.skipped_count} 人`);
     } catch (err) {
       notify(err instanceof ApiError ? err.message : '名单导入失败');
@@ -751,6 +756,27 @@ export default function App() {
               members={classMembers}
               workspaces={workspaces}
               onSelectClass={setSelectedClassId}
+              onResetInvite={async (group) => {
+                if (!window.confirm(`重置「${group.name}」邀请码？旧码立即失效，新码有效期 7 天。`)) return;
+                try {
+                  const updated = await apiV2.resetInvite(group.id);
+                  setClasses((rows) => rows.map((row) => row.id === updated.id ? updated : row));
+                  notify('已重置邀请码');
+                } catch (err) {
+                  notify(err instanceof ApiError ? err.message : '重置失败');
+                }
+              }}
+              onRemoveMember={async (group, student) => {
+                if (!window.confirm(`将${student.display_name}移出「${group.name}」？将撤销本班指导权限，保留论文和版本记录。`)) return;
+                try {
+                  await apiV2.removeMember(group.id, student.id);
+                  setClassMembers((rows) => rows.filter((row) => row.id !== student.id));
+                  await loadRoleData(user);
+                  notify('已移出成员');
+                } catch (err) {
+                  notify(err instanceof ApiError ? err.message : '操作或刷新失败，请核对名单');
+                }
+              }}
               onCopyInvite={(code) => {
                 navigator.clipboard?.writeText(code).catch(() => {});
                 notify(`已复制邀请码 ${code}`);

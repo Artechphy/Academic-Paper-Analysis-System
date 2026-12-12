@@ -5,6 +5,7 @@ import type {
   ImportMembersResult,
   LoginResponse,
   PaperTask,
+  PendingGuidance,
   RenderBlockKind,
   RenderBlocksPage,
   RuleItem,
@@ -65,6 +66,19 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const apiV2 = {
+  issueSetup(data: {
+    action: 'create' | 'reset'; role: 'student' | 'mentor'; username: string;
+    student_no: string | null; display_name: string;
+  }) {
+    return request<{code: string; expires_at: string}>('/auth/setup-codes', {
+      method: 'POST', body: JSON.stringify(data),
+    });
+  },
+  setPassword(username: string, code: string, password: string) {
+    return request<{updated: boolean}>('/auth/set-password', {
+      method: 'POST', body: JSON.stringify({ username, code, password }),
+    });
+  },
   login(username: string, password: string) {
     return request<LoginResponse>('/auth/login', {
       method: 'POST',
@@ -88,6 +102,20 @@ export const apiV2 = {
       method: 'POST',
       body: JSON.stringify({ invite_code }),
     });
+  },
+  listGuidance() {
+    return request<PendingGuidance[]>('/guidance');
+  },
+  assignGuidance(workspaceId: string, class_id: string) {
+    return request<{workspace_id: string; class_id: string}>(`/guidance/${workspaceId}`, {
+      method: 'PUT', body: JSON.stringify({ class_id }),
+    });
+  },
+  resetInvite(classId: string) {
+    return request<ClassGroup>(`/classes/${classId}/reset-invite`, { method: 'POST' });
+  },
+  removeMember(classId: string, studentId: string) {
+    return request<{removed: boolean}>(`/classes/${classId}/members/${studentId}`, { method: 'DELETE' });
   },
   listClassMembers(classId: string) {
     return request<Account[]>(`/classes/${classId}/members`);
