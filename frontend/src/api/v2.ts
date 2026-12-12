@@ -203,8 +203,12 @@ export const apiV2 = {
       `/workspaces/${workspaceId}/versions/${versionId}/reanalyze`, { method: 'POST' },
     );
   },
-  getVersion(workspaceId: string, versionId: string) {
-    return request<VersionDetail>(`/workspaces/${workspaceId}/versions/${versionId}`);
+  rejudgeVersion(workspaceId: string, versionId: string) {
+    return request<{ id: string }>(`/workspaces/${workspaceId}/versions/${versionId}/runs`, { method: 'POST' });
+  },
+  getVersion(workspaceId: string, versionId: string, runId?: string | null) {
+    const query = runId ? `?run_id=${encodeURIComponent(runId)}` : '';
+    return request<VersionDetail>(`/workspaces/${workspaceId}/versions/${versionId}${query}`);
   },
   listVersionBlocks(
     workspaceId: string,

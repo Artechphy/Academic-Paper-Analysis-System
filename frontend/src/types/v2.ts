@@ -262,6 +262,10 @@ export interface RenderBlocksPage {
 }
 
 export interface VersionDetail extends VersionSummary {
+  run_id: string | null;
+  current_run_id: string | null;
+  upload_snapshot_id: string;
+  runs: { id: string; name: string; sha256: string; checked_at: string }[];
   violations: ViolationItem[];
   paragraphs: DocumentParagraph[];
   ir_summary: {

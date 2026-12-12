@@ -72,7 +72,13 @@ export default function App() {
 
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [activeSnapshot, setActiveSnapshot] = useState<SpecSnapshot | null>(null);
-  const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
+  const [selectedVersionId, selectVersion] = useState<string | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [runRefresh, setRunRefresh] = useState(0);
+  function setSelectedVersionId(id: string | null) {
+    selectVersion(id);
+    setSelectedRunId(null);
+  }
   const [versionDetail, setVersionDetail] = useState<VersionDetail | null>(null);
   const [loadingVersion, setLoadingVersion] = useState(false);
   const [activeViolationId, setActiveViolationId] = useState<string | null>(null);
@@ -197,7 +203,7 @@ export default function App() {
     async function fetchVersion(initial: boolean) {
       if (initial) setLoadingVersion(true);
       try {
-        const detail = await apiV2.getVersion(activeWorkspaceId!, selectedVersionId!);
+        const detail = await apiV2.getVersion(activeWorkspaceId!, selectedVersionId!, selectedRunId);
         if (cancelled) return;
         setVersionDetail(detail);
         if (detail.analysis_status === 'pending' || detail.analysis_status === 'running') {
@@ -223,7 +229,7 @@ export default function App() {
       cancelled = true;
       if (pollTimer !== null) window.clearTimeout(pollTimer);
     };
-  }, [activeWorkspaceId, selectedVersionId, notify]);
+  }, [activeWorkspaceId, selectedVersionId, selectedRunId, runRefresh, notify]);
 
   async function handleAuthenticated(account: Account) {
     setUser(account);
@@ -737,6 +743,24 @@ export default function App() {
               versionDetail={versionDetail}
               loadingVersion={loadingVersion}
               canUpload={user.role === 'student'}
+              onSelectRun={(id) => {
+                setSelectedRunId(id);
+                setActiveViolationId(null);
+              }}
+              onRejudge={async (vid) => {
+                setUploading(true);
+                try {
+                  await apiV2.rejudgeVersion(activeWorkspace.id, vid);
+                  setSelectedRunId(null);
+                  setActiveViolationId(null);
+                  setRunRefresh((n) => n + 1);
+                  notify('已按当前规范重判，论文版本不变');
+                } catch (err) {
+                  notify(err instanceof ApiError ? err.message : '重判失败');
+                } finally {
+                  setUploading(false);
+                }
+              }}
               onSelectVersion={(vid) => {
                 setSelectedVersionId(vid);
                 setActiveViolationId(null);

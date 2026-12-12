@@ -30,6 +30,8 @@ interface WorkspaceReaderViewProps {
   versionDetail: VersionDetail | null;
   loadingVersion: boolean;
   canUpload: boolean;
+  onSelectRun: (runId: string | null) => void;
+  onRejudge: (versionId: string) => void;
   onSelectVersion: (versionId: string) => void;
   onOpenUpload: () => void;
   onReanalyze: (versionId: string) => void;
@@ -283,6 +285,8 @@ export function WorkspaceReaderView({
   versionDetail,
   loadingVersion,
   canUpload,
+  onSelectRun,
+  onRejudge,
   onSelectVersion,
   onOpenUpload,
   onReanalyze,
@@ -297,6 +301,8 @@ export function WorkspaceReaderView({
   const [loadingBlocks, setLoadingBlocks] = useState(false);
   const [blocksError, setBlocksError] = useState<string | null>(null);
 
+  const selectedRun = versionDetail?.runs.find((run) => run.id === versionDetail.run_id);
+  const basis = selectedRun ?? snapshot;
   const renderSummary = versionDetail?.render_summary ?? null;
   const availablePages = useMemo(() => renderSummary?.pages ?? [], [renderSummary]);
   const hasPolymorphicRender = Boolean(
@@ -547,10 +553,10 @@ export function WorkspaceReaderView({
               规范快照
             </span>
             <span className="prop-val">
-              {snapshot ? (
+              {basis ? (
                 <>
-                  <span>{snapshot.name}</span>
-                  <span className="mono">({snapshot.sha256.slice(0, 8)})</span>
+                  <span>{basis.name}</span>
+                  <span className="mono">({basis.sha256.slice(0, 8)})</span>
                 </>
               ) : (
                 '已冻结任务规范'
@@ -571,6 +577,20 @@ export function WorkspaceReaderView({
                 : ''}
             </span>
           </div>
+
+          {versionDetail && versionDetail.runs.length > 1 && (
+            <div className="prop-row">
+              <label className="prop-key" htmlFor="analysis-history">检测记录</label>
+              <select id="analysis-history" className="form-input" value={versionDetail.run_id ?? ''}
+                onChange={(e) => onSelectRun(e.target.value === versionDetail.current_run_id ? null : e.target.value)}>
+                {versionDetail.runs.map((run) => (
+                  <option key={run.id} value={run.id}>
+                    {run.id === versionDetail.current_run_id ? '当前' : '历史'} · {run.sha256.slice(0, 8)} · {new Date(run.checked_at).toLocaleString()}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <div className="prop-row">
             <span className="prop-key">自动检测</span>
@@ -642,6 +662,16 @@ export function WorkspaceReaderView({
             )}
         </div>
       )}
+
+      {canUpload && versionDetail && versionDetail.id === workspace.latest_valid_version_id &&
+        workspace.status === 'in_progress' && versionDetail.run_id === versionDetail.current_run_id &&
+        workspace.active_spec_snapshot_id && workspace.active_spec_snapshot_id !== versionDetail.spec_snapshot_id && (
+          <div className="doc-pager">
+            <span>任务规范已更新。重判将保留原稿和历史检测记录。</span>
+            <button type="button" className="btn-subtle" disabled={reanalyzing}
+              onClick={() => onRejudge(versionDetail.id)}>按新规范重判</button>
+          </div>
+        )}
 
       {canUpload && versionDetail?.file_ext === 'docx' && !isProcessing &&
         selectedVersionId === versionDetail.id &&
