@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Table2,
   Upload,
+  Wand2,
 } from 'lucide-react';
 import { apiV2 } from '../api/v2';
 import type {
@@ -42,6 +43,8 @@ interface WorkspaceReaderViewProps {
   submissions: FormalSubmission[];
   workspaceReviews: FinalReview[];
   onOpenSubmit: () => void;
+  onOpenSpecDiff: () => void;
+  onOpenDocxAssistant: () => void;
   onNotify: (msg: string) => void;
   onSelectRun: (runId: string | null) => void;
   onRejudge: (versionId: string) => void;
@@ -301,6 +304,8 @@ export function WorkspaceReaderView({
   submissions,
   workspaceReviews,
   onOpenSubmit,
+  onOpenSpecDiff,
+  onOpenDocxAssistant,
   onNotify,
   onSelectRun,
   onRejudge,
@@ -700,6 +705,15 @@ export function WorkspaceReaderView({
                     <span>{submissions.length > 0 ? '重新正式提交' : '正式提交定稿'}</span>
                   </button>
                 )}
+              {canUpload &&
+                versionDetail &&
+                versionDetail.file_ext === 'docx' &&
+                versionDetail.analysis_status === 'completed' && (
+                  <button type="button" className="btn-subtle" onClick={onOpenDocxAssistant}>
+                    <Wand2 size={12} strokeWidth={1.65} />
+                    <span>DOCX 辅助修订</span>
+                  </button>
+                )}
             </span>
           </div>
         </div>
@@ -744,12 +758,18 @@ export function WorkspaceReaderView({
       )}
 
       {canUpload && versionDetail && versionDetail.id === workspace.latest_valid_version_id &&
-        workspace.status === 'in_progress' && versionDetail.run_id === versionDetail.current_run_id &&
+        (workspace.status === 'in_progress' || workspace.status === 'revision_requested') &&
+        versionDetail.run_id === versionDetail.current_run_id &&
         workspace.active_spec_snapshot_id && workspace.active_spec_snapshot_id !== versionDetail.spec_snapshot_id && (
-          <div className="doc-pager">
-            <span>任务规范已更新。重判将保留原稿和历史检测记录。</span>
-            <button type="button" className="btn-subtle" disabled={reanalyzing}
-              onClick={() => onRejudge(versionDetail.id)}>按新规范重判</button>
+          <div className="doc-pager" role="status">
+            <span>规范已更新：可查看变更差异，或复用已有解析快照免重传重判（不新增版本，保留历史记录）。</span>
+            <div className="action-row-ops">
+              <button type="button" className="btn-subtle" onClick={onOpenSpecDiff}>
+                查看变更
+              </button>
+              <button type="button" className="btn-subtle" disabled={reanalyzing}
+                onClick={() => onRejudge(versionDetail.id)}>按新规范免重传重判</button>
+            </div>
           </div>
         )}
 

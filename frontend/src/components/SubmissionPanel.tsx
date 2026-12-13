@@ -133,7 +133,25 @@ export function FormalSubmitDialog({
                   </span>
                 </span>
               </div>
+              {preview.is_overdue && (
+                <div className="prop-row">
+                  <span className="prop-key">提交窗口</span>
+                  <span className="prop-val">
+                    <span className="status-inline" data-tone="warn">
+                      逾期宽限提交（强制标记逾期）
+                    </span>
+                  </span>
+                </div>
+              )}
             </div>
+
+            {preview.is_overdue && preview.grace_grant && (
+              <div className="info-banner" role="status">
+                <span>
+                  本次提交使用教秘宽限授权（原因：{preview.grace_grant.reason}），提交记录将强制标记「逾期」并保留授权审计轨迹。
+                </span>
+              </div>
+            )}
 
             {(preview.error_count > 0 || preview.manual_open > 0) && (
               <div className="info-banner">
@@ -256,6 +274,9 @@ export function SubmissionHistorySection({
                   自动检测：{sub.snapshot.verdict === 'pass' ? '通过' : `${sub.snapshot.error_count} 错误`}（辅助）
                 </span>
                 <span className="mono">人工未闭：{sub.snapshot.manual_open}</span>
+                {sub.is_overdue && sub.snapshot.grace_grant?.reason && (
+                  <span>宽限说明：{sub.snapshot.grace_grant.reason}</span>
+                )}
                 <span className="mono">{new Date(sub.submitted_at).toLocaleString()}</span>
               </div>
 

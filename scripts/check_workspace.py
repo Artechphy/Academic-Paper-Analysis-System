@@ -10,9 +10,9 @@ OUT = Path(sys.argv[1])
 OUT.mkdir(parents=True, exist_ok=True)
 URL = "http://127.0.0.1:5173"
 ROLES = {
-    "stu_zhang": "论文任务与班级",
-    "mentor_chen": "指导班级与学生论文进度",
-    "sec_lin": "论文任务与规范快照",
+    "stu_zhang": "今日待办事项",
+    "mentor_chen": "指导与终评事项",
+    "sec_lin": "任务运行与待办概览",
 }
 
 

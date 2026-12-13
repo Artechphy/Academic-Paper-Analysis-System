@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Download, RefreshCw } from 'lucide-react';
+import { CalendarClock, Download, RefreshCw, ShieldAlert, Sparkles } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
-import type { DashboardStageFilter, PaperTask, TaskDashboardResponse } from '../types/v2';
+import { GraceGrantDialog } from './TaskLifecycleDialogs';
+import type { DashboardStageFilter, PaperTask, TaskDashboardResponse, TaskDashboardRow } from '../types/v2';
 
 const SUBMISSION_LABEL: Record<string, string> = {
   unclaimed: '未认领',
@@ -37,6 +38,8 @@ interface SecretaryDashboardViewProps {
   tasks: PaperTask[];
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
+  onOpenSpecUpgrade: (task: PaperTask) => void;
+  onOpenTaskManage: (task: PaperTask) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -44,9 +47,12 @@ export function SecretaryDashboardView({
   tasks,
   selectedTaskId,
   onSelectTask,
+  onOpenSpecUpgrade,
+  onOpenTaskManage,
   onNotify,
 }: SecretaryDashboardViewProps) {
   const activeTaskId = selectedTaskId || tasks.find((t) => t.status === 'published')?.id || tasks[0]?.id || null;
+  const activeTask = tasks.find((t) => t.id === activeTaskId) ?? null;
   const [classId, setClassId] = useState('');
   const [mentorId, setMentorId] = useState('');
   const [stage, setStage] = useState<DashboardStageFilter>('all');
@@ -54,6 +60,8 @@ export function SecretaryDashboardView({
   const [data, setData] = useState<TaskDashboardResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState<'csv' | 'xlsx' | null>(null);
+  const [graceOpen, setGraceOpen] = useState(false);
+  const [graceTarget, setGraceTarget] = useState<TaskDashboardRow | null>(null);
 
   const loadDashboard = useCallback(async () => {
     if (!activeTaskId) {
@@ -140,6 +148,31 @@ export function SecretaryDashboardView({
                 <RefreshCw size={13} strokeWidth={1.65} />
                 <span>刷新</span>
               </button>
+              {activeTask && activeTask.status === 'published' && (
+                <button type="button" className="btn-subtle" onClick={() => onOpenSpecUpgrade(activeTask)}>
+                  <Sparkles size={13} strokeWidth={1.65} />
+                  <span>规范升版</span>
+                </button>
+              )}
+              {activeTask && activeTask.status !== 'draft' && (
+                <>
+                  <button type="button" className="btn-subtle" onClick={() => onOpenTaskManage(activeTask)}>
+                    <CalendarClock size={13} strokeWidth={1.65} />
+                    <span>延期/审计</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-subtle"
+                    onClick={() => {
+                      setGraceTarget(null);
+                      setGraceOpen(true);
+                    }}
+                  >
+                    <ShieldAlert size={13} strokeWidth={1.65} />
+                    <span>宽限记录</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 className="btn-subtle"
@@ -288,6 +321,7 @@ export function SecretaryDashboardView({
                         <th>自动检测（辅助）</th>
                         <th>终评进度</th>
                         <th>终评结论</th>
+                        <th>异常干预</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -313,6 +347,16 @@ export function SecretaryDashboardView({
                                 {SUBMISSION_LABEL[row.submission_status]}
                                 {row.submission_sequence ? ` #${row.submission_sequence}` : ''}
                               </span>
+                              {row.is_overdue && (
+                                <div className="cell-sub">
+                                  <span className="status-inline" data-tone="warn">逾期提交</span>
+                                </div>
+                              )}
+                              {row.active_grace_grant && (
+                                <div className="cell-sub mono">
+                                  宽限至 {new Date(row.active_grace_grant.expires_at).toLocaleDateString('zh-CN')}
+                                </div>
+                              )}
                             </td>
                             <td data-label="自动检测（辅助）" className="mono">
                               {row.auto_verdict ? (
@@ -356,6 +400,22 @@ export function SecretaryDashboardView({
                                 '—'
                               )}
                             </td>
+                            <td data-label="异常干预">
+                              {activeTask && (activeTask.status === 'published' || activeTask.status === 'closed') && row.workspace_status !== 'reviewed' ? (
+                                <button
+                                  type="button"
+                                  className="btn-subtle"
+                                  onClick={() => {
+                                    setGraceTarget(row);
+                                    setGraceOpen(true);
+                                  }}
+                                >
+                                  授宽限
+                                </button>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
                           </tr>
                         );
                       })}
@@ -367,6 +427,15 @@ export function SecretaryDashboardView({
           )}
         </>
       )}
+
+      <GraceGrantDialog
+        open={graceOpen}
+        taskId={activeTaskId}
+        targetRow={graceTarget}
+        onClose={() => setGraceOpen(false)}
+        onChanged={loadDashboard}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

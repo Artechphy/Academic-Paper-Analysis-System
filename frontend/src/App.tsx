@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileText,
+  Home,
   KeyRound,
   LogOut,
   Menu,
@@ -19,11 +20,15 @@ import {
   X,
 } from 'lucide-react';
 import { ApiError, apiV2, getStoredToken, setStoredToken } from './api/v2';
+import { DocxAssistantDialog } from './components/DocxAssistantDialog';
 import { LoginView } from './components/LoginView';
 import { ModalDialog } from './components/ModalDialog';
 import { ReviewQueueView } from './components/ReviewQueueView';
+import { RoleTodoHomeView } from './components/RoleTodoHomeView';
 import { SecretaryDashboardView } from './components/SecretaryDashboardView';
+import { SpecDiffDialog, SpecUpgradeDialog } from './components/SpecUpgradeDialog';
 import { FormalSubmitDialog } from './components/SubmissionPanel';
+import { TaskManageDialog } from './components/TaskLifecycleDialogs';
 import {
   CreateTaskForm,
   MentorClassesView,
@@ -40,6 +45,8 @@ import type {
   FinalReview,
   FormalSubmission,
   PaperTask,
+  RoleTodoItem,
+  RoleTodosResponse,
   RuleItem,
   SpecSnapshot,
   SpecTemplate,
@@ -50,10 +57,13 @@ import type {
 } from './types/v2';
 
 type ActiveView =
+  | 'student-home'
   | 'student-tasks'
   | 'workspace-reader'
+  | 'mentor-home'
   | 'mentor-classes'
   | 'mentor-review-queue'
+  | 'secretary-home'
   | 'secretary-tasks'
   | 'secretary-dashboard'
   | 'secretary-specs';
@@ -70,7 +80,7 @@ export default function App() {
   const [user, setUser] = useState<Account | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
 
-  const [view, setView] = useState<ActiveView>('student-tasks');
+  const [view, setView] = useState<ActiveView>('student-home');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
 
@@ -147,6 +157,12 @@ export default function App() {
   const [workspaceReviews, setWorkspaceReviews] = useState<FinalReview[]>([]);
   const [pendingReviewsCount, setPendingReviewsCount] = useState<number>(0);
   const [dashboardTaskId, setDashboardTaskId] = useState<string | null>(null);
+  const [todos, setTodos] = useState<RoleTodosResponse | null>(null);
+  const [loadingTodos, setLoadingTodos] = useState(false);
+  const [upgradeTask, setUpgradeTask] = useState<PaperTask | null>(null);
+  const [manageTask, setManageTask] = useState<PaperTask | null>(null);
+  const [specDiffOpen, setSpecDiffOpen] = useState(false);
+  const [docxAssistantOpen, setDocxAssistantOpen] = useState(false);
 
   const drawerRef = useRef<HTMLDialogElement>(null);
 
@@ -160,10 +176,26 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  const refreshTodos = useCallback(async () => {
+    setLoadingTodos(true);
+    try {
+      setTodos(await apiV2.getTodos());
+    } catch {
+      // Keep previous todos if refresh fails transiently.
+    } finally {
+      setLoadingTodos(false);
+    }
+  }, []);
+
   const loadRoleData = useCallback(async (account: Account) => {
-    const [clsList, taskList] = await Promise.all([apiV2.listClasses(), apiV2.listTasks()]);
+    const [clsList, taskList, todoData] = await Promise.all([
+      apiV2.listClasses(),
+      apiV2.listTasks(),
+      apiV2.getTodos().catch(() => null),
+    ]);
     setClasses(clsList);
     setTasks(taskList);
+    if (todoData) setTodos(todoData);
 
     if (account.role === 'secretary') {
       const tplList = await apiV2.listSpecTemplates();
@@ -209,16 +241,16 @@ export default function App() {
         setUser(account);
         const saved = sessionStorage.getItem(VIEW_STORAGE_KEY) as ActiveView | null;
         const allowedByRole: Record<Account['role'], ActiveView[]> = {
-          student: ['student-tasks'],
-          mentor: ['mentor-classes', 'mentor-review-queue'],
-          secretary: ['secretary-tasks', 'secretary-dashboard', 'secretary-specs'],
+          student: ['student-home', 'student-tasks'],
+          mentor: ['mentor-home', 'mentor-classes', 'mentor-review-queue'],
+          secretary: ['secretary-home', 'secretary-tasks', 'secretary-dashboard', 'secretary-specs'],
         };
         const fallback: ActiveView =
           account.role === 'secretary'
-            ? 'secretary-tasks'
+            ? 'secretary-home'
             : account.role === 'mentor'
-              ? 'mentor-classes'
-              : 'student-tasks';
+              ? 'mentor-home'
+              : 'student-home';
         setView(saved && allowedByRole[account.role].includes(saved) ? saved : fallback);
         return loadRoleData(account);
       })
@@ -317,10 +349,10 @@ export default function App() {
     setUser(account);
     setView(
       account.role === 'secretary'
-        ? 'secretary-tasks'
+        ? 'secretary-home'
         : account.role === 'mentor'
-          ? 'mentor-classes'
-          : 'student-tasks'
+          ? 'mentor-home'
+          : 'student-home'
     );
     try {
       await loadRoleData(account);
@@ -346,6 +378,11 @@ export default function App() {
     setWorkspaceReviews([]);
     setPendingReviewsCount(0);
     setDashboardTaskId(null);
+    setTodos(null);
+    setUpgradeTask(null);
+    setManageTask(null);
+    setSpecDiffOpen(false);
+    setDocxAssistantOpen(false);
   }
 
   function openWorkspace(workspaceId: string) {
@@ -360,6 +397,19 @@ export default function App() {
     }
     setView('workspace-reader');
     drawerRef.current?.close();
+    apiV2
+      .getWorkspace(workspaceId)
+      .then((fresh) => {
+        setWorkspaces((prev) =>
+          prev.some((item) => item.id === fresh.id)
+            ? prev.map((item) => (item.id === fresh.id ? fresh : item))
+            : [fresh, ...prev]
+        );
+        if (!ws && fresh.versions.length > 0) {
+          setSelectedVersionId(fresh.versions[fresh.versions.length - 1].id);
+        }
+      })
+      .catch(() => {});
   }
 
   async function handleClaimTask(taskId: string) {
@@ -373,6 +423,7 @@ export default function App() {
       setActiveWorkspaceId(ws.id);
       setSelectedVersionId(null);
       setView('workspace-reader');
+      refreshTodos();
       notify('已认领任务并创建个人论文工作空间');
     } catch (err) {
       notify(err instanceof ApiError ? err.message : '认领失败');
@@ -404,6 +455,7 @@ export default function App() {
       setNewClassName('');
       await loadRoleData(user);
       setSelectedClassId(created.id);
+      setView('mentor-classes');
       notify(`已创建班级「${created.name}」`);
     } catch (err) {
       notify(err instanceof ApiError ? err.message : '创建班级失败');
@@ -441,12 +493,40 @@ export default function App() {
     try {
       const updated = await apiV2.publishTask(taskId);
       setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
+      refreshTodos();
       notify('任务已发布并固化不可变规范快照');
     } catch (err) {
       notify(err instanceof ApiError ? err.message : '发布失败');
     } finally {
       setBusyTaskId(null);
     }
+  }
+
+  function handleTodoAction(item: RoleTodoItem) {
+    if (item.kind === 'claim_task' && item.task_id) {
+      handleClaimTask(item.task_id);
+      return;
+    }
+    if (item.kind === 'review_queue') {
+      setView('mentor-review-queue');
+      return;
+    }
+    if (item.kind === 'assign_guidance' || item.kind === 'publish_task') {
+      setView('secretary-tasks');
+      return;
+    }
+    if (item.kind === 'task_board' && item.task_id) {
+      setDashboardTaskId(item.task_id);
+      setView('secretary-dashboard');
+      return;
+    }
+    if (item.workspace_id) {
+      openWorkspace(item.workspace_id);
+      return;
+    }
+    if (user?.role === 'student') setView('student-tasks');
+    else if (user?.role === 'mentor') setView('mentor-classes');
+    else setView('secretary-tasks');
   }
 
   async function handleUploadVersion(e?: FormEvent, sourceId?: string) {
@@ -528,22 +608,52 @@ export default function App() {
         <div className="nav-group-label">工作台</div>
         <div className="nav-list">
           {user.role === 'student' && (
-            <button
-              type="button"
-              className="nav-item"
-              aria-current={view === 'student-tasks' ? 'page' : undefined}
-              onClick={() => {
-                setView('student-tasks');
-                drawerRef.current?.close();
-              }}
-            >
-              <ClipboardList size={15} strokeWidth={1.65} />
-              <span className="nav-item-text">任务与班级</span>
-              <span className="nav-item-meta mono">{tasks.length}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="nav-item"
+                aria-current={view === 'student-home' ? 'page' : undefined}
+                onClick={() => {
+                  setView('student-home');
+                  refreshTodos();
+                  drawerRef.current?.close();
+                }}
+              >
+                <Home size={15} strokeWidth={1.65} />
+                <span className="nav-item-text">今日待办</span>
+                <span className="nav-item-meta mono">{todos?.items.length ?? 0}</span>
+              </button>
+              <button
+                type="button"
+                className="nav-item"
+                aria-current={view === 'student-tasks' ? 'page' : undefined}
+                onClick={() => {
+                  setView('student-tasks');
+                  drawerRef.current?.close();
+                }}
+              >
+                <ClipboardList size={15} strokeWidth={1.65} />
+                <span className="nav-item-text">任务与班级</span>
+                <span className="nav-item-meta mono">{tasks.length}</span>
+              </button>
+            </>
           )}
           {user.role === 'mentor' && (
             <>
+              <button
+                type="button"
+                className="nav-item"
+                aria-current={view === 'mentor-home' ? 'page' : undefined}
+                onClick={() => {
+                  setView('mentor-home');
+                  refreshTodos();
+                  drawerRef.current?.close();
+                }}
+              >
+                <Home size={15} strokeWidth={1.65} />
+                <span className="nav-item-text">今日待办</span>
+                <span className="nav-item-meta mono">{todos?.items.length ?? 0}</span>
+              </button>
               <button
                 type="button"
                 className="nav-item"
@@ -574,6 +684,20 @@ export default function App() {
           )}
           {user.role === 'secretary' && (
             <>
+              <button
+                type="button"
+                className="nav-item"
+                aria-current={view === 'secretary-home' ? 'page' : undefined}
+                onClick={() => {
+                  setView('secretary-home');
+                  refreshTodos();
+                  drawerRef.current?.close();
+                }}
+              >
+                <Home size={15} strokeWidth={1.65} />
+                <span className="nav-item-text">任务概览</span>
+                <span className="nav-item-meta mono">{todos?.items.length ?? 0}</span>
+              </button>
               <button
                 type="button"
                 className="nav-item"
@@ -751,17 +875,21 @@ export default function App() {
               <span className="breadcrumb-doc">
                 {view === 'workspace-reader' && activeWorkspace
                   ? activeWorkspace.task_title
-                  : view === 'student-tasks'
-                    ? '任务与班级'
-                    : view === 'mentor-classes'
-                      ? '班级与学生进度'
-                      : view === 'mentor-review-queue'
-                        ? '连续终评队列'
-                        : view === 'secretary-tasks'
-                          ? '论文任务管理'
-                          : view === 'secretary-dashboard'
-                            ? '实时汇总看板'
-                            : '规范配置库'}
+                  : view === 'student-home' || view === 'mentor-home'
+                    ? '今日待办'
+                    : view === 'secretary-home'
+                      ? '任务概览'
+                      : view === 'student-tasks'
+                        ? '任务与班级'
+                        : view === 'mentor-classes'
+                          ? '班级与学生进度'
+                          : view === 'mentor-review-queue'
+                            ? '连续终评队列'
+                            : view === 'secretary-tasks'
+                              ? '论文任务管理'
+                              : view === 'secretary-dashboard'
+                                ? '实时汇总看板'
+                                : '规范配置库'}
               </span>
             </div>
 
@@ -827,7 +955,7 @@ export default function App() {
               </div>
             )}
 
-            {view === 'student-tasks' && (
+            {(view === 'student-home' || view === 'student-tasks') && (
               <button type="button" className="cta-primary" onClick={() => setJoinOpen(true)}>
                 <KeyRound size={13} strokeWidth={1.65} />
                 <span className="cta-label-text">加入班级</span>
@@ -839,13 +967,26 @@ export default function App() {
                 <span className="cta-label-text">上传新版本</span>
               </button>
             )}
+            {view === 'mentor-home' && (
+              pendingReviewsCount > 0 ? (
+                <button type="button" className="cta-primary" onClick={() => setView('mentor-review-queue')}>
+                  <ClipboardCheck size={13} strokeWidth={1.65} />
+                  <span className="cta-label-text">进入终评队列</span>
+                </button>
+              ) : (
+                <button type="button" className="cta-primary" onClick={() => setCreateClassOpen(true)}>
+                  <Plus size={13} strokeWidth={1.65} />
+                  <span className="cta-label-text">新建班级</span>
+                </button>
+              )
+            )}
             {view === 'mentor-classes' && (
               <button type="button" className="cta-primary" onClick={() => setCreateClassOpen(true)}>
                 <Plus size={13} strokeWidth={1.65} />
                 <span className="cta-label-text">新建班级</span>
               </button>
             )}
-            {view === 'secretary-tasks' && (
+            {(view === 'secretary-home' || view === 'secretary-tasks') && (
               <button type="button" className="cta-primary" onClick={() => setCreateTaskOpen(true)}>
                 <Plus size={13} strokeWidth={1.65} />
                 <span className="cta-label-text">新建论文任务</span>
@@ -876,6 +1017,17 @@ export default function App() {
         </header>
 
         <div className="doc-scroller scroller">
+          {(view === 'student-home' || view === 'mentor-home' || view === 'secretary-home') && (
+            <RoleTodoHomeView
+              role={user.role}
+              todos={todos}
+              loading={loadingTodos}
+              busyTaskId={busyTaskId}
+              onRefresh={refreshTodos}
+              onAct={handleTodoAction}
+            />
+          )}
+
           {view === 'student-tasks' && (
             <StudentTasksView
               classes={classes}
@@ -901,6 +1053,8 @@ export default function App() {
               submissions={submissions}
               workspaceReviews={workspaceReviews}
               onOpenSubmit={() => setSubmitOpen(true)}
+              onOpenSpecDiff={() => setSpecDiffOpen(true)}
+              onOpenDocxAssistant={() => setDocxAssistantOpen(true)}
               onNotify={notify}
               onSelectRun={(id) => {
                 setIssueAnchor(null);
@@ -989,6 +1143,8 @@ export default function App() {
                 setDashboardTaskId(tid);
                 setView('secretary-dashboard');
               }}
+              onOpenSpecUpgrade={(t) => setUpgradeTask(t)}
+              onOpenTaskManage={(t) => setManageTask(t)}
               onInspectSnapshot={async (snapshotId) => {
                 setInspectSnapshot(null);
                 setSnapshotOpen(true);
@@ -1006,6 +1162,8 @@ export default function App() {
               tasks={tasks}
               selectedTaskId={dashboardTaskId}
               onSelectTask={setDashboardTaskId}
+              onOpenSpecUpgrade={(t) => setUpgradeTask(t)}
+              onOpenTaskManage={(t) => setManageTask(t)}
               onNotify={notify}
             />
           )}
@@ -1169,6 +1327,8 @@ export default function App() {
               const created = await apiV2.createTask(payload);
               setTasks((prev) => [created, ...prev]);
               setCreateTaskOpen(false);
+              setView('secretary-tasks');
+              refreshTodos();
               notify(`已创建任务草稿「${created.title}」`);
             } catch (err) {
               notify(err instanceof ApiError ? err.message : '创建任务失败');
@@ -1297,6 +1457,7 @@ export default function App() {
           onSubmitted={async (created) => {
             notify(`已完成第 #${created.sequence} 次正式交付，已进入导师终评队列`);
             loadWorkspaceDelivery(activeWorkspace.id);
+            refreshTodos();
             try {
               const updated = await apiV2.getWorkspace(activeWorkspace.id);
               setWorkspaces((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
@@ -1305,6 +1466,87 @@ export default function App() {
             }
           }}
         />
+      )}
+
+      {activeWorkspace && (
+        <SpecDiffDialog
+          open={specDiffOpen}
+          taskId={activeWorkspace.task_id}
+          onClose={() => setSpecDiffOpen(false)}
+          canRejudge={
+            user.role === 'student' &&
+            Boolean(versionDetail) &&
+            versionDetail?.id === activeWorkspace.latest_valid_version_id &&
+            (activeWorkspace.status === 'in_progress' || activeWorkspace.status === 'revision_requested') &&
+            Boolean(activeWorkspace.active_spec_snapshot_id) &&
+            activeWorkspace.active_spec_snapshot_id !== versionDetail?.spec_snapshot_id
+          }
+          rejudging={uploading}
+          onRejudgeNow={async () => {
+            if (!versionDetail) return;
+            setUploading(true);
+            try {
+              await apiV2.rejudgeVersion(activeWorkspace.id, versionDetail.id);
+              setSelectedRunId(null);
+              setActiveViolationId(null);
+              setRunRefresh((n) => n + 1);
+              setSpecDiffOpen(false);
+              refreshTodos();
+              notify('已按新规范完成免重传重判，原稿版本不变');
+            } catch (err) {
+              notify(err instanceof ApiError ? err.message : '重判失败');
+            } finally {
+              setUploading(false);
+            }
+          }}
+        />
+      )}
+
+      {activeWorkspace && user.role === 'student' && (
+        <DocxAssistantDialog
+          open={docxAssistantOpen}
+          workspaceId={activeWorkspace.id}
+          versionId={selectedVersionId}
+          versionNo={versionDetail?.version_no ?? null}
+          onClose={() => setDocxAssistantOpen(false)}
+          onNotify={notify}
+          onImportedVersion={async (accepted) => {
+            try {
+              const updated = await apiV2.getWorkspace(activeWorkspace.id);
+              setWorkspaces((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+              setSelectedVersionId(accepted.version_id);
+              refreshTodos();
+              notify(`已自独立 DOCX 辅助副本导入为 v${accepted.version_no}，原版本保持不变`);
+            } catch (err) {
+              notify(err instanceof ApiError ? err.message : '刷新工作空间失败');
+            }
+          }}
+        />
+      )}
+
+      {user.role === 'secretary' && (
+        <>
+          <SpecUpgradeDialog
+            open={upgradeTask !== null}
+            task={upgradeTask}
+            onClose={() => setUpgradeTask(null)}
+            onUpgraded={() => {
+              if (user) loadRoleData(user);
+            }}
+            onNotify={notify}
+          />
+          <TaskManageDialog
+            open={manageTask !== null}
+            task={manageTask}
+            onClose={() => setManageTask(null)}
+            onUpdated={(updated) => {
+              setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+              setManageTask(updated);
+              refreshTodos();
+            }}
+            onNotify={notify}
+          />
+        </>
       )}
 
       {toast && (

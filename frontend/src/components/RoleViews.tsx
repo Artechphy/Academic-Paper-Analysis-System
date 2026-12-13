@@ -392,6 +392,8 @@ interface SecretaryTasksViewProps {
   onPublishTask: (taskId: string) => void;
   onInspectSnapshot: (snapshotId: string) => void;
   onOpenDashboard: (taskId: string) => void;
+  onOpenSpecUpgrade: (task: PaperTask) => void;
+  onOpenTaskManage: (task: PaperTask) => void;
 }
 
 export function SecretaryTasksView({
@@ -400,6 +402,8 @@ export function SecretaryTasksView({
   onPublishTask,
   onInspectSnapshot,
   onOpenDashboard,
+  onOpenSpecUpgrade,
+  onOpenTaskManage,
 }: SecretaryTasksViewProps) {
   return (
     <div className="board-page">
@@ -483,9 +487,9 @@ export function SecretaryTasksView({
                       </button>
                     ) : (
                       <>
-                        <span className="status-inline" data-tone="ok">
+                        <span className="status-inline" data-tone={task.status === 'published' ? 'ok' : undefined}>
                           <FileCheck2 size={13} strokeWidth={1.65} />
-                          已生效
+                          {TASK_STATUS_LABEL[task.status] || '已生效'}
                         </span>
                         <button
                           type="button"
@@ -493,6 +497,22 @@ export function SecretaryTasksView({
                           onClick={() => onOpenDashboard(task.id)}
                         >
                           实时看板
+                        </button>
+                        {task.status === 'published' && (
+                          <button
+                            type="button"
+                            className="btn-subtle"
+                            onClick={() => onOpenSpecUpgrade(task)}
+                          >
+                            规范升版
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn-subtle"
+                          onClick={() => onOpenTaskManage(task)}
+                        >
+                          延期/归档
                         </button>
                       </>
                     )}

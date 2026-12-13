@@ -138,6 +138,7 @@ export interface WorkspaceSummary {
   reviewer_id: string | null;
   status: 'in_progress' | 'submitted' | 'revision_requested' | 'reviewed';
   active_spec_snapshot_id: string | null;
+  needs_rejudge?: boolean;
   latest_version_no: number;
   latest_valid_version_id: string | null;
   versions: VersionSummary[];
@@ -371,6 +372,14 @@ export interface SubmissionSnapshot {
   manual_issues: { id: string; title: string; category: string; status: string }[];
   rubric_config: RubricDimension[];
   submission_policy: SubmissionPolicy;
+  is_overdue?: boolean;
+  grace_grant?: {
+    id: string;
+    granted_by?: string;
+    granted_by_name?: string | null;
+    expires_at: string;
+    reason: string;
+  } | null;
 }
 
 export interface SubmissionPreview {
@@ -394,6 +403,13 @@ export interface SubmissionPreview {
   submission_policy: SubmissionPolicy;
   submit_deadline: string;
   is_overdue: boolean;
+  grace_grant?: {
+    id: string;
+    granted_by?: string;
+    granted_by_name?: string | null;
+    expires_at: string;
+    reason: string;
+  } | null;
   next_sequence: number;
   confirmation: string;
   snapshot: SubmissionSnapshot;
@@ -567,6 +583,11 @@ export interface TaskDashboardRow {
   weighted_score: number | null;
   review_comment: string | null;
   reviewed_at: string | null;
+  active_grace_grant?: {
+    id: string;
+    expires_at: string;
+    reason: string;
+  } | null;
 }
 
 export interface TaskDashboardResponse {
@@ -618,4 +639,142 @@ export interface TaskDashboardResponse {
     mentors: { id: string; name: string }[];
   };
   rows: TaskDashboardRow[];
+}
+
+export interface SpecDiffChange {
+  rule_code: string;
+  rule_name: string;
+  changes: Record<string, { before: unknown; after: unknown }>;
+}
+
+export interface SpecUpgradeDiff {
+  previous_version: string;
+  new_version: string;
+  added: { rule_code: string; rule_name: string; severity?: string; enabled?: boolean }[];
+  removed: { rule_code: string; rule_name: string }[];
+  changed: SpecDiffChange[];
+  checklist_added: string[];
+  checklist_removed: string[];
+  total_changes: number;
+  has_changes: boolean;
+}
+
+export interface SpecUpgradeRecord {
+  id: string;
+  task_id: string;
+  previous_snapshot_id: string;
+  previous_version: string | null;
+  new_snapshot_id: string;
+  new_version: string | null;
+  summary: string;
+  diff: SpecUpgradeDiff;
+  upgraded_by: string;
+  upgraded_by_name: string | null;
+  created_at: string;
+}
+
+export interface SpecUpgradeResponse {
+  upgrade: SpecUpgradeRecord;
+  previous_snapshot: Omit<SpecSnapshot, 'rules_payload'>;
+  new_snapshot: Omit<SpecSnapshot, 'rules_payload'>;
+  diff: SpecUpgradeDiff;
+  pending_rejudge_count: number;
+}
+
+export interface BatchRejudgeResponse {
+  task_id: string;
+  spec_snapshot_id: string;
+  spec_version: string;
+  total_eligible: number;
+  rejudged_count: number;
+  skipped_count: number;
+  failed_count: number;
+  items: {
+    workspace_id: string;
+    student_name: string;
+    version_id: string;
+    version_no: number;
+    status: 'rejudged' | 'skipped' | 'failed';
+    run_id?: string;
+    verdict?: string;
+    error_count?: number;
+    error?: string;
+  }[];
+}
+
+export interface GraceGrant {
+  id: string;
+  task_id: string;
+  workspace_id: string | null;
+  student_id: string;
+  student_name: string | null;
+  student_no: string | null;
+  granted_by: string;
+  granted_by_name: string | null;
+  expires_at: string;
+  reason: string;
+  status: 'active' | 'consumed' | 'expired' | 'revoked';
+  revoked_at: string | null;
+  revoked_by: string | null;
+  revoked_by_name: string | null;
+  consumed_submission_id: string | null;
+  created_at: string;
+}
+
+export interface TaskAuditLog {
+  id: string;
+  task_id: string;
+  action: 'extend_deadline' | 'close' | 'complete' | 'archive' | 'reopen' | 'grant_grace' | 'revoke_grace' | 'spec_upgrade';
+  actor_id: string;
+  actor_name: string | null;
+  target_student_id: string | null;
+  target_student_name: string | null;
+  reason: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface RoleTodoItem {
+  id: string;
+  kind: string;
+  priority: 'high' | 'normal' | 'low';
+  title: string;
+  why: string;
+  context: string;
+  action_label: string;
+  completion_hint: string;
+  outcome_hint: string;
+  task_id: string | null;
+  workspace_id: string | null;
+  submission_id: string | null;
+  issue_id: string | null;
+  meta: Record<string, unknown>;
+}
+
+export interface RoleTodosResponse {
+  role: UserRole;
+  summary: Record<string, number>;
+  items: RoleTodoItem[];
+}
+
+export interface DocxAssistantSession {
+  id: string;
+  check_run_id: string;
+  paper_id: string;
+  rule_set_id: string;
+  file_name: string;
+  target_file_name: string;
+  file_ext: 'docx' | 'pdf';
+  editable: boolean;
+  version: number;
+  verdict: 'pass' | 'fail' | 'error';
+  score: number;
+  error_count: number;
+  warning_count: number;
+  original_error_count: number;
+  current_paragraphs: { index: number; text: string; role?: string; page_no?: number | null }[];
+  rulebook: RulebookEntry[];
+  changes: { paragraph_index: number; before_text?: string; after_text?: string; summary?: string }[];
+  modified_paragraphs: number[];
+  updated_at: string;
 }

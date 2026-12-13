@@ -1,14 +1,21 @@
 import type {
   Account,
+  BatchRejudgeResponse,
   DashboardStageFilter,
+  DocxAssistantSession,
   FinalReview,
   FinalVerdict,
   FormalSubmission,
+  GraceGrant,
   IssueAction,
   ReviewExcerpt,
   ReviewQueueDetail,
   ReviewQueueResponse,
+  RoleTodosResponse,
+  SpecUpgradeRecord,
+  SpecUpgradeResponse,
   SubmissionPreview,
+  TaskAuditLog,
   TaskDashboardResponse,
   WorkspaceIssue,
   ClassGroup,
@@ -397,5 +404,95 @@ export const apiV2 = {
       throw new ApiError(response.status, `导出汇总失败 (${response.status})`);
     }
     return response.blob();
+  },
+  // P3.1 Spec upgrades & batch IR rejudge
+  upgradeTaskSpec(
+    taskId: string,
+    payload: {
+      version: string;
+      summary: string;
+      base?: 'current_snapshot' | 'template';
+      source_rule_set_id?: string | null;
+      rule_overrides?: { rule_code: string; enabled?: boolean; severity?: 'error' | 'warning'; params?: Record<string, unknown> }[];
+    },
+  ) {
+    return request<SpecUpgradeResponse>(`/tasks/${taskId}/spec-upgrades`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  listTaskSpecUpgrades(taskId: string) {
+    return request<SpecUpgradeRecord[]>(`/tasks/${taskId}/spec-upgrades`);
+  },
+  batchRejudgeTask(taskId: string) {
+    return request<BatchRejudgeResponse>(`/tasks/${taskId}/rejudge`, { method: 'POST' });
+  },
+  // P3.2 Task lifecycle, grace grants, audit logs
+  updateTaskLifecycle(
+    taskId: string,
+    payload: {
+      submit_deadline?: string;
+      review_deadline?: string;
+      status?: 'published' | 'closed' | 'completed' | 'archived';
+      reason?: string;
+    },
+  ) {
+    return request<PaperTask>(`/tasks/${taskId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+  createGraceGrant(taskId: string, payload: { student_id: string; expires_at: string; reason: string }) {
+    return request<GraceGrant>(`/tasks/${taskId}/grace-grants`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  listGraceGrants(taskId: string) {
+    return request<GraceGrant[]>(`/tasks/${taskId}/grace-grants`);
+  },
+  revokeGraceGrant(taskId: string, grantId: string) {
+    return request<GraceGrant>(`/tasks/${taskId}/grace-grants/${grantId}`, { method: 'DELETE' });
+  },
+  listTaskAuditLogs(taskId: string) {
+    return request<TaskAuditLog[]>(`/tasks/${taskId}/audit-logs`);
+  },
+  // P3.3 Role todos & isolated DOCX assistant
+  getTodos() {
+    return request<RoleTodosResponse>('/todos');
+  },
+  openDocxAssistant(workspaceId: string, versionId: string, forceNew = false) {
+    return request<DocxAssistantSession>(
+      `/workspaces/${workspaceId}/versions/${versionId}/docx-assistant${forceNew ? '?force_new=true' : ''}`,
+      { method: 'POST' },
+    );
+  },
+  docxAssistantAutoFix(workspaceId: string, versionId: string, sessionId: string) {
+    return request<DocxAssistantSession>(
+      `/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/auto-fix`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  },
+  docxAssistantEditParagraph(workspaceId: string, versionId: string, sessionId: string, paragraphIndex: number, text: string) {
+    return request<{ session: DocxAssistantSession }>(
+      `/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/paragraphs/${paragraphIndex}`,
+      { method: 'PATCH', body: JSON.stringify({ text }) },
+    );
+  },
+  async docxAssistantDownload(workspaceId: string, versionId: string, sessionId: string): Promise<Blob> {
+    const response = await fetch(
+      `/api/v2/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/download`,
+      { headers: { Authorization: `Bearer ${getStoredToken()}` } },
+    );
+    if (!response.ok) {
+      throw new ApiError(response.status, `下载修订副本失败 (${response.status})`);
+    }
+    return response.blob();
+  },
+  docxAssistantImportVersion(workspaceId: string, versionId: string, sessionId: string) {
+    return request<{ version_id: string; version_no: number; spec_snapshot_id: string; analysis_status: string }>(
+      `/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/import-version`,
+      { method: 'POST' },
+    );
   },
 };
