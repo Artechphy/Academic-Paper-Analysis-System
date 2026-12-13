@@ -1,4 +1,5 @@
 import { IssuePanel, type DiscussionProps } from './IssuePanel';
+import { SubmissionHistorySection } from './SubmissionPanel';
 import { MaterialButton } from './TaskMaterials';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -9,12 +10,15 @@ import {
   FileText,
   Image as ImageIcon,
   Loader2,
+  Send,
   ShieldCheck,
   Table2,
   Upload,
 } from 'lucide-react';
 import { apiV2 } from '../api/v2';
 import type {
+  FinalReview,
+  FormalSubmission,
   IssueAnchor,
   RenderBlock,
   RenderBlockKind,
@@ -35,6 +39,10 @@ interface WorkspaceReaderViewProps {
   versionDetail: VersionDetail | null;
   loadingVersion: boolean;
   canUpload: boolean;
+  submissions: FormalSubmission[];
+  workspaceReviews: FinalReview[];
+  onOpenSubmit: () => void;
+  onNotify: (msg: string) => void;
   onSelectRun: (runId: string | null) => void;
   onRejudge: (versionId: string) => void;
   onSelectVersion: (versionId: string) => void;
@@ -290,6 +298,10 @@ export function WorkspaceReaderView({
   versionDetail,
   loadingVersion,
   canUpload,
+  submissions,
+  workspaceReviews,
+  onOpenSubmit,
+  onNotify,
   onSelectRun,
   onRejudge,
   onSelectVersion,
@@ -639,15 +651,66 @@ export function WorkspaceReaderView({
 
           <div className="prop-row">
             <span className="prop-key">导师终评</span>
-            <span className="prop-val">
-              <span className="status-inline">
-                <span className="status-dot" data-tone="muted" />
-                草稿阶段（未正式提交）
-              </span>
+            <span className="prop-val prop-val-inline">
+              {(() => {
+                const latestPublished = workspaceReviews.find((r) => r.status === 'submitted');
+                const latestSub = submissions[0];
+                if (latestPublished && (!latestSub || latestPublished.submission_id === latestSub.id)) {
+                  const tone =
+                    latestPublished.verdict === 'approved'
+                      ? 'ok'
+                      : latestPublished.verdict === 'revision_requested'
+                        ? 'warn'
+                        : 'danger';
+                  const text =
+                    latestPublished.verdict === 'approved'
+                      ? '终评通过'
+                      : latestPublished.verdict === 'revision_requested'
+                        ? '退回修改（可重新正式提交）'
+                        : '终评不通过';
+                  return (
+                    <span className="status-inline" data-tone={tone}>
+                      <span className="status-dot" data-tone={tone} />
+                      {text}
+                      {latestPublished.weighted_score !== null ? ` · ${latestPublished.weighted_score} 分` : ''}
+                    </span>
+                  );
+                }
+                if (latestSub) {
+                  return (
+                    <span className="status-inline" data-tone="auto">
+                      <span className="status-dot" data-tone="auto" />
+                      已正式提交（#{latestSub.sequence} · 待导师终评）
+                    </span>
+                  );
+                }
+                return (
+                  <span className="status-inline">
+                    <span className="status-dot" data-tone="muted" />
+                    草稿阶段（未正式提交）
+                  </span>
+                );
+              })()}
+              {canUpload &&
+                versionDetail &&
+                versionDetail.analysis_status === 'completed' &&
+                workspace.status !== 'reviewed' && (
+                  <button type="button" className="btn-subtle" onClick={onOpenSubmit}>
+                    <Send size={12} strokeWidth={1.65} />
+                    <span>{submissions.length > 0 ? '重新正式提交' : '正式提交定稿'}</span>
+                  </button>
+                )}
             </span>
           </div>
         </div>
       </header>
+
+      <SubmissionHistorySection
+        workspaceId={workspace.id}
+        submissions={submissions}
+        reviews={workspaceReviews}
+        onNotify={onNotify}
+      />
 
       {isProcessing && (
         <div className="info-banner" role="status">

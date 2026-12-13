@@ -391,6 +391,7 @@ interface SecretaryTasksViewProps {
   busyTaskId: string | null;
   onPublishTask: (taskId: string) => void;
   onInspectSnapshot: (snapshotId: string) => void;
+  onOpenDashboard: (taskId: string) => void;
 }
 
 export function SecretaryTasksView({
@@ -398,6 +399,7 @@ export function SecretaryTasksView({
   busyTaskId,
   onPublishTask,
   onInspectSnapshot,
+  onOpenDashboard,
 }: SecretaryTasksViewProps) {
   return (
     <div className="board-page">
@@ -480,10 +482,19 @@ export function SecretaryTasksView({
                         <span>{busyTaskId === task.id ? '发布中…' : '发布并冻结快照'}</span>
                       </button>
                     ) : (
-                      <span className="status-inline" data-tone="ok">
-                        <FileCheck2 size={13} strokeWidth={1.65} />
-                        已生效
-                      </span>
+                      <>
+                        <span className="status-inline" data-tone="ok">
+                          <FileCheck2 size={13} strokeWidth={1.65} />
+                          已生效
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-subtle"
+                          onClick={() => onOpenDashboard(task.id)}
+                        >
+                          实时看板
+                        </button>
+                      </>
                     )}
                   </td>
                 </tr>

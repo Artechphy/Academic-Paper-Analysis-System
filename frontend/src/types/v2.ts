@@ -342,3 +342,280 @@ export interface WorkspaceIssue {
     anchor: IssueAnchor;
   }[];
 }
+
+export interface RubricDimension {
+  id: string;
+  label: string;
+  weight: number;
+}
+
+export interface SubmissionSnapshot {
+  version_id: string;
+  version_no: number;
+  run_id: string;
+  spec_snapshot_id: string;
+  spec_version: string;
+  spec_name: string;
+  spec_sha256: string;
+  file_name: string;
+  file_ext: 'docx' | 'pdf';
+  file_size: number;
+  file_sha256: string;
+  verdict: 'pass' | 'fail' | 'error';
+  score: number;
+  error_count: number;
+  warning_count: number;
+  auto_open: number;
+  manual_open: number;
+  auto_issues: { id: string; rule_code: string | null; title: string; status: string; remaining: number | null }[];
+  manual_issues: { id: string; title: string; category: string; status: string }[];
+  rubric_config: RubricDimension[];
+  submission_policy: SubmissionPolicy;
+}
+
+export interface SubmissionPreview {
+  version_id: string;
+  version_no: number;
+  run_id: string;
+  spec_snapshot_id: string;
+  spec_version: string;
+  spec_name: string;
+  file_name: string;
+  file_ext: 'docx' | 'pdf';
+  file_size: number;
+  file_sha256: string;
+  verdict: 'pass' | 'fail' | 'error';
+  score: number;
+  error_count: number;
+  warning_count: number;
+  auto_open: number;
+  manual_open: number;
+  rubric_config: RubricDimension[];
+  submission_policy: SubmissionPolicy;
+  submit_deadline: string;
+  is_overdue: boolean;
+  next_sequence: number;
+  confirmation: string;
+  snapshot: SubmissionSnapshot;
+}
+
+export interface FormalSubmission {
+  id: string;
+  workspace_id: string;
+  task_id: string;
+  student_id: string;
+  sequence: number;
+  version_id: string;
+  run_id: string;
+  spec_snapshot_id: string;
+  confirmation: string;
+  file_name: string;
+  file_ext: 'docx' | 'pdf';
+  file_size: number;
+  sha256: string;
+  is_overdue: boolean;
+  snapshot: SubmissionSnapshot;
+  submitted_by: string;
+  submitted_at: string;
+}
+
+export type FinalVerdict = 'approved' | 'revision_requested' | 'rejected';
+
+export interface ReviewExcerpt {
+  paragraph_index?: number | null;
+  page?: number | null;
+  text: string;
+}
+
+export interface FinalReview {
+  id: string;
+  workspace_id?: string;
+  task_id?: string;
+  submission_id: string;
+  sequence?: number;
+  reviewer_id: string;
+  reviewer_name?: string | null;
+  status: 'draft' | 'submitted';
+  verdict: FinalVerdict | null;
+  scores: Record<string, number>;
+  weighted_score: number | null;
+  comment: string;
+  excerpts: ReviewExcerpt[];
+  submitted_at: string | null;
+  created_at?: string;
+  updated_at: string;
+}
+
+export interface CarriedDraft {
+  submission_id: string;
+  sequence: number;
+  verdict: FinalVerdict | null;
+  scores: Record<string, number>;
+  weighted_score: number | null;
+  comment: string;
+  excerpts: ReviewExcerpt[];
+  updated_at: string;
+}
+
+export interface ReviewQueueItem {
+  workspace_id: string;
+  task_id: string;
+  task_title: string;
+  student_id: string;
+  student_name: string;
+  student_no: string | null;
+  class_id: string | null;
+  class_name: string | null;
+  workspace_status: WorkspaceSummary['status'];
+  submission: FormalSubmission;
+  review_state: 'unstarted' | 'draft' | 'submitted';
+  review: FinalReview | null;
+  carried_draft: CarriedDraft | null;
+  resubmitted_since_draft: boolean;
+  rubric_config: RubricDimension[];
+  history_count: number;
+}
+
+export interface ReviewQueueResponse {
+  counts: {
+    total: number;
+    pending: number;
+    draft: number;
+    reviewed: number;
+  };
+  items: ReviewQueueItem[];
+}
+
+export interface ReviewQueueDetail {
+  submission: FormalSubmission;
+  is_latest_submission: boolean;
+  workspace: {
+    id: string;
+    task_id: string;
+    task_title: string;
+    student_id: string;
+    student_name: string;
+    student_no: string | null;
+    class_id: string | null;
+    class_name: string | null;
+    status: WorkspaceSummary['status'];
+  };
+  review: FinalReview | null;
+  carried_draft: CarriedDraft | null;
+  resubmitted_since_draft: boolean;
+  previous_reviews: FinalReview[];
+  previous_submissions: FormalSubmission[];
+  issues_summary: {
+    auto_open: number;
+    auto_closed: number;
+    manual_open: number;
+    manual_closed: number;
+    items: {
+      id: string;
+      source: 'auto' | 'manual';
+      rule_code: string | null;
+      title: string;
+      category: string;
+      status: string;
+      remaining: number | null;
+      anchor: IssueAnchor;
+    }[];
+  };
+  rubric_config: RubricDimension[];
+  next_pending_submission_id: string | null;
+}
+
+export type DashboardStageFilter =
+  | 'all'
+  | 'unclaimed'
+  | 'not_submitted'
+  | 'submitted'
+  | 'pending_review'
+  | 'draft_review'
+  | 'reviewed'
+  | 'approved'
+  | 'revision_requested'
+  | 'rejected';
+
+export interface TaskDashboardRow {
+  student_id: string;
+  student_no: string | null;
+  student_name: string;
+  class_id: string | null;
+  class_name: string | null;
+  mentor_id: string | null;
+  mentor_name: string | null;
+  reviewer_id: string | null;
+  reviewer_name: string | null;
+  workspace_id: string | null;
+  workspace_status: WorkspaceSummary['status'] | null;
+  claimed: boolean;
+  claimed_at: string | null;
+  submission_status: 'unclaimed' | 'not_submitted' | 'submitted';
+  submission_id: string | null;
+  submission_sequence: number | null;
+  submitted_at: string | null;
+  is_overdue: boolean;
+  file_name: string | null;
+  spec_version: string | null;
+  auto_verdict: 'pass' | 'fail' | 'error' | null;
+  auto_score: number | null;
+  error_count: number | null;
+  manual_open: number | null;
+  review_status: 'not_ready' | 'pending' | 'draft' | 'reviewed';
+  review_verdict: FinalVerdict | null;
+  weighted_score: number | null;
+  review_comment: string | null;
+  reviewed_at: string | null;
+}
+
+export interface TaskDashboardResponse {
+  task: {
+    id: string;
+    title: string;
+    status: PaperTask['status'];
+    degree_level: DegreeLevel;
+    submit_deadline: string;
+    review_deadline: string | null;
+    active_spec_version: string | null;
+  };
+  summary: {
+    total_students: number;
+    claimed_count: number;
+    unclaimed_count: number;
+    submitted_count: number;
+    not_submitted_count: number;
+    overdue_count: number;
+    compliance: {
+      pass: number;
+      fail: number;
+      error: number;
+      unsubmitted: number;
+    };
+    review_progress: {
+      not_ready: number;
+      pending: number;
+      draft: number;
+      reviewed: number;
+    };
+    verdicts: {
+      approved: number;
+      revision_requested: number;
+      rejected: number;
+    };
+    mentor_progress: {
+      reviewer_id: string;
+      reviewer_name: string;
+      total: number;
+      submitted: number;
+      pending: number;
+      draft: number;
+      reviewed: number;
+    }[];
+  };
+  filters: {
+    classes: { id: string; name: string }[];
+    mentors: { id: string; name: string }[];
+  };
+  rows: TaskDashboardRow[];
+}

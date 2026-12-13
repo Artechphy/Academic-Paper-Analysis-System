@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
+  BarChart3,
   BookOpen,
+  ClipboardCheck,
   ClipboardList,
   FileText,
   KeyRound,
@@ -19,6 +21,9 @@ import {
 import { ApiError, apiV2, getStoredToken, setStoredToken } from './api/v2';
 import { LoginView } from './components/LoginView';
 import { ModalDialog } from './components/ModalDialog';
+import { ReviewQueueView } from './components/ReviewQueueView';
+import { SecretaryDashboardView } from './components/SecretaryDashboardView';
+import { FormalSubmitDialog } from './components/SubmissionPanel';
 import {
   CreateTaskForm,
   MentorClassesView,
@@ -32,6 +37,8 @@ import type {
   Account,
   ClassGroup,
   DegreeLevel,
+  FinalReview,
+  FormalSubmission,
   PaperTask,
   RuleItem,
   SpecSnapshot,
@@ -46,8 +53,12 @@ type ActiveView =
   | 'student-tasks'
   | 'workspace-reader'
   | 'mentor-classes'
+  | 'mentor-review-queue'
   | 'secretary-tasks'
+  | 'secretary-dashboard'
   | 'secretary-specs';
+
+const VIEW_STORAGE_KEY = 'paper_platform_v2_view';
 
 const ROLE_LABEL: Record<Account['role'], string> = {
   student: '学生',
@@ -131,6 +142,11 @@ export default function App() {
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadNote, setUploadNote] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [submitOpen, setSubmitOpen] = useState(false);
+  const [submissions, setSubmissions] = useState<FormalSubmission[]>([]);
+  const [workspaceReviews, setWorkspaceReviews] = useState<FinalReview[]>([]);
+  const [pendingReviewsCount, setPendingReviewsCount] = useState<number>(0);
+  const [dashboardTaskId, setDashboardTaskId] = useState<string | null>(null);
 
   const drawerRef = useRef<HTMLDialogElement>(null);
 
@@ -161,10 +177,24 @@ export default function App() {
 
     const wsList = await apiV2.listWorkspaces();
     setWorkspaces(wsList);
-    if (account.role === 'mentor' && clsList[0]) {
-      setSelectedClassId((prev) => prev ?? clsList[0].id);
+    if (account.role === 'mentor') {
+      if (clsList[0]) {
+        setSelectedClassId((prev) => prev ?? clsList[0].id);
+      }
+      apiV2
+        .listReviewQueue({ status: 'pending' })
+        .then((q) => setPendingReviewsCount(q.counts.pending))
+        .catch(() => {});
     }
   }, []);
+
+  // Persist non-ephemeral view selection so mentor review queue restores across refresh (UX-05)
+  useEffect(() => {
+    if (!user) return;
+    if (view !== 'workspace-reader') {
+      sessionStorage.setItem(VIEW_STORAGE_KEY, view);
+    }
+  }, [user, view]);
 
   // Restore session on reload
   useEffect(() => {
@@ -177,13 +207,19 @@ export default function App() {
       .me()
       .then((account) => {
         setUser(account);
-        setView(
+        const saved = sessionStorage.getItem(VIEW_STORAGE_KEY) as ActiveView | null;
+        const allowedByRole: Record<Account['role'], ActiveView[]> = {
+          student: ['student-tasks'],
+          mentor: ['mentor-classes', 'mentor-review-queue'],
+          secretary: ['secretary-tasks', 'secretary-dashboard', 'secretary-specs'],
+        };
+        const fallback: ActiveView =
           account.role === 'secretary'
             ? 'secretary-tasks'
             : account.role === 'mentor'
               ? 'mentor-classes'
-              : 'student-tasks'
-        );
+              : 'student-tasks';
+        setView(saved && allowedByRole[account.role].includes(saved) ? saved : fallback);
         return loadRoleData(account);
       })
       .catch(() => {
@@ -216,6 +252,26 @@ export default function App() {
       .then(setActiveSnapshot)
       .catch(() => setActiveSnapshot(null));
   }, [activeWorkspace?.active_spec_snapshot_id]);
+
+  // Load formal submissions and published final reviews for active workspace
+  const loadWorkspaceDelivery = useCallback((workspaceId: string) => {
+    Promise.all([
+      apiV2.listSubmissions(workspaceId).catch(() => [] as FormalSubmission[]),
+      apiV2.listWorkspaceReviews(workspaceId).catch(() => [] as FinalReview[]),
+    ]).then(([subs, revs]) => {
+      setSubmissions(subs);
+      setWorkspaceReviews(revs);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!activeWorkspaceId) {
+      setSubmissions([]);
+      setWorkspaceReviews([]);
+      return;
+    }
+    loadWorkspaceDelivery(activeWorkspaceId);
+  }, [activeWorkspaceId, loadWorkspaceDelivery]);
 
   // Load version detail + auto-poll while pending/running
   useEffect(() => {
@@ -275,6 +331,7 @@ export default function App() {
 
   function handleLogout() {
     setStoredToken(null);
+    sessionStorage.removeItem(VIEW_STORAGE_KEY);
     setUser(null);
     setWorkspaces([]);
     setClasses([]);
@@ -285,6 +342,10 @@ export default function App() {
     setActiveWorkspaceId(null);
     setSelectedVersionId(null);
     setVersionDetail(null);
+    setSubmissions([]);
+    setWorkspaceReviews([]);
+    setPendingReviewsCount(0);
+    setDashboardTaskId(null);
   }
 
   function openWorkspace(workspaceId: string) {
@@ -482,19 +543,34 @@ export default function App() {
             </button>
           )}
           {user.role === 'mentor' && (
-            <button
-              type="button"
-              className="nav-item"
-              aria-current={view === 'mentor-classes' ? 'page' : undefined}
-              onClick={() => {
-                setView('mentor-classes');
-                drawerRef.current?.close();
-              }}
-            >
-              <Users size={15} strokeWidth={1.65} />
-              <span className="nav-item-text">班级与学生进度</span>
-              <span className="nav-item-meta mono">{classes.length}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="nav-item"
+                aria-current={view === 'mentor-classes' ? 'page' : undefined}
+                onClick={() => {
+                  setView('mentor-classes');
+                  drawerRef.current?.close();
+                }}
+              >
+                <Users size={15} strokeWidth={1.65} />
+                <span className="nav-item-text">班级与学生进度</span>
+                <span className="nav-item-meta mono">{classes.length}</span>
+              </button>
+              <button
+                type="button"
+                className="nav-item"
+                aria-current={view === 'mentor-review-queue' ? 'page' : undefined}
+                onClick={() => {
+                  setView('mentor-review-queue');
+                  drawerRef.current?.close();
+                }}
+              >
+                <ClipboardCheck size={15} strokeWidth={1.65} />
+                <span className="nav-item-text">终评队列</span>
+                <span className="nav-item-meta mono">{pendingReviewsCount}</span>
+              </button>
+            </>
           )}
           {user.role === 'secretary' && (
             <>
@@ -510,6 +586,18 @@ export default function App() {
                 <ClipboardList size={15} strokeWidth={1.65} />
                 <span className="nav-item-text">论文任务管理</span>
                 <span className="nav-item-meta mono">{tasks.length}</span>
+              </button>
+              <button
+                type="button"
+                className="nav-item"
+                aria-current={view === 'secretary-dashboard' ? 'page' : undefined}
+                onClick={() => {
+                  setView('secretary-dashboard');
+                  drawerRef.current?.close();
+                }}
+              >
+                <BarChart3 size={15} strokeWidth={1.65} />
+                <span className="nav-item-text">实时汇总看板</span>
               </button>
               <button
                 type="button"
@@ -667,9 +755,13 @@ export default function App() {
                     ? '任务与班级'
                     : view === 'mentor-classes'
                       ? '班级与学生进度'
-                      : view === 'secretary-tasks'
-                        ? '论文任务管理'
-                        : '规范配置库'}
+                      : view === 'mentor-review-queue'
+                        ? '连续终评队列'
+                        : view === 'secretary-tasks'
+                          ? '论文任务管理'
+                          : view === 'secretary-dashboard'
+                            ? '实时汇总看板'
+                            : '规范配置库'}
               </span>
             </div>
 
@@ -694,10 +786,44 @@ export default function App() {
                   </span>
                 </span>
                 <span className="topbar-sep" />
-                <span className="spine-segment">
-                  <span className="status-dot" data-tone="muted" />
-                  <span>终评 待提交</span>
-                </span>
+                {(() => {
+                  const latestPublished = workspaceReviews.find((r) => r.status === 'submitted');
+                  const latestSub = submissions[0];
+                  if (latestPublished && (!latestSub || latestPublished.submission_id === latestSub.id)) {
+                    const tone =
+                      latestPublished.verdict === 'approved'
+                        ? 'ok'
+                        : latestPublished.verdict === 'revision_requested'
+                          ? 'warn'
+                          : 'danger';
+                    const label =
+                      latestPublished.verdict === 'approved'
+                        ? '终评 通过'
+                        : latestPublished.verdict === 'revision_requested'
+                          ? '终评 退回修改'
+                          : '终评 不通过';
+                    return (
+                      <span className="spine-segment">
+                        <span className="status-dot" data-tone={tone} />
+                        <span>{label}</span>
+                      </span>
+                    );
+                  }
+                  if (latestSub) {
+                    return (
+                      <span className="spine-segment">
+                        <span className="status-dot" data-tone="auto" />
+                        <span>终评 已提交(#{latestSub.sequence})</span>
+                      </span>
+                    );
+                  }
+                  return (
+                    <span className="spine-segment">
+                      <span className="status-dot" data-tone="muted" />
+                      <span>终评 待提交</span>
+                    </span>
+                  );
+                })()}
               </div>
             )}
 
@@ -772,6 +898,10 @@ export default function App() {
               issueAnchor={issueAnchor}
               onDraft={draftAt}
               canUpload={user.role === 'student'}
+              submissions={submissions}
+              workspaceReviews={workspaceReviews}
+              onOpenSubmit={() => setSubmitOpen(true)}
+              onNotify={notify}
               onSelectRun={(id) => {
                 setIssueAnchor(null);
                 setDraftIndex(null);
@@ -842,11 +972,23 @@ export default function App() {
             />
           )}
 
+          {view === 'mentor-review-queue' && (
+            <ReviewQueueView
+              onOpenWorkspace={openWorkspace}
+              onNotify={notify}
+              onQueueCountChange={setPendingReviewsCount}
+            />
+          )}
+
           {view === 'secretary-tasks' && (
             <SecretaryTasksView
               tasks={tasks}
               busyTaskId={busyTaskId}
               onPublishTask={handlePublishTask}
+              onOpenDashboard={(tid) => {
+                setDashboardTaskId(tid);
+                setView('secretary-dashboard');
+              }}
               onInspectSnapshot={async (snapshotId) => {
                 setInspectSnapshot(null);
                 setSnapshotOpen(true);
@@ -856,6 +998,15 @@ export default function App() {
                   notify(err instanceof ApiError ? err.message : '加载快照失败');
                 }
               }}
+            />
+          )}
+
+          {view === 'secretary-dashboard' && (
+            <SecretaryDashboardView
+              tasks={tasks}
+              selectedTaskId={dashboardTaskId}
+              onSelectTask={setDashboardTaskId}
+              onNotify={notify}
             />
           )}
 
@@ -1135,6 +1286,26 @@ export default function App() {
           </div>
         </form>
       </ModalDialog>
+
+      {activeWorkspace && (
+        <FormalSubmitDialog
+          open={submitOpen}
+          workspaceId={activeWorkspace.id}
+          versionId={selectedVersionId}
+          onClose={() => setSubmitOpen(false)}
+          onNotify={notify}
+          onSubmitted={async (created) => {
+            notify(`已完成第 #${created.sequence} 次正式交付，已进入导师终评队列`);
+            loadWorkspaceDelivery(activeWorkspace.id);
+            try {
+              const updated = await apiV2.getWorkspace(activeWorkspace.id);
+              setWorkspaces((prev) => prev.map((w) => (w.id === updated.id ? updated : w)));
+            } catch {
+              // ignore refresh error
+            }
+          }}
+        />
+      )}
 
       {toast && (
         <div className="toast-region" aria-live="polite">

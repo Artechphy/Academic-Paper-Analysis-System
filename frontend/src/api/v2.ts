@@ -1,6 +1,15 @@
 import type {
   Account,
+  DashboardStageFilter,
+  FinalReview,
+  FinalVerdict,
+  FormalSubmission,
   IssueAction,
+  ReviewExcerpt,
+  ReviewQueueDetail,
+  ReviewQueueResponse,
+  SubmissionPreview,
+  TaskDashboardResponse,
   WorkspaceIssue,
   ClassGroup,
   DegreeLevel,
@@ -286,6 +295,106 @@ export const apiV2 = {
     );
     if (!response.ok) {
       throw new ApiError(response.status, `渲染资产加载失败 (${response.status})`);
+    }
+    return response.blob();
+  },
+  previewSubmission(workspaceId: string, versionId: string) {
+    return request<SubmissionPreview>(
+      `/workspaces/${workspaceId}/submissions/preview?version_id=${encodeURIComponent(versionId)}`,
+    );
+  },
+  confirmSubmission(workspaceId: string, versionId: string, confirmation: string) {
+    return request<FormalSubmission>(`/workspaces/${workspaceId}/submissions`, {
+      method: 'POST',
+      body: JSON.stringify({ version_id: versionId, confirmation }),
+    });
+  },
+  listSubmissions(workspaceId: string) {
+    return request<FormalSubmission[]>(`/workspaces/${workspaceId}/submissions`);
+  },
+  async downloadSubmissionOriginal(workspaceId: string, submissionId: string): Promise<Blob> {
+    const response = await fetch(
+      `/api/v2/workspaces/${workspaceId}/submissions/${submissionId}/original`,
+      { headers: { Authorization: `Bearer ${getStoredToken()}` } },
+    );
+    if (!response.ok) {
+      throw new ApiError(response.status, `正式交付原件下载失败 (${response.status})`);
+    }
+    return response.blob();
+  },
+  listWorkspaceReviews(workspaceId: string) {
+    return request<FinalReview[]>(`/workspaces/${workspaceId}/reviews`);
+  },
+  listReviewQueue(params: { task_id?: string; status?: 'all' | 'pending' | 'reviewed' } = {}) {
+    const query = new URLSearchParams();
+    if (params.task_id) query.set('task_id', params.task_id);
+    if (params.status) query.set('status', params.status);
+    const qs = query.toString();
+    return request<ReviewQueueResponse>(`/review-queue${qs ? `?${qs}` : ''}`);
+  },
+  getReviewQueueDetail(submissionId: string) {
+    return request<ReviewQueueDetail>(`/review-queue/${submissionId}`);
+  },
+  saveReviewDraft(
+    submissionId: string,
+    payload: {
+      verdict?: FinalVerdict | null;
+      scores: Record<string, number | null>;
+      comment: string;
+      excerpts: ReviewExcerpt[];
+    },
+  ) {
+    return request<FinalReview>(`/submissions/${submissionId}/review/draft`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+  submitFinalReview(
+    submissionId: string,
+    payload: {
+      verdict: FinalVerdict;
+      scores: Record<string, number>;
+      comment: string;
+      excerpts: ReviewExcerpt[];
+      create_issue?: boolean;
+    },
+  ) {
+    return request<{
+      review: FinalReview;
+      workspace_status: WorkspaceSummary['status'];
+      next_pending_submission_id: string | null;
+    }>(`/submissions/${submissionId}/review/submit`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  getTaskDashboard(
+    taskId: string,
+    params: { class_id?: string; mentor_id?: string; stage?: DashboardStageFilter; q?: string } = {},
+  ) {
+    const query = new URLSearchParams();
+    if (params.class_id) query.set('class_id', params.class_id);
+    if (params.mentor_id) query.set('mentor_id', params.mentor_id);
+    if (params.stage && params.stage !== 'all') query.set('stage', params.stage);
+    if (params.q?.trim()) query.set('q', params.q.trim());
+    const qs = query.toString();
+    return request<TaskDashboardResponse>(`/tasks/${taskId}/dashboard${qs ? `?${qs}` : ''}`);
+  },
+  async exportTaskDashboard(
+    taskId: string,
+    format: 'csv' | 'xlsx',
+    params: { class_id?: string; mentor_id?: string; stage?: DashboardStageFilter; q?: string } = {},
+  ): Promise<Blob> {
+    const query = new URLSearchParams({ format });
+    if (params.class_id) query.set('class_id', params.class_id);
+    if (params.mentor_id) query.set('mentor_id', params.mentor_id);
+    if (params.stage && params.stage !== 'all') query.set('stage', params.stage);
+    if (params.q?.trim()) query.set('q', params.q.trim());
+    const response = await fetch(`/api/v2/tasks/${taskId}/dashboard/export?${query.toString()}`, {
+      headers: { Authorization: `Bearer ${getStoredToken()}` },
+    });
+    if (!response.ok) {
+      throw new ApiError(response.status, `导出汇总失败 (${response.status})`);
     }
     return response.blob();
   },
