@@ -4,27 +4,27 @@
 
 **目标**　完成 PRD v2.0 的三角色教学闭环。先让学生和导师围绕同一篇论文完成一次真实改稿与复核，再接通正式交付、连续终评、教秘汇总和异常恢复。保留现有 React、FastAPI、PostgreSQL 18、MongoDB 7.0、文件资产与分析引擎。范围以 PRD §14.1、§16、§17 为准。
 
-**当前接力点**　2026-12-12 S3（`GAP-04` / `REQ-008@v1`，探针 `run-9a742ef3…`）与关联验收 S6（`GAP-07` / `REQ-002@v1`，探针 `run-be8e81e5…`）均已闭片 DONE（构建 `build-db3449ff…`），全量 19/19 工程固定分母全部闭片。迁移头推进至 `0014_grace_and_task_audit`（含 `0013_spec_upgrades`、`0014_grace_and_task_audit`），隔离 PG 18.4 + MongoDB 7.0.43 后端全量 **268 通过 / 0 失败 / 0 跳过**，UI 预筛 **0 hard / 0 slop / 0 advisory**，前端构建、四会话真实 Chromium 端到端（含三角色待办首页与宽限看板三档视口截图）及 P4 30 并发 + 100 页真实 PDF 基线全部通过，Harness 严格检查通过。证据见 [P3 报告](report/p3/lifecycle.md) 与 [P4 回归清点](report/p4/regression-checklist.md)。待授权评审者签认与决定是否推送/远程 CI/部署；`poc/` 保持未跟踪。
+**当前接力点**　2026-12-13 **v2.0 MVP 已获项目负责人正式签认通过**（S0～S6 全部 19/19 工程固定分母 DONE，迁移头 `0014_grace_and_task_audit`），并完成远程 CI 阻断项修复（拆分 `TEST_REQUIRE_MONGO` 与 `TEST_REQUIRE_REAL_PDFS`、修正 Docker `/app` 容器测试路径、新增不依赖私有论文的合成 S4 双库回归测试）与隔离 PG 18 + MongoDB 7.0 三模式复测（本地完整模式 **269 通过 / 0 失败 / 0 跳过**；模拟无私有 PDF 的 CI 模式 **20 通过 / 3 真实样本跳过 / 0 失败**；缺 MongoDB 负向校验按预期失败）。**v2.1 规划已落盘至 [v2.1 规划](report/v2.1-plan.md)，且 4 项核心决策（`D-08`～`D-11`）均已按推荐方案 A 确认拍板**：`D-08` SSE + PG `LISTEN/NOTIFY`、`D-09` 接口/文件名/PDF Metadata 脱敏 + 学生盲审自查清单、`D-10` 结论不一致或可选加权分差阈值触发仲裁、`D-11` 先 `V2.1-S1/S2`（原生 PDF 实时批注）再 `V2.1-S3/S4`（多轮盲审与解析增强）。当前上述 CI 修复、签认与 v2.1 规划改动留在本地工作区尚未提交；**未推送、未部署、未执行严格 cgroups 2 vCPU / 4 GiB 容器压测**；`poc/` 保持未跟踪。
 
 **接手须知**
 
 - 原始 S4 候选已单独保存为 0301e28，构建指纹与接手时一致。poc/ 的 19 个未跟踪文件按用户要求保持原样。临时应用及一次性双库均已停，按 P4 重建。不要按历史绑定的 HEAD 重置工作区。
 - 用户确认适用班级不唯一时由教秘指定，已有独立评审人保留。教秘核验学生与导师身份并签发设置码，教秘账号由本机管理员办理。首次开通操作见 P0 记录。
 - P0.1 至 P0.4 已执行，下文保留最初任务与失败描述供复核。已取消备用流数量限制及按流程数推导用例数的约束，保留格式、WIP、冻结范围与逐项证据校验。S0、S4、S1、S5、S2、S3、S6 均已串行 DONE，全量 19/19 工程固定分母已闭片；当前无活动切片。勿按旧回退点重置工作区。
-- 本轮无真实用户签认。P3.1 正式升版、P3.2 宽限审计、P3.3 统一待办首页与学生端独立 DOCX 辅助入口均已开发并在隔离双库与真实 Chromium 实测通过；历史测试通过数字不替代本轮候选回归。
+- v2.0 已于 2026-12-13 获项目负责人（用户本人）正式签认通过，签认记录已落盘于 [验收追溯](harness/VERIFICATION_MAP.md) 与 [P4 回归清点](report/p4/regression-checklist.md)。P3.1 正式升版、P3.2 宽限审计、P3.3 统一待办首页与学生端独立 DOCX 辅助入口均已开发并在隔离双库与真实 Chromium 实测通过；历史测试通过数字不替代新候选回归。
 
 **本次暂停的恢复细节**
 
-- S3 / S6 / P4 拆分提交记录：迁移与模型 `b48b787`（当前迁移头 `0014_grace_and_task_audit`）、换导师归属修复 `d5361b4`、S3 后端与测试 `949f3f1`、三角色前端与 E2E/基线脚本 `6b51c10`、CI/部署双库校验补齐 `05cd044`、Harness 闭片/接口快照与 P3/P4 实测证据 `2509e16`。详细运行记录与逐项清点见 [P3 报告](report/p3/lifecycle.md) 与 [P4 回归清点](report/p4/regression-checklist.md)。
-- 当前无运行中的临时应用（uvicorn/Vite）与一次性 PostgreSQL 18.4，仅保留 `poc/` 未跟踪；如本机曾启动一次性 `paper_s3_mongo7` 容器，可在确认无需继续复测后执行 `docker stop paper_s3_mongo7` 清理。
+- S3 / S6 / P4 拆分提交记录：迁移与模型 `b48b787`（当前迁移头 `0014_grace_and_task_audit`）、换导师归属修复 `d5361b4`、S3 后端与测试 `949f3f1`、三角色前端与 E2E/基线脚本 `6b51c10`、CI/部署双库校验补齐 `05cd044`、Harness 闭片/接口快照与 P3/P4 实测证据 `2509e16`、交付交接 `4764f45`。2026-12-13 在此基础上完成远程 CI 样本开关拆分与容器路径修复（269/269 隔离双库实测通过）、v2.0 正式签认登记与 [v2.1 规划](report/v2.1-plan.md) 落盘。详细运行记录与逐项清点见 [P3 报告](report/p3/lifecycle.md) 与 [P4 回归清点](report/p4/regression-checklist.md)。
+- 当前无运行中的临时应用（uvicorn/Vite）与一次性 PostgreSQL 18，仅保留 `poc/` 未跟踪；此前遗留的一次性 `paper_s3_mongo7` 容器仍在运行，可在确认无需继续复测后执行 `docker stop paper_s3_mongo7` 清理。
 - 待人工确认与下一步：
-  1. 授权评审人员复核 [P3 报告](report/p3/lifecycle.md)、[P4 回归清点](report/p4/regression-checklist.md) 与三档视口截图，完成正式签认或提出修订项；
-  2. 获明确授权后推送分支触发远程 GitHub Actions（已补齐 `mongo:7.0` 双库测试与 `harness lint --strict`），按需执行严格容器 cgroups `2 vCPU / 4 GiB` 限额压测与部署；
-  3. 原生 PDF 实时批注与多轮盲审抽签按 PRD §14.2 规划留待 v2.1。
+  1. 先按授权将当前本地工作区的「CI 样本开关拆分与容器路径修复 + v2.0 正式签认与 v2.1 规划」拆分为干净本地 Commit（`poc/` 继续保持未跟踪）；
+  2. 基于已确认的 `D-08`～`D-11` 与 [v2.1 规划](report/v2.1-plan.md)，在 `docs/` 起草并经用户确认后增量冻结 **`V2.1-S1`（原生 PDF 分片鉴权流 + `pdf_bbox` 锚点协议 + `pdfjs-dist` 虚拟化批注画布）** 标准条款与契约，再经 Harness 绑定串行开发；
+  3. 推送/远程 CI 复核、严格 Docker cgroups `2 vCPU / 4 GiB` 容器限额压测与部署均待用户另行明确授权；保持 S0～S6 历史闭片证据与 `poc/` 原样。
 
 **可直接发给下一次会话**
 
-> 按根目录 HANDOFF.md 接手 v2.0 交付评审与后续迭代。先复核当前接力点（S0～S6 全部 19/19 工程固定分母已闭片 DONE，迁移头 `0014_grace_and_task_audit`，P3/P4 实测已落盘至 `2509e16` 及本交接提交，保留 `poc/` 未跟踪）与 `harness status` / `harness lint --strict`，随后仅按本次明确授权执行签认记录、推送/远程 CI 复核、严格 2 vCPU / 4 GiB 容器压测、部署或启动 v2.1 规划。保持已有工作与历史证据，未经授权不推送、不部署、不代签。
+> 按根目录 HANDOFF.md 与 report/v2.1-plan.md 接手 v2.1 首片（`V2.1-S1` 原生 PDF 实时批注基础能力）推进。先复核当前状态（仓库路径 `/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统`，分支 `feat/s0-platform-core`，HEAD `4764f45` 之上存在尚未提交的 CI 开关拆分/容器路径修复、v2.0 正式签认与 `report/v2.1-plan.md` 改动；S0～S6 全部 19/19 工程固定分母 DONE，迁移头 `0014_grace_and_task_audit`，269/269 隔离双库实测通过，保留 `poc/` 未跟踪）及 `harness status` / `harness lint --strict`。v2.1 四项核心决策均已按推荐方案 A 确认：`D-08` SSE + PG `LISTEN/NOTIFY`、`D-09` 接口/文件名/PDF Metadata 严格脱敏 + 学生盲审提交前自查清单、`D-10` 结论不一致或任务级可选加权分差阈值触发仲裁、`D-11` 先 `V2.1-S1/S2`（原生 PDF 实时批注）→ 再 `V2.1-S3/S4`（多轮盲审抽签与解析增强）。下一步先确认是否将当前已验证的本地工作区改动整理为原子本地 Commit，随后起草 `V2.1-S1` 在 `docs/` 中的需求/流程/API 与锚点契约草案并提交冻结确认卡，获确认后增量冻结并经 Harness 绑定开始实施。保持 v2.0 历史闭片证据与 `poc/` 未跟踪，未经授权不推送、不部署。
 
 ## 从哪里接手
 
@@ -133,7 +133,7 @@ pnpm --dir frontend dev --host 127.0.0.1 --strictPort
 **阶段回归**　从根目录另开测试进程，关闭演示初始化，确认应用和测试连接均已切到专用回归环境，再运行以下命令。缺少依赖、样本或跳过必验项时单列缺口。
 
 ```sh
-TEST_REQUIRE_MONGO=1 backend/.venv/bin/python -m pytest -q -ra backend/tests
+TEST_REQUIRE_MONGO=1 TEST_REQUIRE_REAL_PDFS=1 backend/.venv/bin/python -m pytest -q -ra backend/tests
 pnpm --dir frontend build
 git diff --check
 harness/script/harness lint --strict --json

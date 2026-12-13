@@ -1,30 +1,30 @@
-# P4 全量回归、性能/易用性基线与验收清点 · 2026-12-12
+# P4 全量回归、性能/易用性基线与验收清点 · 2026-12-12（2026-12-13 签认收口）
 
-- **候选构建**：`build-db3449ff3be3a1e29c93af0619708fcb9b294e7f3f2dffbffe14318d61600203`（`feat/s0-platform-core`，迁移头 `0014_grace_and_task_audit`）
-- **实测环境**：本机一次性隔离 PostgreSQL 18.4（`127.0.0.1:55439`）+ 一次性隔离 MongoDB 7.0.43（`127.0.0.1:57019`），`TEST_REQUIRE_MONGO=1`，Google Chrome 真实无头浏览器。
+- **候选构建**：S3/S6 闭片构建 `build-db3449ff3be3a1e29c93af0619708fcb9b294e7f3f2dffbffe14318d61600203`（`feat/s0-platform-core`，迁移头 `0014_grace_and_task_audit`）；2026-12-13 追加远程 CI 样本开关拆分与容器测试路径修复
+- **实测环境**：本机一次性隔离 PostgreSQL 18（Docker `postgres:18-alpine` / 本机 PG 18.4）+ 一次性隔离 MongoDB 7.0（Docker `mongo:7.0`），Google Chrome 真实无头浏览器。
 - **证据分层**：
-  - **已有实现**：PRD v2.0 全部 MVP 模块（`MOD-AUTH` / `MOD-TASK` / `MOD-SPACE` / `MOD-ANALYZER` / `MOD-ISSUE` / `MOD-REVIEW`）与三角色前端均已落地；原生 PDF 实时批注与多轮盲审按 PRD §14.2 留待 v2.1。
-  - **技术测试**：隔离双库后端全量 **268 passed, 0 failed, 0 skipped**；迁移 `upgrade head` / `alembic check` / `downgrade` 往返通过；前端构建通过；UI 预筛 **0 hard / 0 slop / 0 advisory**；真实 Chromium 端到端与 30 并发 + 100 页真实 PDF 基线实测通过；`git diff --check` 与 `harness lint --strict` 通过。
-  - **真实使用价值与用户签认**：尚未执行外部真实课堂试点与远程 GitHub Actions 运行；**未获授权评审者正式签认（全部待签认）**；未推送、未部署、未代签。
+  - **已有实现**：PRD v2.0 全部 MVP 模块（`MOD-AUTH` / `MOD-TASK` / `MOD-SPACE` / `MOD-ANALYZER` / `MOD-ISSUE` / `MOD-REVIEW`）与三角色前端均已落地；原生 PDF 实时批注与多轮盲审按 PRD §14.2 规划至 v2.1（见 [v2.1 规划](../v2.1-plan.md)）。
+  - **技术测试**：2026-12-13 隔离双库三模式复测通过——本地完整模式（`TEST_REQUIRE_MONGO=1 TEST_REQUIRE_REAL_PDFS=1`）后端全量 **269 passed, 0 failed, 0 skipped**；模拟远程 CI 无私有 PDF 模式（`TEST_REQUIRE_MONGO=1 TEST_REQUIRE_REAL_PDFS=0`）合成 S4 双库测试与全部 S0 测试 **20 passed, 3 skipped (仅真实 PDF 样本), 0 failed**；缺 MongoDB 负向校验按预期 `FAILED`；迁移 `upgrade head` / `alembic check` / `downgrade` 往返通过；前端构建通过；UI 预筛 **0 hard / 0 slop / 0 advisory**；真实 Chromium 端到端与 30 并发 + 100 页真实 PDF 基线实测通过；`git diff --check` 与 `harness lint --strict` 通过。
+  - **用户签认与未执行边界**：**已获项目负责人（用户本人）于 2026-12-13 正式签认通过 v2.0 交付评审**；按用户明确授权边界，本次仍未推送分支、未执行远程 GitHub Actions、未执行严格 Docker cgroups `2 vCPU / 4 GiB` 容器限额压测、未部署且未开展外部真实课堂试点。
 
 ## 1. 产品必验场景（AC-01 ~ AC-13）与异常场景（EX-01 ~ EX-08）清点
 
 | 编号 | 场景 | 实测状态 | 证据位置 |
 | --- | --- | --- | --- |
-| AC-01 | 发布任务冻结规范快照，修改模板不影响快照 | 本地通过（待签认） | `test_s0_platform_core.py`、`report/p1/collaboration.md` |
-| AC-02 | 无任务时导师独立建班、邀请码与名单导入 | 本地通过（待签认） | `test_s0_platform_core.py`、`test_guidance.py` |
-| AC-03 | 学生发现适用任务并一键认领免补录 | 本地通过（待签认） | `test_s0_platform_core.py`、`report/p3/lifecycle.md` |
-| AC-04 | 一站式获取规范、模板、建议、双截止与终评标准 | 本地通过（待签认） | S5 `run-6d6086a8…`、`report/p1/collaboration.md` |
-| AC-05 | 上传分析并生成带定位的规则书聚合自动 Issue | 本地通过（待签认） | S1 `run-b9295096…`、`report/p1/collaboration.md` |
-| AC-06 | 导师创建定位人工 Issue，学生可见并回复 | 本地通过（待签认） | S1 `run-bdc88065…`、`report/p1/collaboration.md` |
-| AC-07 | 双轨并行，等待回复不阻塞改稿复检 | 本地通过（待签认） | S1 `run-bdc88065…`、`report/p1/collaboration.md` |
-| AC-08 | 复检关闭自动 Issue，人工 Issue 仅导师关闭 | 本地通过（待签认） | S1 `run-b9295096…` / `run-bdc88065…` |
-| AC-09 | 正式提交固化不可变快照，后续草稿隔离 | 本地通过（待签认） | S2 `run-1a976b2d…`、`report/p2/reviews.md` |
-| AC-10 | 导师连续终评队列一键保存进入下一篇与草稿恢复 | 本地通过（待签认） | S2 `run-fb9bfbf8…`、`report/p2/reviews.md` |
-| AC-11 | 教秘实时看板自动重算与 CSV/XLSX 同口径导出 | 本地通过（待签认） | S3 `run-9a742ef3…`、`report/p2/reviews.md` |
-| AC-12 | 损坏文件、规范升版免重传重判、草稿恢复、Issue 重开 | 本地通过（待签认） | S6 `run-be8e81e5…`、`test_s3_lifecycle.py`、`report/p3/lifecycle.md` |
-| AC-13 | 三角色权限隔离（草稿、Issue、终评、DOCX 辅助工具） | 本地通过（待签认） | `test_s0_platform_core.py`、`test_s4_polyglot_mongo_render.py`、`test_reviews.py`、`test_s3_lifecycle.py` |
-| EX-01 ~ EX-08 | 损坏文件、错传/作废、规范升版、暂未回复、重交草稿保留、Reopen、退回重交、逾期宽限与换导师 | 本地通过（待签认） | `test_s0_platform_core.py`、`test_collaboration.py`、`test_reviews.py`、`test_s3_lifecycle.py`、`scripts/check_s3_lifecycle.py` |
+| AC-01 | 发布任务冻结规范快照，修改模板不影响快照 | 已通过（2026-12-13 已签认） | `test_s0_platform_core.py`、`report/p1/collaboration.md` |
+| AC-02 | 无任务时导师独立建班、邀请码与名单导入 | 已通过（2026-12-13 已签认） | `test_s0_platform_core.py`、`test_guidance.py` |
+| AC-03 | 学生发现适用任务并一键认领免补录 | 已通过（2026-12-13 已签认） | `test_s0_platform_core.py`、`report/p3/lifecycle.md` |
+| AC-04 | 一站式获取规范、模板、建议、双截止与终评标准 | 已通过（2026-12-13 已签认） | S5 `run-6d6086a8…`、`report/p1/collaboration.md` |
+| AC-05 | 上传分析并生成带定位的规则书聚合自动 Issue | 已通过（2026-12-13 已签认） | S1 `run-b9295096…`、`report/p1/collaboration.md` |
+| AC-06 | 导师创建定位人工 Issue，学生可见并回复 | 已通过（2026-12-13 已签认） | S1 `run-bdc88065…`、`report/p1/collaboration.md` |
+| AC-07 | 双轨并行，等待回复不阻塞改稿复检 | 已通过（2026-12-13 已签认） | S1 `run-bdc88065…`、`report/p1/collaboration.md` |
+| AC-08 | 复检关闭自动 Issue，人工 Issue 仅导师关闭 | 已通过（2026-12-13 已签认） | S1 `run-b9295096…` / `run-bdc88065…` |
+| AC-09 | 正式提交固化不可变快照，后续草稿隔离 | 已通过（2026-12-13 已签认） | S2 `run-1a976b2d…`、`report/p2/reviews.md` |
+| AC-10 | 导师连续终评队列一键保存进入下一篇与草稿恢复 | 已通过（2026-12-13 已签认） | S2 `run-fb9bfbf8…`、`report/p2/reviews.md` |
+| AC-11 | 教秘实时看板自动重算与 CSV/XLSX 同口径导出 | 已通过（2026-12-13 已签认） | S3 `run-9a742ef3…`、`report/p2/reviews.md` |
+| AC-12 | 损坏文件、规范升版免重传重判、草稿恢复、Issue 重开 | 已通过（2026-12-13 已签认） | S6 `run-be8e81e5…`、`test_s3_lifecycle.py`、`report/p3/lifecycle.md` |
+| AC-13 | 三角色权限隔离（草稿、Issue、终评、DOCX 辅助工具） | 已通过（2026-12-13 已签认） | `test_s0_platform_core.py`、`test_s4_polyglot_mongo_render.py`、`test_reviews.py`、`test_s3_lifecycle.py` |
+| EX-01 ~ EX-08 | 损坏文件、错传/作废、规范升版、暂未回复、重交草稿保留、Reopen、退回重交、逾期宽限与换导师 | 已通过（2026-12-13 已签认） | `test_s0_platform_core.py`、`test_collaboration.py`、`test_reviews.py`、`test_s3_lifecycle.py`、`scripts/check_s3_lifecycle.py` |
 
 ## 2. 工程固定分母（19 / 19 项）闭片状态
 
@@ -56,6 +56,7 @@
 
 ## 4. CI 与部署流水线核对
 
-- 已补齐 [.github/workflows/ci.yml](../../.github/workflows/ci.yml) 与 [.github/workflows/deploy.yml](../../.github/workflows/deploy.yml) 的 `mongo:7.0` 服务容器、`TEST_MONGO_URL` / `TEST_REQUIRE_MONGO=1` 双库回归、`alembic check` 漂移检测与 `harness lint --strict`。
+- 已补齐 [.github/workflows/ci.yml](../../.github/workflows/ci.yml) 与 [.github/workflows/deploy.yml](../../.github/workflows/deploy.yml) 的 `mongo:7.0` 服务容器、`TEST_MONGO_URL` / `TEST_REQUIRE_MONGO=1` / `TEST_REQUIRE_REAL_PDFS=0` 双库回归、容器内 `/workspace/docs` 只读挂载与 `TEST_REPO_ROOT=/workspace` 路径解析、`alembic check` 漂移检测与 `harness lint --strict`。
+- 2026-12-13 修复了推送前发现的远程 CI 阻断项：在 [test_s4_polyglot_mongo_render.py](../../backend/tests/test_s4_polyglot_mongo_render.py) 中拆分 `TEST_REQUIRE_MONGO`（强验 PG 18 + MongoDB 7.0）与 `TEST_REQUIRE_REAL_PDFS`（强验本地私有 `input/pdf/` 论文原件），新增不依赖私有论文的合成 S4 双库回归用例 `test_s4_synthetic_polyglot_and_rejudge_without_private_pdfs`，并修正 [test_s0_platform_core.py](../../backend/tests/test_s0_platform_core.py) 与 S4 测试在容器 `/app` 布局下读取 `alembic.ini`、`app/` 源码与契约文件的路径；[s4_probe.py](../../harness/checks/s4_probe.py) 显式开启 `TEST_REQUIRE_REAL_PDFS=1` 保持本地严格探针不降级。
 - 已补齐 [deploy/deploy.sh](../../deploy/deploy.sh) 的 `postgres mongo` 双库就绪等待及 `/api/v1/health` 对 `"mongodb":"connected"` 的强校验，并在 [docker-compose.prod.yml](../../docker-compose.prod.yml) 显式挂载 `RENDER_ASSETS_DIR=/app/storage/render_assets` 至持久卷。
-- 真实论文 PDF 样本位于本地 `input/pdf/`（未公开推送）；远程 GitHub Actions 与服务器部署状态因本次未推送、未部署标记为「待远程运行验证」。
+- 真实论文 PDF 样本位于本地 `input/pdf/`（未公开推送）；远程 GitHub Actions 与服务器部署状态因本次未授权推送/部署标记为「待后续授权推送后验证」。

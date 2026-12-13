@@ -4,7 +4,7 @@
 
 ## 验收分母
 
-- 产品有 **13 项**必验场景及 7 个易用性观察指标，见 [PRD §16](../PRD.md#product-acceptance)。完整产品流程和易用性基线仍缺运行记录。
+- 产品有 **13 项**必验场景及 7 个易用性观察指标，见 [PRD §16](../PRD.md#product-acceptance)。完整产品流程、三档视口与七项易用性基线已于 2026-12-12 实测落盘（见 [P3 报告](../report/p3/lifecycle.md)、[P4 回归清点](../report/p4/regression-checklist.md) 与 [基线指标](../report/p4/baseline-metrics.json)），并于 2026-12-13 获项目负责人正式签认。
 - 工程有 **19 项**判据。S0 冻结范围 8 项，S4 冻结范围 4 项，另有 7 项分属四个需求版本。用例全键、判据和独立读口以[标准判据](../docs/CRITERIA.md#固定分母)为准。
 - 蓝图有 **21 项**交互（学生 11、导师 6、教秘 4），历史清单记录 21/21。另有 16 态截图和 21 个视口检查组合（7 页 × 3 视口），各有自己的计数口径。蓝图版本为 `build-552ec7b950d5` / `6dc9d576f293ebe2`。具体操作和截图见[交互清单](../handoff/acceptance-checklist.json)及[截图索引](../report/screenshots-index.md)。
 
@@ -16,7 +16,7 @@
 | --- | --- | --- | --- |
 | AC-01 发布任务、模板修改不影响原快照 | `snapshot-immutable`、`task-publish-and-discover` | `stu-ws-spec-popover`（查看） | S0 后端覆盖发布、模板修改和快照隔离。 |
 | AC-02 无任务时导师建班、邀请或导入 | `independent-class` | — | S0 后端覆盖独立建班、加入与导入。 |
-| AC-03 发现适用任务、认领免补录 | `task-publish-and-discover`、`claim-no-reentry`、`ui-s0-workbench-tokens` | `stu-todo-open-workspace`（已认领入口） | S0 后端覆盖适用任务、认领和拒绝分支。正式 UI 的交互和三档视口缺证。 |
+| AC-03 发现适用任务、认领免补录 | `task-publish-and-discover`、`claim-no-reentry`、`ui-s0-workbench-tokens` | `stu-todo-open-workspace`（已认领入口） | S0 后端覆盖适用任务、认领和拒绝分支；正式 UI 三角色首页交互与 1440/768/390 三档视口零溢出已于 P0/P3 补齐实测。[S3 实测](../report/p3/lifecycle.md) |
 | AC-04 集中获取规范、模板、建议、双截止与终评标准 | `unified-materials` | `stu-todo-open-materials`、`stu-mat-download-template` | S5 已通过，三角色查阅资料并核对原件字节。[实测](../report/p1/collaboration.md) |
 | AC-05 上传后生成带定位和指引的聚合自动 Issue | `analyze-and-parse-error`、`auto-issue-dedup-and-reopen`。S4 阅读和定位可补充 `polymorphic-blocks-and-asset-auth`、`ui-reader-multimodal-blocks` | `stu-ws-upload-dialog`、`stu-ws-select-auto-issue` | S1 已通过，自动问题定位与文件名复检关闭已实测。[实测](../report/p1/collaboration.md) |
 | AC-06 导师创建定位 Issue、学生看到并回复 | `manual-issue-parallel`（部分） | `mnt-todo-new-issue` | S1 已通过，导师自正文提问，学生打开讨论后回复。[实测](../report/p1/collaboration.md) |
@@ -33,9 +33,9 @@
 | 蓝图交互 ID | 对应设计或产品决策 |
 | --- | --- |
 | `stu-ws-toggle-inspector` | PR-UI-01 的检查器交互。 |
-| `stu-ws-version-popover` | 版本链可追溯，关联 REQ-005；S0 UI 用例的浏览器操作缺证。 |
-| `mnt-rev-return-dialog` | D-02、REQ-007、FLOW-004。原型呈现退回确认，S3 重交路径待验。 |
-| `sec-board-grant-grace` | D-01、REQ-007、FLOW-005。原型呈现授权弹窗，授权后的逾期标识、审计及拒绝路径待验。 |
+| `stu-ws-version-popover` | 版本链可追溯，关联 REQ-005；已在 P1/P3 真实浏览器验证多版本切换、复检与独立 DOCX 辅助版本隔离。 |
+| `mnt-rev-return-dialog` | D-02、REQ-007、FLOW-004。S2/S3 已实测退回确认、历史终评保留与解锁重交入队。 |
+| `sec-board-grant-grace` | D-01、REQ-007、FLOW-005。S3 已实测按人宽限弹窗、逾期强制标记、审计日志与无宽限拒绝路径。 |
 
 ## 决策追溯
 
@@ -59,8 +59,20 @@
 
 | 切片 | 闭片记录 | 提交与绑定 | 正式签认 |
 | --- | --- | --- | --- |
-| S0 | DONE。历史 run `run-bb1a45d548364856a9cad4a1d46daceb` 有 8 个探针成功 | `d016fb4` 的工程构建 ID 与闭片一致（`build-643550c5…`），S0 规格版本一致（`1e662072…`）。 | 仓内未找到签认记录。 |
-| S4 | DONE。下表 4 个历史 run 各有 1 个探针成功 | 当前分支以 `d016fb4` 为 HEAD，S4 实现和闭片记录位于工作区。整理前重算 `build-6cc9476b…`，闭片 run 绑定 `build-95b42e78…`，两者的 S4 规格版本均为 `c3bba1ca…`。当前候选仍需重新绑定证据。 | 仓内未找到签认记录。 |
+| S0 | DONE。历史 run `run-bb1a45d548364856a9cad4a1d46daceb` 有 8 个探针成功 | 历史闭片构建 `build-643550c5…`（`d016fb4`，规格 `1e662072…`）；全量回归于最终候选复验通过。 | 已签认（2026-12-13，项目负责人） |
+| S4 | DONE。下表 4 个历史 run 各有 1 个探针成功 | 历史闭片构建 `build-95b42e78…`（原始候选保存于 `0301e28`，规格 `c3bba1ca…`）；全量双库与容器路径/合成测试已于 2026-12-13 复验通过（269 passed）。 | 已签认（2026-12-13，项目负责人） |
+| S1 | DONE。`run-b9295096…`、`run-bdc88065…`（2 项探针成功） | 闭片构建 `build-7a016d68…`（规格 `03610b1c…`）。 | 已签认（2026-12-13，项目负责人） |
+| S5 | DONE。`run-6d6086a881cb49758a6a4b9a3eef783d`（1 项探针成功） | 闭片构建 `build-7a016d68…`（规格 `030b484d…`）。 | 已签认（2026-12-13，项目负责人） |
+| S2 | DONE。`run-1a976b2d…`、`run-fb9bfbf8…`（2 项探针成功） | 闭片构建 `build-9b129184…`（规格 `d39e39cd…`）。 | 已签认（2026-12-13，项目负责人） |
+| S3 | DONE。`run-9a742ef3cab44cee897de4e5bfc51dca`（1 项探针成功） | 闭片构建 `build-db3449ff…`（规格 `e2bf201a…`）。 | 已签认（2026-12-13，项目负责人） |
+| S6 | DONE。`run-be8e81e56ac14d4b9e05e1dbd2a7a6a9`（1 项探针成功） | 闭片构建 `build-db3449ff…`（规格 `eb68576c…`）。 | 已签认（2026-12-13，项目负责人） |
+
+### v2.0 正式签认记录
+
+- **签认结论**：**通过（v2.0 MVP 交付评审通过，转入 v2.1 规划）**
+- **签认人与授权时间**：项目负责人（用户本人），2026-12-13 明确授权登记
+- **签认依据**：S0～S6 全部 19/19 工程固定分母闭片 DONE；[P3 报告](../report/p3/lifecycle.md)、[P4 回归清点](../report/p4/regression-checklist.md) 与三档视口截图复核通过；2026-12-13 修复远程 CI 样本开关拆分与容器测试路径后，隔离 PostgreSQL 18 + MongoDB 7.0 全量回归 **269 passed / 0 failed / 0 skipped**（`TEST_REQUIRE_MONGO=1 TEST_REQUIRE_REAL_PDFS=1`），模拟无私有 PDF 的 CI 模式 **20 passed / 3 skipped / 0 failed**，缺 MongoDB 负向校验按预期失败；`harness lint --strict` 通过。
+- **签认时显式保留的未执行边界**：尚未推送至远端运行 GitHub Actions、尚未执行严格 Docker cgroups `2 vCPU / 4 GiB` 容器限额压测、尚未部署至服务器、尚未开展外部真实课堂试点；原生 PDF 实时批注与多轮盲审抽签按 PRD §14.2 规划至 v2.1（见 [v2.1 规划](../report/v2.1-plan.md)）。
 
 [S0 探针](checks/s0_probe.py)执行七个后端用例和一个 UI 用例。产品流程之外的工程读口包括 `analyzer-subsystem-boundary` 与 `ui-s0-workbench-tokens`。边界探针做了导入检查和文件/IR 输入测试，本次查到的 S0 摘要未单列 204 项完整回归。UI 探针只记录静态预筛，缺正式应用交互和三档视口观察。
 
