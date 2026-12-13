@@ -111,7 +111,7 @@ def main(argv=None):
     env = dict(os.environ)
     env.setdefault("TEST_DATABASE_URL", DEFAULT_PG_URL)
     env.setdefault("TEST_MONGO_URL", DEFAULT_MONGO_URL)
-    env.update(TEST_REQUIRE_MONGO="1", PYTHONDONTWRITEBYTECODE="1")
+    env.update(TEST_REQUIRE_MONGO="1", TEST_REQUIRE_REAL_PDFS="1", PYTHONDONTWRITEBYTECODE="1")
     try:
         return (ui_probe(base, root, env) if case == "ui-reader-multimodal-blocks"
                 else backend_probe(base, root, case, env))

@@ -37,10 +37,13 @@ from app.modules.auth.security import hash_password
 from app.modules.workspaces.analysis import gc_unreferenced_documents, rejudge_version_from_mongo
 from app.parsers.base import parse_document
 from app.schemas.ir import DocumentIR, ParagraphIR
+from tests.fixtures_generator import make_fjnu_pdf
 from tests.test_api import _json
 from tests.test_s0_platform_core import API, _actors_and_tasks, _claim, _publish, _task, _upload, login, s0_client, s0_db
 
-ROOT = Path(__file__).resolve().parents[2]
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
+SAMPLE_DIR = Path(os.getenv("TEST_PDF_SAMPLE_DIR", str(ROOT / "input" / "pdf")))
 NUL_PDF = "数据异质与设备异构下的可信联邦学习方法研究_吴立钊.pdf"
 ECHARTS_PDF = "基于ECharts的海洋数据可视化平台设计_刘紫玲.pdf"
 STAT_PDF = "教练员服务型领导行为对大学生运动员投入的影响研究——CAR与训练比赛满意感的链式中介作用_谢琳璇.pdf"
@@ -48,6 +51,12 @@ STAT_PDF = "教练员服务型领导行为对大学生运动员投入的影响�
 
 def _missing_evidence(message):
     if os.getenv("TEST_REQUIRE_MONGO") == "1":
+        pytest.fail(f"S4_MISSING_EVIDENCE: {message}", pytrace=False)
+    pytest.skip(f"S4_MISSING_EVIDENCE: {message}")
+
+
+def _missing_real_pdf(message):
+    if os.getenv("TEST_REQUIRE_REAL_PDFS") == "1":
         pytest.fail(f"S4_MISSING_EVIDENCE: {message}", pytrace=False)
     pytest.skip(f"S4_MISSING_EVIDENCE: {message}")
 
@@ -119,10 +128,20 @@ def s4_runtime(s4_pg, real_mongo, tmp_path, monkeypatch):
 
 
 def _sample(name):
-    path = ROOT / "input" / "pdf" / name
+    path = SAMPLE_DIR / name
     if not path.is_file():
-        _missing_evidence(f"missing real PDF: {name}")
+        _missing_real_pdf(f"missing real PDF: {name}")
     return path.read_bytes()
+
+
+@pytest.fixture
+def nul_pdf():
+    return _sample(NUL_PDF)
+
+
+@pytest.fixture
+def chart_pdfs():
+    return {name: _sample(name) for name in (ECHARTS_PDF, STAT_PDF)}
 
 
 def _nul_count(value):
@@ -190,7 +209,7 @@ def _workspace(client):
 
 
 def _assert_migration_roundtrip(engine):
-    config = Config(ROOT / "backend" / "alembic.ini")
+    config = Config(BACKEND_DIR / "alembic.ini")
     with engine.begin() as conn:
         config.attributes["connection"] = conn
         for revision, pointers in (("0004_s0_platform_core", False), ("head", True)):
@@ -209,10 +228,28 @@ def _assert_migration_roundtrip(engine):
                         assert columns[name]["nullable"] and columns[name]["type"].length == 96
 
 
-def test_polyglot_worm_and_nul_lossless(s4_runtime, s4_pg):
+def _reject_third_pointer_commit(engine):
+    # Reject the completed row in PostgreSQL after all three documents were published to MongoDB.
+    with engine.begin() as db:
+        db.exec_driver_sql("""
+            CREATE FUNCTION s4_probe_reject_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.version_no = 3 AND NEW.render_doc_id IS NOT NULL THEN
+                    RAISE EXCEPTION 'S4 probe rejects PG pointer commit';
+                END IF;
+                RETURN NEW;
+            END; $$;
+        """)
+        db.exec_driver_sql("""
+            CREATE TRIGGER s4_probe_reject_commit BEFORE UPDATE ON paper_versions
+            FOR EACH ROW EXECUTE FUNCTION s4_probe_reject_commit();
+        """)
+
+
+def test_polyglot_worm_and_nul_lossless(nul_pdf, s4_runtime, s4_pg):
     client, sessions, store = s4_runtime
     _assert_migration_roundtrip(s4_pg)
-    data = _sample(NUL_PDF)
+    data = nul_pdf
     raw = parse_document(data, NUL_PDF).model_dump(mode="json")
     assert _nul_count(raw) == 45
     student, workspace = _workspace(client)
@@ -236,21 +273,7 @@ def test_polyglot_worm_and_nul_lossless(s4_runtime, s4_pg):
         artifact = store.db[ARTIFACTS].find_one({"_id": identity})
         assert artifact["ir_doc_id"] == ir_id and "violations" in artifact and artifact["rulebook_entries"]
 
-    # Reject the completed row in PostgreSQL after all three documents were published to MongoDB.
-    with s4_pg.begin() as db:
-        db.exec_driver_sql("""
-            CREATE FUNCTION s4_probe_reject_commit() RETURNS trigger LANGUAGE plpgsql AS $$
-            BEGIN
-                IF NEW.version_no = 3 AND NEW.render_doc_id IS NOT NULL THEN
-                    RAISE EXCEPTION 'S4 probe rejects PG pointer commit';
-                END IF;
-                RETURN NEW;
-            END; $$;
-        """)
-        db.exec_driver_sql("""
-            CREATE TRIGGER s4_probe_reject_commit BEFORE UPDATE ON paper_versions
-            FOR EACH ROW EXECUTE FUNCTION s4_probe_reject_commit();
-        """)
+    _reject_third_pointer_commit(sessions.kw["bind"])
     orphan_data, _ = _rich_docx()
     third = _upload(client, student, workspace, "20000_回滚.docx", orphan_data)
     failed = _completed(client, student, _version_url(workspace, third), "failed")
@@ -276,7 +299,7 @@ def test_polyglot_worm_and_nul_lossless(s4_runtime, s4_pg):
     assert all(store.db[ARTIFACTS].find_one({"_id": identity}) for identity in saved_ids)
 
 
-def test_polymorphic_blocks_and_asset_auth(s4_runtime):
+def test_polymorphic_blocks_and_asset_auth(chart_pdfs, s4_runtime):
     client, sessions, store = s4_runtime
     secretary, mentor, _, student, _, outsider, _, targeted, public = _actors_and_tasks(client)
     with sessions.begin() as db:
@@ -316,7 +339,7 @@ def test_polymorphic_blocks_and_asset_auth(s4_runtime):
     _assert_invalid(client, url + "/assets/" + sha.upper(), student)
 
     for name in (ECHARTS_PDF, STAT_PDF):
-        pdf_version = _upload(client, student, workspace, name, _sample(name))
+        pdf_version = _upload(client, student, workspace, name, chart_pdfs[name])
         pdf_url = _version_url(workspace, pdf_version)
         pdf_detail = _completed(client, student, pdf_url)
         summary = pdf_detail["render_summary"]
@@ -331,10 +354,10 @@ def test_polymorphic_blocks_and_asset_auth(s4_runtime):
         _json(client.get(wrong + "/assets/" + sha, headers=outsider), 404)
 
 
-def test_mongo_rejudge_and_aggregation(s4_runtime):
+def test_mongo_rejudge_and_aggregation(nul_pdf, s4_runtime):
     client, sessions, store = s4_runtime
     student, workspace = _workspace(client)
-    data = _sample(NUL_PDF)
+    data = nul_pdf
     uploaded = _upload(client, student, workspace, NUL_PDF, data)
     _completed(client, student, _version_url(workspace, uploaded))
     version_id = UUID(uploaded["version_id"])
@@ -366,8 +389,136 @@ def test_mongo_rejudge_and_aggregation(s4_runtime):
     test_render_boundary_is_pure()
 
 
+def test_s4_synthetic_polyglot_and_rejudge_without_private_pdfs(request, tmp_path):
+    # Resolve during the test so a missing required service fails this case.
+    client, sessions, store = request.getfixturevalue("s4_runtime")
+    _assert_migration_roundtrip(sessions.kw["bind"])
+    secretary, mentor, _, student, _, outsider, _, targeted, _ = _actors_and_tasks(client)
+    workspace = _json(_claim(client, student, targeted), 201)
+    pdf = make_fjnu_pdf(tmp_path, violation="PAGE_SIZE_A4").read_bytes()
+    docx, png = _rich_docx()
+    samples = {"pdf": ("20000_合成论文.pdf", pdf), "docx": ("20000_合成图文.docx", docx)}
+    originals = {}
+    for ext, (name, data) in samples.items():
+        version = _upload(client, student, workspace, name, data)
+        url = _version_url(workspace, version)
+        detail = _completed(client, student, url)
+        counts = detail["render_summary"]["block_counts"]
+        assert counts["table"] > 0 and counts["figure"] > 0
+        assert detail["paragraphs"] and detail["ir_summary"] and detail["violations"]
+        originals[ext] = version
+
+    pdf_url = _version_url(workspace, originals["pdf"])
+    docx_url = _version_url(workspace, originals["docx"])
+    docx_grid = _json(client.get(docx_url + "/blocks", params={"page": 1, "kind": "table"}, headers=student))
+    table, = docx_grid["items"]
+    assert table["caption"].startswith("表")
+    assert table["table"]["rows"][0][0]["rowspan"] == 2
+    assert table["table"]["rows"][0][1]["colspan"] == 2
+    figure, = _json(client.get(docx_url + "/blocks", params={"kind": "figure"}, headers=mentor))["items"]
+    png_hash = sha256(png).hexdigest()
+    assert figure["figure"]["asset_sha256"] == png_hash
+    docx_asset = docx_url + "/assets/" + png_hash
+    response = client.get(docx_asset, headers=mentor)
+    assert response.status_code == 200 and response.content == png
+    assert response.headers["content-type"] == "image/png"
+    assert response.headers["cache-control"] == "private, max-age=3600"
+    pdf_figure = _json(client.get(pdf_url + "/blocks", params={"kind": "figure"}, headers=student))["items"][0]
+    pdf_hash = pdf_figure["figure"]["asset_sha256"]
+    crop = client.get(pdf_url + "/assets/" + pdf_hash, headers=student)
+    assert crop.status_code == 200 and crop.content.startswith(b"\x89PNG\r\n\x1a\n")
+    assert sha256(crop.content).hexdigest() == pdf_hash
+    _json(client.get(pdf_url + "/assets/" + png_hash, headers=student), 404)
+    for endpoint in (docx_url + "/blocks", docx_asset):
+        _json(client.get(endpoint), 401)
+        for actor in (secretary, outsider):
+            _json(client.get(endpoint, headers=actor), 403)
+    for params in ({"page": 0}, {"kind": "sound"}, {"limit": 501}, {"offset": -1}):
+        _assert_invalid(client, docx_url + "/blocks", student, params=params)
+    _assert_invalid(client, docx_url + "/assets/" + png_hash.upper(), student)
+
+    _reject_third_pointer_commit(sessions.kw["bind"])
+    distinct = Document(BytesIO(docx))
+    distinct.add_paragraph("这一段专门触发关系库回滚探针。")
+    buffer = BytesIO()
+    distinct.save(buffer)
+    orphan_data = buffer.getvalue()
+    rejected = _upload(client, student, workspace, "20000_合成回滚.docx", orphan_data)
+    rejected_id = UUID(rejected["version_id"])
+    failed = _completed(client, student, _version_url(workspace, rejected), "failed")
+    assert failed["verdict"] == "error"
+    orphan_sha = sha256(orphan_data).hexdigest()
+    orphan_ir = store.db[IR_HEADERS].find_one({"sha256": orphan_sha})["_id"]
+    orphan_render = store.db[RENDER_BLOCKS].find_one(
+        {"record": "manifest", "_id": {"$regex": f"^render:{orphan_sha}:"}}
+    )["_id"]
+    orphan_artifact = store.db[ARTIFACTS].find_one({"version_id": str(rejected_id)})["_id"]
+    assert store.load_ir(orphan_ir) and store.get_render_summary(orphan_render)
+    with sessions() as db:
+        version = db.get(PaperVersion, rejected_id)
+        assert version.artifact_doc_id is None and version.render_doc_id is None
+        assert db.get(Paper, version.paper_id).ir_doc_id is None
+        run, = db.scalars(select(CheckRun).where(CheckRun.workspace_version_id == rejected_id)).all()
+        assert run.verdict == "error" and run.artifact_doc_id is None
+        assert db.get(PaperWorkspace, version.workspace_id).latest_valid_version_id == UUID(
+            originals["docx"]["version_id"]
+        )
+
+    ids = []
+    for ext, (name, data) in samples.items():
+        duplicate_name = f"20000_同一合成原件.{ext}"
+        duplicate = _upload(client, student, workspace, duplicate_name, data)
+        _completed(client, student, _version_url(workspace, duplicate))
+        pair = [UUID(item["version_id"]) for item in (originals[ext], duplicate)]
+        ids.extend(pair)
+        digest = sha256(data).hexdigest()
+        with sessions() as db:
+            first, replay = (db.get(PaperVersion, identity) for identity in pair)
+            paper, copied_paper = (db.get(Paper, candidate.paper_id) for candidate in (first, replay))
+            ir_id = paper.ir_doc_id
+            assert ir_id == copied_paper.ir_doc_id and ir_id.startswith(f"ir:{digest}:")
+            assert paper.parsed_ir is None and copied_paper.parsed_ir is None
+            assert first.render_doc_id and first.render_doc_id == replay.render_doc_id
+            assert first.artifact_doc_id and replay.artifact_doc_id and first.artifact_doc_id != replay.artifact_doc_id
+            rules = db.get(SpecSnapshot, first.spec_snapshot_id).rules_payload
+        assert store.db[IR_HEADERS].count_documents({"sha256": digest}) == 1
+        assert store.load_ir(ir_id) == parse_document(data, name).model_dump(mode="json")
+        assert store.get_render_summary(first.render_doc_id)
+        assert store.load_artifact(first.artifact_doc_id)["ir_doc_id"] == ir_id
+        assert store.load_artifact(replay.artifact_doc_id)["ir_doc_id"] == ir_id
+        modified = deepcopy(rules)
+        next(item for item in modified if item["rule_code"] == "PAGE_SIZE_A4")["params"]["width_mm"] = 220
+        for rule_set in (rules, modified):
+            expected = analyze_snapshot(file_bytes=data, file_name=name, file_ext=ext, spec_snapshot_rules=rule_set)
+            actual = rejudge_version_from_mongo(store, ir_id, name, ext, rule_set)
+            assert actual.model_dump(mode="json", exclude={"duration_ms"}) == expected.model_dump(
+                mode="json", exclude={"duration_ms"}
+            )
+
+    removed = gc_unreferenced_documents(sessions, store)
+    assert removed[IR_HEADERS] == removed[ARTIFACTS] == 1
+    assert removed[IR_PARAGRAPHS] > 0 and removed[RENDER_BLOCKS] > 1
+    assert store.load_ir(orphan_ir) is None and store.get_render_summary(orphan_render) is None
+    assert store.db[ARTIFACTS].find_one({"_id": orphan_artifact}) is None
+    with sessions() as db:
+        for identity in ids:
+            version = db.get(PaperVersion, identity)
+            assert store.load_ir(db.get(Paper, version.paper_id).ir_doc_id)
+            assert store.get_render_summary(version.render_doc_id)
+            assert store.load_artifact(version.artifact_doc_id)
+        dims = (CheckViolation.rule_code, CheckViolation.category, CheckViolation.severity)
+        sql = db.execute(
+            select(*dims, func.count().label("violation_count"),
+                   func.count(func.distinct(CheckRun.workspace_version_id)).label("affected_version_count"))
+            .join(CheckRun, CheckRun.id == CheckViolation.check_run_id)
+            .where(CheckRun.workspace_version_id.in_(ids))
+            .group_by(*dims).order_by(*dims)
+        ).mappings().all()
+    assert sql and store.aggregate_violation_stats(ids) == [dict(row) for row in sql]
+
+
 def test_render_boundary_is_pure():
-    tree = ast.parse((ROOT / "backend/app/engine/render_blocks.py").read_text())
+    tree = ast.parse((BACKEND_DIR / "app/engine/render_blocks.py").read_text())
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             assert not any(item.name.startswith(("app.modules", "poc")) for item in node.names)

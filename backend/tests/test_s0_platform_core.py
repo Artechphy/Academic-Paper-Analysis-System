@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 import json
 from hashlib import sha256
+import os
 from pathlib import Path
 import time
 from uuid import UUID, uuid4
@@ -36,7 +37,8 @@ from tests.fixtures_generator import make_fjnu_docx, make_fjnu_pdf
 from tests.test_api import _json
 
 API = "/api/v2"
-ROOT = Path(__file__).resolve().parents[2]
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
 
 
 @pytest.fixture
@@ -318,8 +320,8 @@ def test_role_isolation(s0_client, s0_db, monkeypatch):
 
 def test_analyzer_subsystem_boundary(tmp_path):
     contract = json.loads((ROOT / "docs/contracts/dto/analyzer-boundary-v1.json").read_text())["body"]
-    for relative in ("backend/app/engine/subsystem.py", "backend/app/schemas/rules.py"):
-        tree = ast.parse((ROOT / relative).read_text())
+    for relative in ("app/engine/subsystem.py", "app/schemas/rules.py"):
+        tree = ast.parse((BACKEND_DIR / relative).read_text())
         names = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -348,7 +350,7 @@ def test_analyzer_subsystem_boundary(tmp_path):
 def test_postgresql_s0_immutable_trigger_and_expand_round_trip(db_engine):
     if db_engine.dialect.name != "postgresql":
         pytest.skip("冻结验收需要 TEST_DATABASE_URL 指向真实 PostgreSQL")
-    config = Config(ROOT / "backend/alembic.ini")
+    config = Config(BACKEND_DIR / "alembic.ini")
     sessions = sessionmaker(db_engine)
     with sessions.begin() as db:
         db.add(RuleSet(code="retain_on_rollback", version="1.0.0", name="本科模板", degree_level="bachelor"))
@@ -436,7 +438,7 @@ def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_clien
     uploaded = _upload(s0_client, student, workspace, original.name, original.read_bytes())
     assert _analysis(s0_client, student, workspace, uploaded)["analysis_status"] == "completed"
 
-    config = Config(ROOT / "backend/alembic.ini")
+    config = Config(BACKEND_DIR / "alembic.ini")
     with pytest.raises(DBAPIError, match="Cannot downgrade S0: platform data exists"), db_engine.begin() as conn:
         config.attributes["connection"] = conn
         command.downgrade(config, "0003_spacing_rule_severity")

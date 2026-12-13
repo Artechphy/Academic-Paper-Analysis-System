@@ -106,12 +106,16 @@ jobs:
       - name: Run backend tests against PostgreSQL 18 and MongoDB 7.0
         if: steps.meta.outputs.build_needed == 'true'
         run: |
+          # Private PDFs stay out of CI. Local regression uses TEST_REQUIRE_REAL_PDFS=1.
           docker run --rm --network host \
+            -v "${{ github.workspace }}/docs:/workspace/docs:ro" \
+            -e TEST_REPO_ROOT=/workspace \
             -e DATABASE_URL=postgresql+psycopg://paper_admin:paper_admin_dev@127.0.0.1:5432/paper_analyzer \
             -e TEST_DATABASE_URL=postgresql+psycopg://paper_admin:paper_admin_dev@127.0.0.1:5432/paper_analyzer \
             -e MONGO_URL=mongodb://127.0.0.1:27017 \
             -e TEST_MONGO_URL=mongodb://127.0.0.1:27017/paper_analyzer_test \
             -e TEST_REQUIRE_MONGO=1 \
+            -e TEST_REQUIRE_REAL_PDFS=0 \
             paper-analyzer-backend:test \
             sh -c "alembic upgrade head && alembic check && python -m app.db.seed && pytest tests -q -ra"
 
