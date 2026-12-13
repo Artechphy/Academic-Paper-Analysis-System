@@ -730,3 +730,148 @@ PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定
   }
 }
 ```
+
+## ADR-004@v1 双模定位协议（paragraph / pdf_bbox）与原生 PDF 虚拟化渲染边界
+<a id="adr-004-v1"></a>
+状态：frozen
+依赖：MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1,REQ-010@v1,ADR-003@v1
+
+决策内容：采用零数据库迁移的双模 `Issue.anchor` 协议与受鉴权分片 PDF 流架构。`issues.anchor` 与 `issue_events.anchor` 保持现有 JSONB 结构不变：缺省 `anchor_kind` 的全部历史与段落批注统一视为 `"paragraph"`；新增 `"pdf_bbox"` 模式采用以 PDF 旋转后视觉页左上角为原点的归一化坐标（`{x0, y0, x1, y1}`，全部满足 `0 <= x0 < x1 <= 1`、`0 <= y0 < y1 <= 1`），支持可选多行划词矩形数组 `quads`（上限 64 条）与可选 `paragraph_index`（图表/空白区允许为 `null`），消除不同缩放倍数与 DPI 下的定位漂移。`MOD-ANALYZER@v1` 保持 PDF IR 契约（`ir:{sha256}:v1`）与既有 pt 单位 `bbox` 字段不变，结合视觉页宽高同步输出归一化 `normalized_bbox: {x0, y0, x1, y1}` 至 PDF 渲染块与自动 Issue 锚点，兼顾 v1/S4 零破坏与历史已提交版本回退归一化。原版 PDF 仅由 `MOD-SPACE@v1` 提供支持单范围 `Range`（`206 Partial Content`）与私有缓存头的受鉴权流接口，配合前端 `pdfjs-dist` 与 `IntersectionObserver` 视口 ±2 页窗口虚拟化渲染及 Canvas 及时回收，确保 100 页真实 PDF 在单机 `2 vCPU / 4 GiB` 环境下首屏快启与内存可控。
+
+决策问题：明确工作空间模块、分析子系统与问题模块在原版 PDF 分片流、归一化坐标透传与双模锚点校验中的写权与向后兼容边界
+绑定模块路径：MOD-SPACE@v1,MOD-ANALYZER@v1,MOD-ISSUE@v1
+关联边界规则：PR-02@v1,PR-03@v1,PR-07@v1
+```mermaid
+flowchart LR
+    S["MOD-SPACE@v1\n鉴权分片 PDF 流与版本守卫"] -->|"Range 206 原版 PDF 流"| U["前端原生 PDF 批注画布\n视口窗口虚拟化渲染"]
+    A["MOD-ANALYZER@v1\n视觉页 bbox 归一化透传"] -->|"normalized_bbox 只读投影"| S
+    A -->|"自动违规归一化坐标"| I["MOD-ISSUE@v1\n双模锚点校验与持久写者"]
+    U -->|"框选或划词 pdf_bbox 建 Issue"| I
+    I -->|"paragraph / pdf_bbox 双轨叠加"| U
+```
+
+### 契约 contracts/dto/pdf-bbox-anchor-v1.json
+```json
+{
+  "kind": "dto",
+  "owner_ref": "ADR-004@v1",
+  "rule_refs": ["PR-03@v1", "PR-07@v1"],
+  "body": {
+    "from_mod": "MOD-ANALYZER@v1",
+    "to_mod": "MOD-ISSUE@v1",
+    "public_entry": "app.modules.issues.anchor.validate_and_normalize_anchor",
+    "allowed_fields": [
+      "anchor_kind",
+      "version_id",
+      "run_id",
+      "page",
+      "bbox",
+      "normalized_bbox",
+      "quads",
+      "excerpt",
+      "paragraph_index",
+      "section",
+      "scope",
+      "fingerprint"
+    ],
+    "forbidden_imports": [
+      "app.modules.auth.router",
+      "app.modules.reviews",
+      "app.modules.tasks"
+    ],
+    "authoritative_writer": "MOD-ISSUE@v1 为 issues.anchor 与 issue_events.anchor 的唯一校验与写入者；MOD-ANALYZER@v1 仅输出只读视觉页坐标与 normalized_bbox 投影，不直接修改人工或自动 Issue 关系记录",
+    "error_map": {
+      "INVALID_ANCHOR_KIND": "anchor_kind 非 paragraph/pdf_bbox 时返回 HTTP 422",
+      "NON_PDF_BBOX": "对非 .pdf 版本提交 anchor_kind=pdf_bbox 时返回 HTTP 409",
+      "INVALID_PAGE_RANGE": "page 非正整数或超过 paper.page_count 时返回 HTTP 422",
+      "INVALID_BBOX_COORDS": "bbox 或 quads 含非有限数、越出 [0,1]、x0>=x1、y0>=y1 或 quads 超过 64 条时返回 HTTP 422",
+      "INVALID_EXCERPT": "excerpt 超过 120 字符或含 NUL 空字符时返回 HTTP 422",
+      "PARAGRAPH_NOT_FOUND": "显式提供 paragraph_index 但不存在于目标版本 IR 时返回 HTTP 422"
+    }
+  }
+}
+```
+
+## PR-07@v1 原生 PDF 鉴权分片流与归一化坐标批注边界承诺
+<a id="pr-07-v1"></a>
+状态：frozen
+依赖：REQ-010@v1,FLOW-006@v1,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
+承诺：原版 PDF 流读口强制执行工作空间角色归属鉴权、文件完整性校验与私有防嗅探响应头（`Cache-Control: private, max-age=3600`、`X-Content-Type-Options: nosniff`、`Accept-Ranges: bytes`），完整支持 `HEAD` 与单范围 `Range` 分片传输（`206 Partial Content`）；双模 `Issue.anchor` 100% 兼容既有 `paragraph` 锚点并严格校验 `pdf_bbox` 页码、归一化区间 `[0, 1]`、`quads` 与摘录边界，同时向前端透传自动违规 PDF 归一化坐标；前端以视口窗口虚拟化渲染大页数 PDF，严格隔离跨版本几何坐标，并在三档视口保持零横向溢出
+普通反例：未登录（401）、非 `.pdf` 版本（409）、非法或越界 `Range`（416）、非法 `pdf_bbox` 坐标/页码/摘录/段落索引（422）或过期 `run_id`（409）返回明确 4xx 拒绝（退出码 1）
+核心击穿：跨学生/非负责导师/教秘越权下载未提交草稿 PDF、学生创建人工批注成功、非法 `pdf_bbox` 入库、破坏既有 `paragraph` 锚点或 v2.0 回归、或跨版本伪造旧 `bbox` 对齐返回退出码 2
+缺证：双库服务、PDF 样本、前端渲染环境或探针配置缺失返回退出码 3
+
+## API-009@v1 原版 PDF 分片鉴权流与双模 pdf_bbox 批注扩展 API
+<a id="api-009-v1"></a>
+状态：frozen
+依赖：REQ-010@v1,FLOW-006@v1,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1,API-004@v1,ADR-004@v1,PR-02@v1,PR-03@v1,PR-07@v1
+
+在 100% 向后兼容既有 `API-003@v1`、`API-004@v1` 与工作空间问题接口的前提下，新增受鉴权原版 PDF 分片流读口（`GET`/`HEAD /source-pdf`），扩展人工创建 Issue 接口以支持 `anchor_kind = "pdf_bbox"`，并在自动 Issue 锚点与 PDF 渲染块读口补充归一化坐标 `normalized_bbox: {x0, y0, x1, y1}`，支撑前端原生 PDF 虚拟化阅读与双轨批注叠加。
+
+### 契约 contracts/api/workspaces-pdf-annotations-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-009@v1",
+  "rule_refs": ["PR-02@v1", "PR-03@v1", "PR-07@v1"],
+  "body": {
+    "operation": "GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/source-pdf | HEAD /api/v2/workspaces/{workspace_id}/versions/{version_id}/source-pdf | POST /api/v2/workspaces/{workspace_id}/issues (extended: anchor_kind=paragraph|pdf_bbox) | GET /api/v2/workspaces/{workspace_id}/issues (extended: normalized_bbox) | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/blocks (extended: normalized_bbox)",
+    "direction": "provider",
+    "request": {
+      "auth": "Bearer JWT（复用工作空间角色与教学归属鉴权：仅本人学生、所带导师或分配评审人可读；禁止跨学生、非负责导师与教秘读取未提交草稿；创建人工 Issue 仅限负责导师/评审人）",
+      "source_pdf_headers": {
+        "Range": "可选单段字节范围 bytes=<start>-<end> / bytes=<start>- / bytes=-<suffix>"
+      },
+      "create_manual_issue_paragraph": {
+        "anchor_kind": "paragraph（缺省默认，向后兼容 v2.0）",
+        "version_id": "uuid",
+        "run_id": "uuid",
+        "paragraph_index": "int",
+        "category": "内容|方法|逻辑|其他",
+        "title": "string (1..100)",
+        "body": "string (1..3000)"
+      },
+      "create_manual_issue_pdf_bbox": {
+        "anchor_kind": "pdf_bbox（仅限 .pdf 且已解析完成版本）",
+        "version_id": "uuid",
+        "run_id": "uuid",
+        "page": "int (1..page_count)",
+        "bbox": {"x0": "float [0,1)", "y0": "float [0,1)", "x1": "float (x0,1]", "y1": "float (y0,1]"},
+        "quads": "list[[x0,y0,x1,y1]]|null (最多 64 项，每项满足 0<=x0<x1<=1 且 0<=y0<y1<=1)",
+        "excerpt": "string|null (最多 120 字符，不含 NUL)",
+        "paragraph_index": "int|null（非空时须存在于目标版本 IR，可由图表/空白区留空）",
+        "category": "内容|方法|逻辑|其他",
+        "title": "string (1..100)",
+        "body": "string (1..3000)"
+      }
+    },
+    "response": {
+      "source_pdf_200": "application/pdf 完整字节流，固定响应头 Accept-Ranges: bytes、Content-Length、Cache-Control: private, max-age=3600、X-Content-Type-Options: nosniff、Content-Disposition: inline; filename*=UTF-8''...",
+      "source_pdf_206": "application/pdf 分片字节流，附精确 Content-Range: bytes <start>-<end>/<total>、Content-Length 与上述安全/私有缓存响应头",
+      "source_pdf_head": "200 OK 空响应体，携带完整 Content-Length 与 Accept-Ranges: bytes 等响应头供 pdfjs-dist 初始化分片范围",
+      "issue_anchor_pdf_bbox": {
+        "anchor_kind": "pdf_bbox",
+        "version_id": "uuid",
+        "run_id": "uuid",
+        "page": "int",
+        "bbox": {"x0": "float", "y0": "float", "x1": "float", "y1": "float"},
+        "quads": "list[[x0,y0,x1,y1]]",
+        "excerpt": "string",
+        "paragraph_index": "int|null",
+        "section": "string|null"
+      },
+      "issue_anchor_auto_extension": "保留全部既有字段，PDF 违规含有效坐标时补充 normalized_bbox: {x0, y0, x1, y1} | null",
+      "blocks_item_extension": "保留既有 bbox（pt 数组），PDF 渲染块补充 normalized_bbox: {x0, y0, x1, y1} | null"
+    },
+    "error_semantics": {
+      "401": "未认证或令牌失效",
+      "403": "跨学生、非负责导师、教秘越权访问未提交草稿 PDF 或学生尝试创建人工批注 Issue",
+      "404": "工作空间或有效版本不存在",
+      "409": "非 .pdf 版本请求 source-pdf 或提交 pdf_bbox、版本未解析完成、run_id 过期，或原件 PDF 磁盘缺失/SHA-256 校验失败",
+      "416": "Range 头语法非法或字节区间越界（附 Content-Range: bytes */<total>）",
+      "422": "anchor_kind 非法、页码越界、bbox/quads 越界或倒置或含非有限数、excerpt 超 120 字或含 NUL、paragraph_index 不存在于所选版本"
+    },
+    "compatible_with": ["v2-s0.5", "v2-issues"]
+  }
+}
+```
