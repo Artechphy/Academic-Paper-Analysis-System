@@ -13,10 +13,12 @@
       "backend/tests/test_reviews.py",
       "backend/tests/test_run_history.py",
       "backend/tests/test_s3_lifecycle.py",
+      "backend/tests/test_pdf_annotations.py",
       "scripts/check_collaboration.py",
       "scripts/check_materials.py",
       "scripts/check_reviews.py",
       "scripts/check_s3_lifecycle.py",
+      "scripts/check_v21_s1_pdf_annotator.py",
       "frontend/src/**",
       "docs/**",
       "harness/checks/**"
@@ -306,6 +308,66 @@
       "case": "spec-upgrade-rejudge",
       "rule": "PR-01@v1",
       "ref": "PR-01@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s1_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "pdf-range-stream-and-auth",
+      "rule": "PR-07@v1",
+      "ref": "API-009@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s1_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "pdf-bbox-anchor-and-compat",
+      "rule": "PR-07@v1",
+      "ref": "ADR-004@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s1_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "pdf-virtual-annotation-canvas",
+      "rule": "PR-07@v1",
+      "ref": "PR-07@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s1_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "ui-pdf-annotator-tokens",
+      "rule": "PR-UI-01@v1",
+      "ref": "PR-UI-01@v1",
       "tier": "core"
     }
   ],

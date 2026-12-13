@@ -20,6 +20,7 @@ updated_at: "2026-12-10"
 | S2 | 学生正式交付固化快照、导师连续队列终评与教秘看板自动汇总导出 | 2 | 2 | DONE |
 | S3 | 规范升版免重传重判、逾期宽限与三角色统一办事首页收敛 | 1 | 1 | DONE |
 | S6 | S3 关联验收：规范升版发布新快照、展示差异并对未交稿免重传重判 | 1 | 1 | DONE |
+| S7 | V2.1-S1 原生 PDF 分片阅读、归一化 pdf_bbox 双轨批注与虚拟化画布双向联动 | 4 | 4 | DONE |
 
 ## 当前实建 UML
 
@@ -151,5 +152,20 @@ flowchart LR
 <summary>闭片记录</summary>
 
 `{"build_id":"build-db3449ff3be3a1e29c93af0619708fcb9b294e7f3f2dffbffe14318d61600203","evidence":["run-be8e81e56ac14d4b9e05e1dbd2a7a6a9"],"slice":"S6","spec_rev":"eb68576cf74b52749a17440b816504979d0ad3f0d979c7ae90dd51b0c12dcc4d","untested":[]}`
+
+</details>
+
+<!-- HARNESS:COMPLETE S7 -->
+### S7
+
+- 用户可见能力：V2.1-S1 原生 PDF 分片阅读、归一化 pdf_bbox 双轨批注与虚拟化画布双向联动
+- 本轮问题与处理：按固定分母核对闭片条件。
+- 证据：run-752ac41ce3b14c6dba46e04f1a5357c2, run-9a3b0b144049446b97a33484e32efad9, run-a6cf2660ee074aad91a734f756003858, run-b359d7f204fb4af99d334d5e768659ee
+- 下一步：在候选树提交并复核证据。
+
+<details>
+<summary>闭片记录</summary>
+
+`{"build_id":"build-25ee02a67fc8b44b3fb9e31fe269bb22b973cc805e52471bbc5ff067cafdcff6","evidence":["run-752ac41ce3b14c6dba46e04f1a5357c2","run-9a3b0b144049446b97a33484e32efad9","run-a6cf2660ee074aad91a734f756003858","run-b359d7f204fb4af99d334d5e768659ee"],"slice":"S7","spec_rev":"636678a68ded4ae6e721e861f7cafb058059ed71df61145a69d9640e45d8528b","untested":[]}`
 
 </details>
