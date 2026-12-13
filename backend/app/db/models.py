@@ -452,3 +452,64 @@ class IssueEvent(Base):
     remaining: Mapped[int | None] = mapped_column(Integer)
     anchor: Mapped[dict[str, Any]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FormalSubmission(Base):
+    __tablename__ = "formal_submissions"
+    __table_args__ = (
+        CheckConstraint("sequence >= 1", name="ck_formal_submissions_sequence"),
+        CheckConstraint("file_ext IN ('docx', 'pdf')", name="ck_formal_submissions_file_ext"),
+        UniqueConstraint("workspace_id", "sequence", name="uq_formal_submission_sequence"),
+        UniqueConstraint("workspace_id", "version_id", "confirmation", name="uq_formal_submission_confirmation"),
+        Index("ix_formal_submissions_task_workspace", "task_id", "workspace_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("paper_workspaces.id"), index=True)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"), index=True)
+    student_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    sequence: Mapped[int] = mapped_column(Integer)
+    version_id: Mapped[UUID] = mapped_column(ForeignKey("paper_versions.id"))
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("check_runs.id"))
+    spec_snapshot_id: Mapped[UUID] = mapped_column(ForeignKey("spec_snapshots.id"))
+    confirmation: Mapped[str] = mapped_column(CHAR(64))
+    file_name: Mapped[str] = mapped_column(String(255))
+    file_ext: Mapped[str] = mapped_column(String(16))
+    file_size: Mapped[int] = mapped_column(BigInteger)
+    sha256: Mapped[str] = mapped_column(CHAR(64))
+    is_overdue: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    submitted_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FinalReview(Base):
+    __tablename__ = "final_reviews"
+    __table_args__ = (
+        CheckConstraint("status IN ('draft', 'submitted')", name="ck_final_reviews_status"),
+        CheckConstraint(
+            "verdict IS NULL OR verdict IN ('approved', 'revision_requested', 'rejected')",
+            name="ck_final_reviews_verdict",
+        ),
+        CheckConstraint(
+            "status = 'draft' OR (verdict IS NOT NULL AND submitted_at IS NOT NULL)",
+            name="ck_final_reviews_submitted_verdict",
+        ),
+        UniqueConstraint("submission_id", name="uq_final_review_submission"),
+        Index("ix_final_reviews_task_reviewer", "task_id", "reviewer_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("paper_workspaces.id"), index=True)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"), index=True)
+    submission_id: Mapped[UUID] = mapped_column(ForeignKey("formal_submissions.id"))
+    reviewer_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    status: Mapped[str] = mapped_column(String(16), server_default="draft")
+    verdict: Mapped[str | None] = mapped_column(String(24))
+    scores: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    weighted_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
+    comment: Mapped[str] = mapped_column(Text, server_default="")
+    excerpts: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
