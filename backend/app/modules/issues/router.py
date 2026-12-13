@@ -1,5 +1,5 @@
 """Workspace-scoped issue threads. Each action records the version actually reviewed."""
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.db.models import Issue, IssueEvent, PaperVersion, User
 from app.modules.auth.router import Actor, Database, require_role
+from app.modules.issues.anchor import AnchorValidationError, validate_and_normalize_anchor
 from app.modules.issues.service import record_event
 from app.modules.workspaces.router import _document_store, _version_for_actor, _workspace
 
@@ -28,7 +29,12 @@ class Basis(BaseModel):
 
 
 class ManualIssue(Basis):
-    paragraph_index: int
+    anchor_kind: Literal["paragraph", "pdf_bbox"] = "paragraph"
+    paragraph_index: int | None = None
+    page: int | None = None
+    bbox: dict[str, Any] | None = None
+    quads: list[Any] | None = None
+    excerpt: str | None = None
     category: Literal["内容", "方法", "逻辑", "其他"]
     title: str = Field(min_length=1, max_length=100)
     body: str = Field(min_length=1, max_length=3000)
@@ -87,11 +93,22 @@ def create_issue(workspace_id: UUID, data: ManualIssue, request: Request, actor:
             paragraphs = store.load_paragraphs_preview(paper.ir_doc_id)
     else:
         paragraphs = (paper.parsed_ir or {}).get("paragraphs", [])
-    p = next((p for p in paragraphs if p["index"] == data.paragraph_index), None)
-    if not p:
-        raise HTTPException(422, "段落不在所选版本中")
-    anchor = dict(version_id=str(version.id), run_id=str(run.id), paragraph_index=p["index"],
-                  page=p.get("page_no"), section=p.get("section_key"), excerpt=p["text"][:120])
+    try:
+        anchor = validate_and_normalize_anchor(
+            anchor_kind=data.anchor_kind,
+            version_id=version.id,
+            run_id=run.id,
+            file_ext=paper.file_ext,
+            page_count=paper.page_count,
+            paragraphs=paragraphs,
+            paragraph_index=data.paragraph_index,
+            page=data.page,
+            bbox=data.bbox,
+            quads=data.quads,
+            excerpt=data.excerpt,
+        )
+    except AnchorValidationError as exc:
+        raise HTTPException(exc.status_code, exc.detail) from exc
     issue = Issue(workspace_id=workspace_id, source="manual", status="open", title=data.title,
                   category=data.category, body=data.body, anchor=anchor)
     db.add(issue)

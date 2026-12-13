@@ -6,6 +6,7 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from app.db.models import Issue, IssueEvent
+from app.modules.issues.anchor import enrich_auto_anchor, page_dimensions_pt
 
 
 def record_event(db, issue, version, action, message="", actor=None):
@@ -24,7 +25,7 @@ def _points(document):
             if value and counts[value] == 1}
 
 
-def _groups(version, points, digest):
+def _groups(version, points, digest, page_dims, paragraph_bboxes):
     groups = {}
     occurrences = Counter()
     for entry in version.rulebook_summary:
@@ -32,6 +33,7 @@ def _groups(version, points, digest):
             continue
         anchor = next(iter(entry["representative_anchors"]), {}).copy()
         anchor.update(version_id=str(version.id), run_id=str(version.check_run_id), scope=entry["scope"])
+        enrich_auto_anchor(anchor, page_dims, paragraph_bboxes)
         key = entry["rule_code"]
         if entry["scope"] == "point":
             position = anchor.get("paragraph_index")
@@ -56,9 +58,14 @@ def sync_issues(db, version, result, digest):
     if result.parse_status != "success" or result.verdict == "error":
         return
     points = _points(result.parsed_ir)
+    page_dims = page_dimensions_pt(result.parsed_ir.page_setups) if result.parsed_ir.file_ext == "pdf" else {}
+    paragraph_bboxes = (
+        {p.index: (p.page_no, p.bbox) for p in result.parsed_ir.paragraphs if p.bbox is not None}
+        if page_dims else {}
+    )
     existing = {i.automatic_key: i for i in db.scalars(select(Issue).where(
         Issue.workspace_id == version.workspace_id, Issue.source == "auto"))}
-    for key, fields in _groups(version, points, digest).items():
+    for key, fields in _groups(version, points, digest, page_dims, paragraph_bboxes).items():
         issue = existing.pop(key, None)
         if issue is None:
             issue = Issue(workspace_id=version.workspace_id, automatic_key=key, source="auto")

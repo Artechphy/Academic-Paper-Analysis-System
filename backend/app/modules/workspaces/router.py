@@ -9,7 +9,9 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, Path as PathParam, Query, Request, Response, UploadFile
+from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
+from urllib.parse import quote
 from pymongo.errors import PyMongoError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -423,3 +425,106 @@ def version_asset(workspace_id: UUID, version_id: UUID, sha256: Annotated[str, P
         raise HTTPException(404, "渲染资产不存在")
     data, media_type = asset
     return Response(content=data, media_type=media_type, headers={"Cache-Control": "private, max-age=3600"})
+
+
+_SINGLE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$", re.IGNORECASE)
+_PDF_STREAM_CHUNK = 65536
+
+
+def _verify_source_pdf(paper) -> tuple[Path, int, dict[str, str]]:
+    if (paper.file_ext or "").lower() != "pdf":
+        raise HTTPException(409, "仅 PDF 版本支持原版 PDF 浏览")
+    source = Path(paper.storage_path)
+    hasher = sha256()
+    total = 0
+    try:
+        with source.open("rb") as handle:
+            while chunk := handle.read(262144):
+                hasher.update(chunk)
+                total += len(chunk)
+    except OSError as exc:
+        raise HTTPException(409, "原始 PDF 文件不可用，请重新上传") from exc
+    if hasher.hexdigest() != paper.sha256:
+        raise HTTPException(409, "原始 PDF 文件完整性校验失败")
+    encoded_name = quote(paper.file_name or "document.pdf", safe="")
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "private, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+        "Content-Disposition": f"inline; filename=\"document.pdf\"; filename*=UTF-8''{encoded_name}",
+    }
+    return source, total, headers
+
+
+def _parse_single_range(header_value: str, file_size: int) -> tuple[int, int] | None:
+    match = _SINGLE_RANGE_RE.fullmatch(header_value.strip())
+    if not match or file_size <= 0:
+        return None
+    raw_start, raw_end = match.groups()
+    if not raw_start and not raw_end:
+        return None
+    if not raw_start:
+        suffix = int(raw_end)
+        if suffix <= 0:
+            return None
+        return max(0, file_size - suffix), file_size - 1
+    start = int(raw_start)
+    if start >= file_size:
+        return None
+    if not raw_end:
+        return start, file_size - 1
+    end = int(raw_end)
+    if end < start:
+        return None
+    return start, min(end, file_size - 1)
+
+
+def _stream_file_slice(path: Path, start: int, length: int):
+    with path.open("rb") as handle:
+        handle.seek(start)
+        remaining = length
+        while remaining > 0:
+            chunk = handle.read(min(_PDF_STREAM_CHUNK, remaining))
+            if not chunk:
+                break
+            remaining -= len(chunk)
+            yield chunk
+
+
+@router.head("/workspaces/{workspace_id}/versions/{version_id}/source-pdf")
+def head_source_pdf(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database):
+    _, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    _, total, headers = _verify_source_pdf(paper)
+    return Response(status_code=200, media_type="application/pdf",
+                    headers=headers | {"Content-Length": str(total)})
+
+
+@router.get("/workspaces/{workspace_id}/versions/{version_id}/source-pdf")
+def get_source_pdf(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
+    _, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    source, total, headers = _verify_source_pdf(paper)
+    range_header = request.headers.get("range")
+    if not range_header:
+        return StreamingResponse(
+            _stream_file_slice(source, 0, total),
+            status_code=200,
+            media_type="application/pdf",
+            headers=headers | {"Content-Length": str(total)},
+        )
+    parsed = _parse_single_range(range_header, total)
+    if parsed is None:
+        return Response(
+            status_code=416,
+            headers=headers | {"Content-Range": f"bytes */{total}"},
+        )
+    start, end = parsed
+    length = end - start + 1
+    return StreamingResponse(
+        _stream_file_slice(source, start, length),
+        status_code=206,
+        media_type="application/pdf",
+        headers=headers | {
+            "Content-Range": f"bytes {start}-{end}/{total}",
+            "Content-Length": str(length),
+        },
+    )
