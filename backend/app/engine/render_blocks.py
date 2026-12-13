@@ -42,7 +42,19 @@ class _Asset:
         return sha256(self.data).hexdigest()
 
 
-def _block(paragraph, page, order, *, kind="paragraph", detail=None, text=None):
+def _normalize_box(bbox, width: float | None, height: float | None):
+    if not bbox or len(bbox) != 4 or not width or not height or width <= 0 or height <= 0:
+        return None
+    x0 = round(min(1.0, max(0.0, float(bbox[0]) / width)), 6)
+    y0 = round(min(1.0, max(0.0, float(bbox[1]) / height)), 6)
+    x1 = round(min(1.0, max(0.0, float(bbox[2]) / width)), 6)
+    y1 = round(min(1.0, max(0.0, float(bbox[3]) / height)), 6)
+    if not (0.0 <= x0 < x1 <= 1.0 and 0.0 <= y0 < y1 <= 1.0):
+        return None
+    return {"x0": x0, "y0": y0, "x1": x1, "y1": y1}
+
+
+def _block(paragraph, page, order, *, kind="paragraph", detail=None, text=None, page_size=None):
     level = re.fullmatch(r"section_l(\d+)_heading", paragraph.role)
     heading = int(level[1]) if level else 1 if paragraph.role in {
         "section_heading", "chapter_heading", "cover_title", "cover_title_en",
@@ -54,11 +66,13 @@ def _block(paragraph, page, order, *, kind="paragraph", detail=None, text=None):
         fields["caption_bbox"] = caption["bbox"]
         fields["caption_page_no"] = caption["page_no"]
         fields["caption_number"] = caption["number"]
+    width, height = page_size if page_size else (None, None)
     return {
         "kind": kind, "order": order, "page_no": page, "paragraph_index": paragraph.index,
         "section_key": paragraph.section_key, "text": paragraph.text if text is None else text,
         "is_heading": heading is not None, "heading_level": heading, "role": paragraph.role,
         "alignment": paragraph.alignment, "bbox": list(paragraph.bbox) if paragraph.bbox else None,
+        "normalized_bbox": _normalize_box(paragraph.bbox, width, height),
         "caption": caption["text"] if caption else None,
         "table": fields if kind == "table" else None,
         "figure": fields if kind == "figure" else None,
@@ -449,7 +463,8 @@ def _pdf_blocks(data, ir):
                     detail.update(asset_fields(asset, assets, clip=clip))
                 elif p.in_table or p.in_figure:
                     continue
-                blocks.append(_block(p, page_no, len(blocks), kind=kind, detail=detail))
+                blocks.append(_block(p, page_no, len(blocks), kind=kind, detail=detail,
+                                     page_size=(page.rect.width, page.rect.height)))
     return blocks, assets
 
 

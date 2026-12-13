@@ -144,10 +144,13 @@ class DocumentStore:
         return artifact
 
     def save_render_blocks(self, sha256, blocks, page_count, pages, block_counts, *, file_ext=None, pagination_source=None):
-        schema = "v2" if file_ext == "docx" else "v1"
-        if schema == "v2":
+        if file_ext == "docx":
             # Office availability/fonts may change the preview while the source IR stays the same.
-            schema += "-" + _digest(blocks)[:16]
+            schema = "v2-" + _digest(blocks)[:16]
+        elif file_ext == "pdf":
+            schema = "v2"
+        else:
+            schema = "v1"
         render_id = _content_id("render", sha256, schema)
         summary = render_summary(render_id, page_count, pages, block_counts)
         if file_ext == "docx":
