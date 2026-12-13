@@ -10,9 +10,11 @@
       "backend/app/**",
       "backend/alembic/**",
       "backend/tests/test_collaboration.py",
+      "backend/tests/test_reviews.py",
       "backend/tests/test_run_history.py",
       "scripts/check_collaboration.py",
       "scripts/check_materials.py",
+      "scripts/check_reviews.py",
       "frontend/src/**",
       "docs/**",
       "harness/checks/**"
@@ -243,6 +245,51 @@
       "rule": "PR-02@v1",
       "ref": "REQ-004@v1",
       "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/reviews_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "formal-submission-snapshot",
+      "rule": "PR-04@v1",
+      "ref": "PR-04@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/reviews_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "continuous-review-queue",
+      "rule": "PR-04@v1",
+      "ref": "PR-04@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/reviews_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "secretary-realtime-export",
+      "rule": "PR-04@v1",
+      "ref": "PR-04@v1",
+      "tier": "core"
     }
   ],
   "enabled_capabilities": [],
@@ -254,7 +301,8 @@
         "MOD-AUTH",
         "MOD-TASK",
         "MOD-SPACE",
-        "MOD-ISSUE"
+        "MOD-ISSUE",
+        "MOD-REVIEW"
       ],
       "inputs": [
         "backend/app/api/v2/router.py"
@@ -271,10 +319,7 @@
     "MOD-ANALYZER@v1": "backend/app/engine",
     "MOD-AUTH@v1": "backend/app/modules/auth",
     "MOD-ISSUE@v1": "backend/app/modules/issues",
-    "MOD-REVIEW@v1": {
-      "path": "backend/app/modules/reviews",
-      "state": "planned"
-    },
+    "MOD-REVIEW@v1": "backend/app/modules/reviews",
     "MOD-SPACE@v1": "backend/app/modules/workspaces",
     "MOD-TASK@v1": "backend/app/modules/tasks"
   },

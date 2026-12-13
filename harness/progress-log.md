@@ -17,14 +17,15 @@ updated_at: "2026-12-10"
 | S4 | 上传论文后 WORM 写入 MongoDB Split（IR/产物/多态块）与本地渲染资产并提交 PG 指针，前端按页渲染正文/表格/插图并联动高亮 | 4 | 4 | DONE |
 | S1 | 统一任务资料获取与自动纠错/导师人工 Issue 双轨并行闭环 | 2 | 2 | DONE |
 | S5 | S1 关联验收：学生在任务内集中查阅与下载资料 | 1 | 1 | DONE |
+| S2 | 学生正式交付固化快照、导师连续队列终评与教秘看板自动汇总导出 | 2 | 2 | DONE |
 
 ## 当前实建 UML
 
 > 闭片时就地刷新；实线=已跑通并绑定真实路径，虚线=占位/待建。纯内部重构不改图。
 
-决策问题：记录 S1 实建协作架构（PG 18 关系主库 + MongoDB 7.0 Split 文档库 + 本地内容寻址渲染资产与前端按页多态画布已贯通，自动复检与师生讨论已接入，终评留待 S2）
-绑定模块路径：MOD-AUTH@v1=backend/app/modules/auth,MOD-TASK@v1=backend/app/modules/tasks,MOD-SPACE@v1=backend/app/modules/workspaces,MOD-ANALYZER@v1=backend/app/engine,MOD-ISSUE@v1=backend/app/modules/issues
-关联边界规则：PR-01@v1,PR-02@v1,PR-03@v1,PR-05@v1,PR-06@v1,PR-UI-01@v1
+决策问题：记录 S2 实建终评与汇总架构（PG 18 不可变正式交付与终评表 + MongoDB 7.0 Split + 导师连续终评队列 + 教秘单一事实源实时看板与 CSV/XLSX 导出已贯通，规范升版与宽限留待 S3）
+绑定模块路径：MOD-AUTH@v1=backend/app/modules/auth,MOD-TASK@v1=backend/app/modules/tasks,MOD-SPACE@v1=backend/app/modules/workspaces,MOD-ANALYZER@v1=backend/app/engine,MOD-ISSUE@v1=backend/app/modules/issues,MOD-REVIEW@v1=backend/app/modules/reviews
+关联边界规则：PR-01@v1,PR-02@v1,PR-03@v1,PR-04@v1,PR-05@v1,PR-06@v1,PR-UI-01@v1
 ```mermaid
 flowchart LR
     AUTH["MOD-AUTH@v1 (backend/app/modules/auth)"] --> TASK["MOD-TASK@v1 (backend/app/modules/tasks)"]
@@ -33,7 +34,7 @@ flowchart LR
     ANALYZER --> MONGO["MongoDB 7.0 Split (backend/app/db/mongo_store.py)"]
     ANALYZER --> ASSETS["本地内容寻址资产 (backend/storage/render_assets)"]
     SPACE --> ISSUE["MOD-ISSUE@v1 (backend/app/modules/issues)"]
-    ISSUE -.-> REVIEW["MOD-REVIEW@v1 (待建·S2)"]
+    ISSUE --> REVIEW["MOD-REVIEW@v1 (backend/app/modules/reviews)"]
 ```
 
 ## 分切片完成日志
@@ -103,5 +104,20 @@ flowchart LR
 <summary>闭片记录</summary>
 
 `{"build_id":"build-7a016d6872148cf3eaeaf300a463bc8135222dd23466559685b8fd474a6918b6","evidence":["run-6d6086a881cb49758a6a4b9a3eef783d"],"slice":"S5","spec_rev":"030b484d6f5fe0f17c53abd25c52b65be30f850cf4e56d4f7ce71d64ac721db7","untested":[]}`
+
+</details>
+
+<!-- HARNESS:COMPLETE S2 -->
+### S2
+
+- 用户可见能力：学生正式交付固化快照、导师连续队列终评与教秘看板自动汇总导出
+- 本轮问题与处理：按固定分母核对闭片条件。
+- 证据：run-1a976b2d1d314a7b8f969165068cd7da, run-fb9bfbf81f4e4899a104e3cb5e864bae
+- 下一步：在候选树提交并复核证据。
+
+<details>
+<summary>闭片记录</summary>
+
+`{"build_id":"build-9b129184ca32eae2d36a7d82ca1ba2de2d12370a6b39c33218396d67e9586520","evidence":["run-1a976b2d1d314a7b8f969165068cd7da","run-fb9bfbf81f4e4899a104e3cb5e864bae"],"slice":"S2","spec_rev":"d39e39cdeba183aa74910778748ccace7ba3c64c915f1117c3613e596837c4b7","untested":[]}`
 
 </details>

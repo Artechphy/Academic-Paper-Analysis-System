@@ -36,7 +36,7 @@ def collect(path, parent="", router="router"):
             if ast.unparse(decorator.func.value) != router:
                 continue
             owner = {"auth": "MOD-AUTH", "tasks": "MOD-TASK", "workspaces": "MOD-SPACE",
-                     "issues": "MOD-ISSUE"}[path.parent.name]
+                     "issues": "MOD-ISSUE", "reviews": "MOD-REVIEW"}[path.parent.name]
             if owner != request["module"]:
                 continue
             method = decorator.func.attr.upper()
@@ -52,11 +52,14 @@ if __name__ == "__main__":
     request = json.load(sys.stdin)
     try:
         routes = [item for source in request["inputs"] for item in collect(Path(source))]
-        # A revision predating the issue module has no issue endpoints.
+        # Revisions predating newer modules have no endpoints for those modules.
         before_issues = (request["module"] == "MOD-ISSUE"
                          and request["inputs"] == ["backend/app/api/v2/router.py"]
                          and not Path("backend/app/modules/issues/router.py").exists())
-        if not routes and not before_issues:
+        before_reviews = (request["module"] == "MOD-REVIEW"
+                          and request["inputs"] == ["backend/app/api/v2/router.py"]
+                          and not Path("backend/app/modules/reviews/router.py").exists())
+        if not routes and not (before_issues or before_reviews):
             raise ValueError("No FastAPI routes")
     except (ValueError, OSError, KeyError, SyntaxError, TypeError, IndexError, RecursionError) as error:
         print(json.dumps(dict(exit=3, coverage=[], symbols=[], unresolved=[str(error)])))

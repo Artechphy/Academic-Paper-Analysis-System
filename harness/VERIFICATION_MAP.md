@@ -22,9 +22,9 @@
 | AC-06 导师创建定位 Issue、学生看到并回复 | `manual-issue-parallel`（部分） | `mnt-todo-new-issue` | S1 已通过，导师自正文提问，学生打开讨论后回复。[实测](../report/p1/collaboration.md) |
 | AC-07 双轨并行，等待回复时照常改稿 | `manual-issue-parallel` | `stu-ws-filter-track`、`mnt-todo-new-issue` | S1 已通过，学生请求复核 v2 后上传 v3。[实测](../report/p1/collaboration.md) |
 | AC-08 复检关闭自动 Issue，人工 Issue 由导师关闭 | `auto-issue-dedup-and-reopen`、`manual-issue-parallel` | `stu-ws-upload-dialog`（上传入口） | S1 已通过，导师查看 v2 后关闭，双方刷新回看 v1。[实测](../report/p1/collaboration.md) |
-| AC-09 正式交付不可变，后续草稿隔离 | `formal-submission-snapshot` | `stu-ws-submit-dialog` | S2 开放。历史交付与后续草稿的运行对照待做。 |
-| AC-10 连续终评一次保存到下一篇 | `continuous-review-queue` | `mnt-todo-enter-review`、`mnt-rev-quote-excerpt`、`mnt-rev-score-dimension`、`mnt-rev-save-next` | S2 开放。真实队列流转与草稿恢复待做。 |
-| AC-11 教秘实时看板与导出同口径 | `secretary-realtime-export` | `sec-board-filter-pending`、`sec-board-export-csv` | S2 基本流已列；范围关联待核。 |
+| AC-09 正式交付不可变，后续草稿隔离 | `formal-submission-snapshot` | `stu-ws-submit-dialog` | S2 已通过，不可变快照、独立原件存储与后续草稿隔离已实测。[实测](../report/p2/reviews.md) |
+| AC-10 连续终评一次保存到下一篇 | `continuous-review-queue` | `mnt-todo-enter-review`、`mnt-rev-quote-excerpt`、`mnt-rev-score-dimension`、`mnt-rev-save-next` | S2 已通过，草稿刷新恢复、EX-05 重交保留草稿与一键保存进入下一篇已实测。[实测](../report/p2/reviews.md) |
+| AC-11 教秘实时看板与导出同口径 | `secretary-realtime-export` | `sec-board-filter-pending`、`sec-board-export-csv` | 后端与浏览器 CSV/XLSX 导出同口径已实测，REQ-008 闭片验收随 S3 绑定。[实测](../report/p2/reviews.md) |
 | AC-12 损坏文件、升版重判、草稿刷新、Issue 重开 | `analyze-and-parse-error`、`spec-upgrade-rejudge`、`continuous-review-queue`、`auto-issue-dedup-and-reopen` | `stu-ws-sim-parse-error`、`sec-spec-upgrade-dialog`、`mnt-rev-score-dimension`（暂存） | S0 证据覆盖错误与上一有效版本保留，已有 Issue 不被清空仍待联测。S4 的 IR 重判等价性提供技术依据，任务升版、历史正式交付、刷新恢复和 Issue 重开仍缺正式证据。 |
 | AC-13 学生、导师、教秘资源权限 | `role-isolation`、`polymorphic-blocks-and-asset-auth` | — | S0 覆盖工作空间和草稿隔离，S4 覆盖块与资产读口。Issue、终评、教秘篡改评审结果的禁止路径仍待产品闭环验证。 |
 
