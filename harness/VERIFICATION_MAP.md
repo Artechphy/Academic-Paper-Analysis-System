@@ -24,9 +24,9 @@
 | AC-08 复检关闭自动 Issue，人工 Issue 由导师关闭 | `auto-issue-dedup-and-reopen`、`manual-issue-parallel` | `stu-ws-upload-dialog`（上传入口） | S1 已通过，导师查看 v2 后关闭，双方刷新回看 v1。[实测](../report/p1/collaboration.md) |
 | AC-09 正式交付不可变，后续草稿隔离 | `formal-submission-snapshot` | `stu-ws-submit-dialog` | S2 已通过，不可变快照、独立原件存储与后续草稿隔离已实测。[实测](../report/p2/reviews.md) |
 | AC-10 连续终评一次保存到下一篇 | `continuous-review-queue` | `mnt-todo-enter-review`、`mnt-rev-quote-excerpt`、`mnt-rev-score-dimension`、`mnt-rev-save-next` | S2 已通过，草稿刷新恢复、EX-05 重交保留草稿与一键保存进入下一篇已实测。[实测](../report/p2/reviews.md) |
-| AC-11 教秘实时看板与导出同口径 | `secretary-realtime-export` | `sec-board-filter-pending`、`sec-board-export-csv` | 后端与浏览器 CSV/XLSX 导出同口径已实测，REQ-008 闭片验收随 S3 绑定。[实测](../report/p2/reviews.md) |
-| AC-12 损坏文件、升版重判、草稿刷新、Issue 重开 | `analyze-and-parse-error`、`spec-upgrade-rejudge`、`continuous-review-queue`、`auto-issue-dedup-and-reopen` | `stu-ws-sim-parse-error`、`sec-spec-upgrade-dialog`、`mnt-rev-score-dimension`（暂存） | S0 证据覆盖错误与上一有效版本保留，已有 Issue 不被清空仍待联测。S4 的 IR 重判等价性提供技术依据，任务升版、历史正式交付、刷新恢复和 Issue 重开仍缺正式证据。 |
-| AC-13 学生、导师、教秘资源权限 | `role-isolation`、`polymorphic-blocks-and-asset-auth` | — | S0 覆盖工作空间和草稿隔离，S4 覆盖块与资产读口。Issue、终评、教秘篡改评审结果的禁止路径仍待产品闭环验证。 |
+| AC-11 教秘实时看板与导出同口径 | `secretary-realtime-export` | `sec-board-filter-pending`、`sec-board-export-csv` | S3 已闭片（`run-9a742ef3…`），后端与浏览器 CSV/XLSX 导出同口径已实测。[S2 实测](../report/p2/reviews.md) / [S3 实测](../report/p3/lifecycle.md) |
+| AC-12 损坏文件、升版重判、草稿刷新、Issue 重开 | `analyze-and-parse-error`、`spec-upgrade-rejudge`、`continuous-review-queue`、`auto-issue-dedup-and-reopen` | `stu-ws-sim-parse-error`、`sec-spec-upgrade-dialog`、`mnt-rev-score-dimension`（暂存） | S6 已闭片（`run-be8e81e5…`），损坏文件、规范升版免重传重判与旧快照保留、草稿刷新恢复及 Issue 重开均已通过隔离双库与真实 Chromium 实测。[S3 实测](../report/p3/lifecycle.md) / [P4 清点](../report/p4/regression-checklist.md) |
+| AC-13 学生、导师、教秘资源权限 | `role-isolation`、`polymorphic-blocks-and-asset-auth` | — | 已覆盖工作空间、渲染块与资产、Issue 权限、终评权与独立评审人、教秘草稿隔离、换导师权属切换与学生端独立 DOCX 辅助工具 403 拦截。[P4 清点](../report/p4/regression-checklist.md) |
 
 其余原型交互也保留在各自的设计边界内。以下四项与表中出现的 17 个不同 ID 合为清单的 21 项。
 
@@ -43,11 +43,11 @@
 
 | 决策 | 工程条款和待核项 |
 | --- | --- |
-| D-01 提交软约束和逾期宽限 | [REQ-007](../docs/REQUIREMENT.md#req-007-v1)、[FLOW-005](../docs/FLOW.md#flow-005-v1)。宽限、确认页错误数和人工 Issue 数、审计缺正式运行证据；现有 `formal-submission-snapshot` 主要覆盖不可变交付。 |
-| D-02 单层退回重交 | [REQ-007](../docs/REQUIREMENT.md#req-007-v1)、[FLOW-004](../docs/FLOW.md#flow-004-v1)。S3 备用流已列，须观察历史评审、重交和重新入队。 |
-| D-03 Phase 5 独立 DOCX 辅助工具 | [REQ-005](../docs/REQUIREMENT.md#req-005-v1)的排除范围、[旧规格](../PHASE5_SPEC.md)和[旧能力记录](../PRD.md#legacy-analysis)。现有 S0/S4 摘要缺正式学生入口的观察证据。 |
-| D-04 导师兼任终评 | [REQ-007](../docs/REQUIREMENT.md#req-007-v1)。独立 `reviewer` 预留见条款，正式分配和终评联测待完成。 |
-| D-05 升版免重传、历史依据保留 | [REQ-002](../docs/REQUIREMENT.md#req-002-v1)、[PR-01](../docs/DESIGN.md#pr-01-v1)、[FLOW-005](../docs/FLOW.md#flow-005-v1)。S0 有旧快照不变，S4 有 IR 重建重判，产品升版链路见 `spec-upgrade-rejudge`。 |
+| D-01 提交软约束和逾期宽限 | [REQ-007](../docs/REQUIREMENT.md#req-007-v1)、[FLOW-005](../docs/FLOW.md#flow-005-v1)。S2/S3 已实测确认页未解决 Error 与人工 Issue 展示、逾期默认拒绝、按人宽限授与/撤销、`is_overdue=true` 强制标记及审计日志。 |
+| D-02 单层退回重交 | [REQ-007](../docs/REQUIREMENT.md#req-007-v1)、[FLOW-004](../docs/FLOW.md#flow-004-v1)。S2/S3 已实测退回保留历史终评记录、解锁重交产生 `#2` 并自动回到终评队列。 |
+| D-03 Phase 5 独立 DOCX 辅助工具 | [REQ-005](../docs/REQUIREMENT.md#req-005-v1)的排除范围、[旧规格](../PHASE5_SPEC.md)和[旧能力记录](../PRD.md#legacy-analysis)。S3 已落地学生端 `.docx` 独立辅助修订入口（`/docx-assistant`），实测本人隔离、不改原版与显式导入新版本。 |
+| D-04 导师兼任终评 | [REQ-007](../docs/REQUIREMENT.md#req-007-v1)。S2/S3 已实测默认导师终评、独立 `reviewer` 权限隔离与换导师权属切换。 |
+| D-05 升版免重传、历史依据保留 | [REQ-002](../docs/REQUIREMENT.md#req-002-v1)、[PR-01](../docs/DESIGN.md#pr-01-v1)、[FLOW-005](../docs/FLOW.md#flow-005-v1)。S6（`spec-upgrade-rejudge`，`run-be8e81e5…`）已实测发布新快照、差异对比、单篇/批量免重传重判与历史交付旧快照留存。 |
 | D-06 本地账号和班级邀请码或名单 | [REQ-001](../docs/REQUIREMENT.md#req-001-v1)、[API-001](../docs/DESIGN.md#api-001-v1)和 S0 的 `independent-class`。 |
 | D-07 三角色现代 SaaS 工作台 | [PR-UI-01](../docs/DESIGN.md#pr-ui-01-v1)、[UI 契约](../docs/contracts/ui/frontend-v1.json)和[原型宪章](../prototype/CHARTER.md)。浏览器证据缺口见下节。 |
 

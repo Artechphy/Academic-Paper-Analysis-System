@@ -4,7 +4,7 @@
 
 **目标**　完成 PRD v2.0 的三角色教学闭环。先让学生和导师围绕同一篇论文完成一次真实改稿与复核，再接通正式交付、连续终评、教秘汇总和异常恢复。保留现有 React、FastAPI、PostgreSQL 18、MongoDB 7.0、文件资产与分析引擎。范围以 PRD §14.1、§16、§17 为准。
 
-**当前接力点**　2026-12-12 S2 / GAP-03 / REQ-007@v1 已闭片 DONE（构建 `build-9b129184…`，探针 `run-1a976b2d…`、`run-fb9bfbf8…`）。[P2 正式交付、连续终评与教秘汇总证据](report/p2/reviews.md)已落盘：0012 迁移与 `backend/app/modules/reviews` 完成，隔离双库后端 **263 通过 / 0 失败 / 0 跳过**，UI 预筛 0 违规，前端构建与四会话真实 Chromium 端到端（含 1440/768/390 三档视口与 CSV/XLSX 导出）通过，Harness 严格检查通过。下一步推进 **P3 · S3（GAP-04 / REQ-008@v1）**：规范升版免重传重判（P3.1）、逾期宽限与延期/归档审计（P3.2）、三角色统一待办首页与独立 DOCX 辅助入口（P3.3），并完成 REQ-008 / REQ-002 关联验收。无已知外部阻塞，未推送、部署或签认；`poc/` 保持未跟踪。
+**当前接力点**　2026-12-12 S3（`GAP-04` / `REQ-008@v1`，探针 `run-9a742ef3…`）与关联验收 S6（`GAP-07` / `REQ-002@v1`，探针 `run-be8e81e5…`）均已闭片 DONE（构建 `build-db3449ff…`），全量 19/19 工程固定分母全部闭片。迁移头推进至 `0014_grace_and_task_audit`（含 `0013_spec_upgrades`、`0014_grace_and_task_audit`），隔离 PG 18.4 + MongoDB 7.0.43 后端全量 **268 通过 / 0 失败 / 0 跳过**，UI 预筛 **0 hard / 0 slop / 0 advisory**，前端构建、四会话真实 Chromium 端到端（含三角色待办首页与宽限看板三档视口截图）及 P4 30 并发 + 100 页真实 PDF 基线全部通过，Harness 严格检查通过。证据见 [P3 报告](report/p3/lifecycle.md) 与 [P4 回归清点](report/p4/regression-checklist.md)。待授权评审者签认与决定是否推送/远程 CI/部署；`poc/` 保持未跟踪。
 
 **接手须知**
 
@@ -15,13 +15,12 @@
 
 **本次暂停的恢复细节**
 
-- S2 拆分提交记录：迁移与模型 `c2812b4`（当前迁移头 `0012_reviews`）、`backend/app/modules/reviews` 后端与测试 `12c2413`、三角色前端与浏览器脚本 `fde3db6`、Harness 探针/接口快照/闭片与实测证据 `c8d4b6b`。详细运行记录见 [P2 报告](report/p2/reviews.md)。
-- 当前工作区无运行中的临时服务或容器，仅保留 `poc/` 未跟踪。复跑前依 P4 启动一次性 PostgreSQL 18 与 MongoDB 7.0（测试库与应用库分离，禁止连接共享实例）。
-- P3（S3 / `GAP-04` / `REQ-008@v1`）下一步按顺序推进：
-  1. 核对 `docs/` 中 `REQ-008@v1` 冻结闭包并执行 `harness bind S3`（注意 `secretary-realtime-export` 探针已在 `harness/config.json` 与 `harness/checks/reviews_probe.py` 登记，绑定 S3 后即可执行 `harness check PR-04@v1 --case secretary-realtime-export`）。
-  2. **P3.1 规范升版**：发布新规范快照与差异对比，支持对未交稿复用 MongoDB IR 单篇/批量免重传重判并刷新自动 Issue，已提交/已终评记录保留旧规范依据；并补齐 `REQ-002@v1` 的 `spec-upgrade-rejudge` 关联验收探针。
-  3. **P3.2 宽限与退回审计**：补齐任务延期/归档、按学生授予逾期宽限权限（宽限提交强制标 `is_overdue=true` 并保留审计轨迹）、换导师后现行权限与历史归属验证。
-  4. **P3.3 三角色统一待办首页与独立 DOCX 辅助入口**：按真实业务状态生成学生/导师/教秘待办事项，按 D-03 保留学生端 `.docx` 独立辅助修订入口并核对授权隔离；最后进入 P4 全量回归、性能基线（2 vCPU / 4 GiB）与验收清点。
+- S3 / S6 / P4 已在本地完成全部开发、迁移、探针闭片、真实 Chromium 端到端与 P4 基线实测，当前无活动切片（S0/S4/S1/S5/S2/S3/S6 均 DONE，19/19 固定分母全部通过）。详细运行记录与逐项清点见 [P3 报告](report/p3/lifecycle.md) 与 [P4 回归清点](report/p4/regression-checklist.md)。
+- 临时本地应用（uvicorn/Vite）与本机一次性 PostgreSQL 18.4 已停止，仅保留 `poc/` 未跟踪；如本机曾启动一次性 `paper_s3_mongo7` 容器，可在确认无需继续复测后执行 `docker stop paper_s3_mongo7` 清理。
+- 待人工确认与下一步：
+  1. 评审人员复核 [P3 报告](report/p3/lifecycle.md)、[P4 回归清点](report/p4/regression-checklist.md) 及三档视口截图并决定正式签认；
+  2. 获授权后推送分支触发远程 GitHub Actions（已补齐 `mongo:7.0` 双库测试与 `harness lint --strict`），或按需合入 `main` 执行生产部署；
+  3. 原生 PDF 实时批注与多轮盲审抽签按 PRD §14.2 规划留待 v2.1。
 
 **可直接发给下一次会话**
 

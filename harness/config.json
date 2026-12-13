@@ -12,9 +12,11 @@
       "backend/tests/test_collaboration.py",
       "backend/tests/test_reviews.py",
       "backend/tests/test_run_history.py",
+      "backend/tests/test_s3_lifecycle.py",
       "scripts/check_collaboration.py",
       "scripts/check_materials.py",
       "scripts/check_reviews.py",
+      "scripts/check_s3_lifecycle.py",
       "frontend/src/**",
       "docs/**",
       "harness/checks/**"
@@ -289,6 +291,21 @@
       "case": "secretary-realtime-export",
       "rule": "PR-04@v1",
       "ref": "PR-04@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/s3_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "spec-upgrade-rejudge",
+      "rule": "PR-01@v1",
+      "ref": "PR-01@v1",
       "tier": "core"
     }
   ],

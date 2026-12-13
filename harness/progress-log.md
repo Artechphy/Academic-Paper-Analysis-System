@@ -18,12 +18,14 @@ updated_at: "2026-12-10"
 | S1 | 统一任务资料获取与自动纠错/导师人工 Issue 双轨并行闭环 | 2 | 2 | DONE |
 | S5 | S1 关联验收：学生在任务内集中查阅与下载资料 | 1 | 1 | DONE |
 | S2 | 学生正式交付固化快照、导师连续队列终评与教秘看板自动汇总导出 | 2 | 2 | DONE |
+| S3 | 规范升版免重传重判、逾期宽限与三角色统一办事首页收敛 | 1 | 1 | DONE |
+| S6 | S3 关联验收：规范升版发布新快照、展示差异并对未交稿免重传重判 | 1 | 1 | DONE |
 
 ## 当前实建 UML
 
 > 闭片时就地刷新；实线=已跑通并绑定真实路径，虚线=占位/待建。纯内部重构不改图。
 
-决策问题：记录 S2 实建终评与汇总架构（PG 18 不可变正式交付与终评表 + MongoDB 7.0 Split + 导师连续终评队列 + 教秘单一事实源实时看板与 CSV/XLSX 导出已贯通，规范升版与宽限留待 S3）
+决策问题：记录 S3/S6 完整 v2.0 实建架构（PG 18 不可变规范升版/正式交付/终评/宽限审计表 + MongoDB 7.0 Split IR/产物/多态块 + 本地内容寻址资产 + 导师连续终评队列 + 教秘单一事实源看板导出 + 三角色统一待办首页与学生端隔离 DOCX 辅助入口）
 绑定模块路径：MOD-AUTH@v1=backend/app/modules/auth,MOD-TASK@v1=backend/app/modules/tasks,MOD-SPACE@v1=backend/app/modules/workspaces,MOD-ANALYZER@v1=backend/app/engine,MOD-ISSUE@v1=backend/app/modules/issues,MOD-REVIEW@v1=backend/app/modules/reviews
 关联边界规则：PR-01@v1,PR-02@v1,PR-03@v1,PR-04@v1,PR-05@v1,PR-06@v1,PR-UI-01@v1
 ```mermaid
@@ -119,5 +121,35 @@ flowchart LR
 <summary>闭片记录</summary>
 
 `{"build_id":"build-9b129184ca32eae2d36a7d82ca1ba2de2d12370a6b39c33218396d67e9586520","evidence":["run-1a976b2d1d314a7b8f969165068cd7da","run-fb9bfbf81f4e4899a104e3cb5e864bae"],"slice":"S2","spec_rev":"d39e39cdeba183aa74910778748ccace7ba3c64c915f1117c3613e596837c4b7","untested":[]}`
+
+</details>
+
+<!-- HARNESS:COMPLETE S3 -->
+### S3
+
+- 用户可见能力：规范升版免重传重判、逾期宽限与三角色统一办事首页收敛
+- 本轮问题与处理：按固定分母核对闭片条件。
+- 证据：run-9a742ef3cab44cee897de4e5bfc51dca
+- 下一步：在候选树提交并复核证据。
+
+<details>
+<summary>闭片记录</summary>
+
+`{"build_id":"build-db3449ff3be3a1e29c93af0619708fcb9b294e7f3f2dffbffe14318d61600203","evidence":["run-9a742ef3cab44cee897de4e5bfc51dca"],"slice":"S3","spec_rev":"e2bf201aeacc8d67406c11dd7078df8a242c1747dff4b4025cdee9ea371fb2a6","untested":[]}`
+
+</details>
+
+<!-- HARNESS:COMPLETE S6 -->
+### S6
+
+- 用户可见能力：S3 关联验收：规范升版发布新快照、展示差异并对未交稿免重传重判
+- 本轮问题与处理：按固定分母核对闭片条件。
+- 证据：run-be8e81e56ac14d4b9e05e1dbd2a7a6a9
+- 下一步：在候选树提交并复核证据。
+
+<details>
+<summary>闭片记录</summary>
+
+`{"build_id":"build-db3449ff3be3a1e29c93af0619708fcb9b294e7f3f2dffbffe14318d61600203","evidence":["run-be8e81e56ac14d4b9e05e1dbd2a7a6a9"],"slice":"S6","spec_rev":"eb68576cf74b52749a17440b816504979d0ad3f0d979c7ae90dd51b0c12dcc4d","untested":[]}`
 
 </details>

@@ -30,10 +30,12 @@ updated_at: "2026-12-06"
 <!-- HARNESS:SLOT:ID_GLOSSARY:START -->
 | REF | 声明 |
 | --- | --- |
+| REQ-002@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-002-v1) |
 | REQ-004@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-004-v1) |
 | REQ-005@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-005-v1) |
 | REQ-006@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-006-v1) |
 | REQ-007@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-007-v1) |
+| REQ-008@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-008-v1) |
 | REQ-009@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-009-v1) |
 <!-- HARNESS:SLOT:ID_GLOSSARY:END -->
 
@@ -42,27 +44,35 @@ updated_at: "2026-12-06"
 <!-- HARNESS:SLOT:TRACE:START -->
 | # | scope | standard | case | slice | batch | rule | task | run | assertion | acceptance | analysis | signoff | contract | gh | path |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | REQ-004@v1 | REQ-004@v1 | - | S5 | - | - | - | - | - | - | - | - | - | - | - |
-| 2 | REQ-005@v1 | REQ-005@v1 | - | S0 | - | - | - | - | - | - | - | - | - | - | - |
-| 3 | REQ-006@v1 | REQ-006@v1 | - | S1 | - | - | - | - | - | - | - | - | - | - | - |
-| 4 | REQ-007@v1 | REQ-007@v1 | - | S2 | - | - | - | - | - | - | - | - | - | - | - |
-| 5 | REQ-009@v1 | REQ-009@v1 | - | S4 | - | - | - | - | - | - | - | - | - | - | - |
+| 1 | REQ-002@v1 | REQ-002@v1 | - | S6 | - | - | - | - | - | - | - | - | - | - | - |
+| 2 | REQ-004@v1 | REQ-004@v1 | - | S5 | - | - | - | - | - | - | - | - | - | - | - |
+| 3 | REQ-005@v1 | REQ-005@v1 | - | S0 | - | - | - | - | - | - | - | - | - | - | - |
+| 4 | REQ-006@v1 | REQ-006@v1 | - | S1 | - | - | - | - | - | - | - | - | - | - | - |
+| 5 | REQ-007@v1 | REQ-007@v1 | - | S2 | - | - | - | - | - | - | - | - | - | - | - |
+| 6 | REQ-008@v1 | REQ-008@v1 | - | S3 | - | - | - | - | - | - | - | - | - | - | - |
+| 7 | REQ-009@v1 | REQ-009@v1 | - | S4 | - | - | - | - | - | - | - | - | - | - | - |
 
 | 反查字段 | 值 | 行 |
 | --- | --- | --- |
-| scope | REQ-004@v1 | 1 |
-| scope | REQ-005@v1 | 2 |
-| scope | REQ-006@v1 | 3 |
-| scope | REQ-007@v1 | 4 |
-| scope | REQ-009@v1 | 5 |
-| slice | S0 | 2 |
-| slice | S1 | 3 |
-| slice | S2 | 4 |
-| slice | S4 | 5 |
-| slice | S5 | 1 |
-| standard | REQ-004@v1 | 1 |
-| standard | REQ-005@v1 | 2 |
-| standard | REQ-006@v1 | 3 |
-| standard | REQ-007@v1 | 4 |
-| standard | REQ-009@v1 | 5 |
+| scope | REQ-002@v1 | 1 |
+| scope | REQ-004@v1 | 2 |
+| scope | REQ-005@v1 | 3 |
+| scope | REQ-006@v1 | 4 |
+| scope | REQ-007@v1 | 5 |
+| scope | REQ-008@v1 | 6 |
+| scope | REQ-009@v1 | 7 |
+| slice | S0 | 3 |
+| slice | S1 | 4 |
+| slice | S2 | 5 |
+| slice | S3 | 6 |
+| slice | S4 | 7 |
+| slice | S5 | 2 |
+| slice | S6 | 1 |
+| standard | REQ-002@v1 | 1 |
+| standard | REQ-004@v1 | 2 |
+| standard | REQ-005@v1 | 3 |
+| standard | REQ-006@v1 | 4 |
+| standard | REQ-007@v1 | 5 |
+| standard | REQ-008@v1 | 6 |
+| standard | REQ-009@v1 | 7 |
 <!-- HARNESS:SLOT:TRACE:END -->
