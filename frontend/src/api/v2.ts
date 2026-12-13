@@ -1,6 +1,7 @@
 import type {
   Account,
   BatchRejudgeResponse,
+  CreateIssuePayload,
   DashboardStageFilter,
   DocxAssistantSession,
   FinalReview,
@@ -245,12 +246,13 @@ export const apiV2 = {
   listIssues(workspaceId: string) {
     return request<WorkspaceIssue[]>(`/workspaces/${workspaceId}/issues`);
   },
-  createIssue(workspaceId: string, data: {
-    version_id: string; run_id: string; paragraph_index: number; category: string; title: string; body: string;
-  }) {
+  createIssue(workspaceId: string, data: CreateIssuePayload) {
     return request<WorkspaceIssue>(`/workspaces/${workspaceId}/issues`, {
       method: 'POST', body: JSON.stringify(data),
     });
+  },
+  sourcePdfUrl(workspaceId: string, versionId: string) {
+    return `/api/v2/workspaces/${workspaceId}/versions/${versionId}/source-pdf`;
   },
   issueEvent(workspaceId: string, id: string, version_id: string, run_id: string, action: IssueAction, message: string) {
     return request<WorkspaceIssue>(`/workspaces/${workspaceId}/issues/${id}/events`, {

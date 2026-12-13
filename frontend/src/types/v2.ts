@@ -221,6 +221,13 @@ export interface RenderFormulaDetail {
   asset_height?: number;
 }
 
+export interface NormalizedBbox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 export interface RenderBlock {
   block_id: string;
   kind: RenderBlockKind;
@@ -233,6 +240,7 @@ export interface RenderBlock {
   heading_level: number | null;
   caption: string | null;
   bbox: number[] | null;
+  normalized_bbox?: NormalizedBbox | null;
   table: RenderTableDetail | null;
   figure: RenderFigureDetail | null;
   formula: RenderFormulaDetail | null;
@@ -312,12 +320,41 @@ export interface TaskMaterials {
 }
 
 export interface IssueAnchor {
+  anchor_kind?: 'paragraph' | 'pdf_bbox';
   version_id: string;
   run_id: string;
   paragraph_index?: number | null;
   page?: number | null;
+  section?: string | null;
   excerpt?: string | null;
+  bbox?: NormalizedBbox | number[] | null;
+  normalized_bbox?: NormalizedBbox | null;
+  quads?: [number, number, number, number][];
 }
+
+export type CreateIssuePayload =
+  | {
+      anchor_kind?: 'paragraph';
+      version_id: string;
+      run_id: string;
+      paragraph_index: number;
+      category: string;
+      title: string;
+      body: string;
+    }
+  | {
+      anchor_kind: 'pdf_bbox';
+      version_id: string;
+      run_id: string;
+      page: number;
+      bbox: NormalizedBbox;
+      quads?: [number, number, number, number][];
+      excerpt?: string;
+      paragraph_index?: number | null;
+      category: string;
+      title: string;
+      body: string;
+    };
 
 export type IssueAction = 'comment' | 'request_review' | 'close' | 'reopen';
 export interface WorkspaceIssue {

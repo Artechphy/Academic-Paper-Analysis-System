@@ -52,6 +52,7 @@ import type {
   SpecTemplate,
   SpecTemplateDetail,
   VersionDetail,
+  WorkspaceIssue,
   WorkspaceSummary,
   IssueAnchor,
 } from './types/v2';
@@ -99,9 +100,14 @@ export default function App() {
   const [runRefresh, setRunRefresh] = useState(0);
   const [issueAnchor, setIssueAnchor] = useState<IssueAnchor | null>(null);
   const [draftIndex, setDraftIndex] = useState<number | null>(null);
+  const [workspaceIssues, setWorkspaceIssues] = useState<WorkspaceIssue[]>([]);
+  const [issuesRefresh, setIssuesRefresh] = useState(0);
+  const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
+  const [issueSelectTick, setIssueSelectTick] = useState(0);
   function setSelectedVersionId(id: string | null) {
     setIssueAnchor(null);
     setDraftIndex(null);
+    setActiveIssueId(null);
     selectVersion(id);
     setSelectedRunId(null);
   }
@@ -117,16 +123,40 @@ export default function App() {
       ? { version_id: versionDetail.id, run_id: versionDetail.run_id, paragraph_index: index } : null);
   }
 
-  function locateIssue(anchor: IssueAnchor) {
-    setSelectedVersionId(anchor.version_id);
-    setSelectedRunId(anchor.run_id);
+  function locateIssue(anchor: IssueAnchor, issueId?: string) {
+    if (anchor.version_id !== selectedVersionId) {
+      setSelectedVersionId(anchor.version_id);
+      setSelectedRunId(anchor.run_id);
+    } else if (anchor.run_id && anchor.run_id !== selectedRunId) {
+      setSelectedRunId(anchor.run_id);
+    }
     setActiveViolationId(null);
-    setIssueAnchor(anchor);
+    setActiveIssueId(issueId ?? null);
+    setIssueAnchor({ ...anchor });
     if (window.matchMedia('(max-width: 759px)').matches) setInspectorCollapsed(true);
+  }
+
+  function handleSelectPdfIssue(issue: WorkspaceIssue) {
+    setActiveViolationId(null);
+    setActiveIssueId(issue.id);
+    setIssueSelectTick((n) => n + 1);
+    setIssueAnchor({ ...issue.anchor });
+    setInspectorCollapsed(false);
+  }
+
+  function handlePdfIssueCreated(created: WorkspaceIssue) {
+    setWorkspaceIssues((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
+    setActiveViolationId(null);
+    setActiveIssueId(created.id);
+    setIssueSelectTick((n) => n + 1);
+    setIssueAnchor({ ...created.anchor });
+    setInspectorCollapsed(false);
+    setIssuesRefresh((n) => n + 1);
   }
 
   function selectViolation(id: string | null) {
     setIssueAnchor(null);
+    setActiveIssueId(null);
     setActiveViolationId(id);
   }
 
@@ -300,10 +330,28 @@ export default function App() {
     if (!activeWorkspaceId) {
       setSubmissions([]);
       setWorkspaceReviews([]);
+      setWorkspaceIssues([]);
+      setActiveIssueId(null);
       return;
     }
     loadWorkspaceDelivery(activeWorkspaceId);
   }, [activeWorkspaceId, loadWorkspaceDelivery]);
+
+  useEffect(() => {
+    if (!activeWorkspaceId) return;
+    let live = true;
+    apiV2
+      .listIssues(activeWorkspaceId)
+      .then((rows) => {
+        if (live) setWorkspaceIssues(rows);
+      })
+      .catch(() => {
+        if (live) setWorkspaceIssues([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [activeWorkspaceId, selectedVersionId, versionDetail?.run_id, issuesRefresh]);
 
   // Load version detail + auto-poll while pending/running
   useEffect(() => {
@@ -1049,6 +1097,10 @@ export default function App() {
               loadingVersion={loadingVersion}
               issueAnchor={issueAnchor}
               onDraft={draftAt}
+              issues={workspaceIssues}
+              activeIssueId={activeIssueId}
+              onSelectIssue={handleSelectPdfIssue}
+              onIssueCreated={handlePdfIssueCreated}
               canUpload={user.role === 'student'}
               submissions={submissions}
               workspaceReviews={workspaceReviews}
@@ -1209,8 +1261,17 @@ export default function App() {
           </div>
           <WorkspaceInspector
             key={activeWorkspace.id}
-            discussion={{ workspace: activeWorkspace, mentor: user.role === 'mentor', draftIndex,
-              onDraft: draftAt, onLocate: locateIssue }}
+            discussion={{
+              workspace: activeWorkspace,
+              mentor: user.role === 'mentor',
+              draftIndex,
+              onDraft: draftAt,
+              onLocate: locateIssue,
+              issues: workspaceIssues,
+              activeIssueId,
+              issueSelectTick,
+              onIssuesRefresh: () => setIssuesRefresh((n) => n + 1),
+            }}
             versionDetail={versionDetail}
             activeViolationId={activeViolationId}
             onSelectViolation={selectViolation}

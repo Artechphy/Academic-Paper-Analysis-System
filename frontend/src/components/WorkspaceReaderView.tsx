@@ -1,4 +1,5 @@
 import { IssuePanel, type DiscussionProps } from './IssuePanel';
+import { PdfAnnotationCanvas } from './PdfAnnotationCanvas';
 import { SubmissionHistorySection } from './SubmissionPanel';
 import { MaterialButton } from './TaskMaterials';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -28,12 +29,17 @@ import type {
   RenderImage,
   SpecSnapshot,
   VersionDetail,
+  WorkspaceIssue,
   WorkspaceSummary,
 } from '../types/v2';
 
 interface WorkspaceReaderViewProps {
   issueAnchor: IssueAnchor | null;
   onDraft: (index: number) => void;
+  issues: WorkspaceIssue[];
+  activeIssueId: string | null;
+  onSelectIssue: (issue: WorkspaceIssue) => void;
+  onIssueCreated: (issue: WorkspaceIssue) => void;
   workspace: WorkspaceSummary;
   snapshot: SpecSnapshot | null;
   selectedVersionId: string | null;
@@ -317,13 +323,43 @@ export function WorkspaceReaderView({
   onSelectViolation,
   issueAnchor,
   onDraft,
+  issues,
+  activeIssueId,
+  onSelectIssue,
+  onIssueCreated,
 }: WorkspaceReaderViewProps) {
   const paraRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const [readerMode, setReaderMode] = useState<'structured' | 'pdf'>('structured');
   const [kindFilter, setKindFilter] = useState<'all' | RenderBlockKind>('all');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [blocksPage, setBlocksPage] = useState<RenderBlocksPage | null>(null);
   const [loadingBlocks, setLoadingBlocks] = useState(false);
   const [blocksError, setBlocksError] = useState<string | null>(null);
+
+  const isPdfVersion = versionDetail?.file_ext === 'pdf';
+  const canAnnotatePdf =
+    !canUpload &&
+    Boolean(versionDetail) &&
+    versionDetail?.file_ext === 'pdf' &&
+    versionDetail?.analysis_status === 'completed' &&
+    versionDetail?.run_id === versionDetail?.current_run_id;
+
+  useEffect(() => {
+    if (!isPdfVersion) {
+      setReaderMode('structured');
+    }
+  }, [isPdfVersion, versionDetail?.id]);
+
+  useEffect(() => {
+    if (
+      isPdfVersion &&
+      issueAnchor &&
+      issueAnchor.version_id === versionDetail?.id &&
+      issueAnchor.anchor_kind === 'pdf_bbox'
+    ) {
+      setReaderMode('pdf');
+    }
+  }, [isPdfVersion, issueAnchor, versionDetail?.id]);
 
   function questionButton(index?: number | null) {
     if (canUpload || index == null || !versionDetail || versionDetail.run_id !== versionDetail.current_run_id) return null;
@@ -797,10 +833,64 @@ export function WorkspaceReaderView({
         </div>
       ) : loadingVersion && !versionDetail ? (
         <div className="empty-state">正在加载论文结构化正文与分析结果…</div>
+      ) : versionDetail && !isParseFailed && isPdfVersion && readerMode === 'pdf' ? (
+        <>
+          <div className="doc-pager" role="navigation" aria-label="论文阅读模式切换">
+            <div className="doc-pager-filters">
+              <button
+                type="button"
+                className="btn-subtle"
+                aria-pressed={false}
+                onClick={() => setReaderMode('structured')}
+              >
+                结构化阅读
+              </button>
+              <button
+                type="button"
+                className="btn-subtle"
+                aria-pressed={true}
+                onClick={() => setReaderMode('pdf')}
+              >
+                原生 PDF
+              </button>
+            </div>
+          </div>
+          <PdfAnnotationCanvas
+            workspaceId={workspace.id}
+            version={versionDetail}
+            issues={issues}
+            canAnnotate={canAnnotatePdf}
+            activeIssueId={activeIssueId}
+            focusAnchor={issueAnchor}
+            onSelectIssue={onSelectIssue}
+            onIssueCreated={onIssueCreated}
+            onNotify={onNotify}
+          />
+        </>
       ) : hasPolymorphicRender && versionDetail && !isParseFailed ? (
         <>
           <div className="doc-pager" role="navigation" aria-label="论文页码与块视图切换">
             <div className="doc-pager-filters">
+              {isPdfVersion && (
+                <>
+                  <button
+                    type="button"
+                    className="btn-subtle"
+                    aria-pressed={true}
+                    onClick={() => setReaderMode('structured')}
+                  >
+                    结构化阅读
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-subtle"
+                    aria-pressed={false}
+                    onClick={() => setReaderMode('pdf')}
+                  >
+                    原生 PDF
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 className="btn-subtle"
@@ -962,8 +1052,8 @@ export function WorkspaceInspector({
 }: WorkspaceInspectorProps) {
   const [tab, setTab] = useState<'rulebook' | 'violations' | 'issues'>('rulebook');
   useEffect(() => {
-    if (discussion.draftIndex !== null) setTab('issues');
-  }, [discussion.draftIndex]);
+    if (discussion.draftIndex !== null || discussion.activeIssueId) setTab('issues');
+  }, [discussion.draftIndex, discussion.activeIssueId, discussion.issueSelectTick]);
 
   if (!versionDetail) {
     return (
