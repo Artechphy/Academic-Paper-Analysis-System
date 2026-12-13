@@ -11,7 +11,10 @@ from pydantic import AwareDatetime, Field, JsonValue, StrictBool, model_validato
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.db.models import ClassGroup, PaperTask, PaperWorkspace, RuleItem, RuleSet, SpecSnapshot
+from app.db.models import (
+    CheckRun, ClassGroup, FormalSubmission, PaperTask, PaperVersion, PaperWorkspace, RuleItem, RuleSet, SpecSnapshot,
+    TaskSpecUpgrade,
+)
 from app.modules.auth.router import Actor, Database, RequestModel, active_student_classes, require_role
 from app.schemas.rules import (
     DegreeLevel, RuleItemResponse, RuleItemUpdate, RuleSetCreate, RuleSetDetail, RuleSetResponse, validate_rule_params,
@@ -213,8 +216,44 @@ def get_snapshot(snapshot_id: UUID, actor: Actor, db: Database):
         raise HTTPException(404, "规范快照不存在")
     if actor.role != "secretary":
         groups, claimed = _access_context(db, actor)
-        tasks = db.scalars(select(PaperTask).where(PaperTask.active_spec_snapshot_id == snapshot_id))
-        if not any(_task_visible(task, actor, groups, claimed) for task in tasks):
+        task_ids = set(db.scalars(select(PaperTask.id).where(PaperTask.active_spec_snapshot_id == snapshot_id)))
+        task_ids.update(db.scalars(
+            select(TaskSpecUpgrade.task_id).where(
+                (TaskSpecUpgrade.previous_snapshot_id == snapshot_id) | (TaskSpecUpgrade.new_snapshot_id == snapshot_id)
+            )
+        ))
+        visible = False
+        if task_ids:
+            tasks = db.scalars(select(PaperTask).where(PaperTask.id.in_(task_ids)))
+            visible = any(_task_visible(task, actor, groups, claimed) for task in tasks)
+        if not visible:
+            # Also allow reading snapshots referenced by accessible workspace versions, runs, or formal submissions.
+            ws_filter = (
+                (PaperWorkspace.student_id == actor.id)
+                if actor.role == "student"
+                else ((PaperWorkspace.mentor_id == actor.id) | (PaperWorkspace.reviewer_id == actor.id))
+            )
+            ws_ids = list(db.scalars(select(PaperWorkspace.id).where(ws_filter)))
+            if ws_ids:
+                visible = bool(
+                    db.scalar(
+                        select(PaperVersion.id).where(
+                            PaperVersion.workspace_id.in_(ws_ids), PaperVersion.spec_snapshot_id == snapshot_id
+                        ).limit(1)
+                    )
+                    or db.scalar(
+                        select(FormalSubmission.id).where(
+                            FormalSubmission.workspace_id.in_(ws_ids), FormalSubmission.spec_snapshot_id == snapshot_id
+                        ).limit(1)
+                    )
+                    or db.scalar(
+                        select(CheckRun.id)
+                        .join(PaperVersion, PaperVersion.id == CheckRun.workspace_version_id)
+                        .where(PaperVersion.workspace_id.in_(ws_ids), CheckRun.spec_snapshot_id == snapshot_id)
+                        .limit(1)
+                    )
+                )
+        if not visible:
             raise HTTPException(403, "无权查看该规范快照")
     return {key: getattr(snapshot, key) for key in (
         "id", "source_rule_set_id", "code", "version", "name", "degree_level", "sha256",

@@ -256,7 +256,7 @@ def rejudge_draft(db, store, workspace, version, paper, task):
     from uuid import uuid4
 
     def eligible():
-        return (workspace.status == "in_progress" and task.status == "published"
+        return (workspace.status in {"in_progress", "revision_requested"} and task.status == "published"
                 and workspace.latest_valid_version_id == version.id and not version.is_void
                 and version.analysis_status == "completed" and task.active_spec_snapshot_id is not None)
 

@@ -12,7 +12,8 @@ from sqlalchemy import func, select
 
 from app.config import settings
 from app.db.models import (
-    CheckRun, FinalReview, FormalSubmission, Issue, Paper, PaperTask, PaperVersion, SpecSnapshot, User,
+    CheckRun, FinalReview, FormalSubmission, Issue, Paper, PaperTask, PaperVersion, SpecSnapshot,
+    SubmissionGraceGrant, User,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
 from app.modules.tasks.router import FIXED_RUBRIC, SubmissionPolicy
@@ -62,11 +63,32 @@ def _submission_payload(item: FormalSubmission) -> dict:
     }
 
 
+def _active_grace_grant(db, task_id: UUID, student_id: UUID, ts: datetime) -> SubmissionGraceGrant | None:
+    return db.scalar(
+        select(SubmissionGraceGrant)
+        .where(
+            SubmissionGraceGrant.task_id == task_id,
+            SubmissionGraceGrant.student_id == student_id,
+            SubmissionGraceGrant.revoked_at.is_(None),
+            SubmissionGraceGrant.consumed_submission_id.is_(None),
+            SubmissionGraceGrant.expires_at >= ts,
+        )
+        .order_by(SubmissionGraceGrant.expires_at.desc(), SubmissionGraceGrant.created_at.desc())
+        .limit(1)
+    )
+
+
 def _ensure_submittable(db, workspace, task: PaperTask, version: PaperVersion, paper: Paper, run: CheckRun | None):
-    if task.status != "published":
+    if task.status not in {"published", "closed"}:
         raise HTTPException(409, "任务不在提交期")
-    if now() > task.submit_deadline:
-        raise HTTPException(409, "已超过提交截止时间")
+    ts = now()
+    is_overdue = False
+    grace_grant = None
+    if task.status == "closed" or ts > task.submit_deadline:
+        grace_grant = _active_grace_grant(db, task.id, workspace.student_id, ts)
+        if grace_grant is None:
+            raise HTTPException(409, "已超过提交截止时间")
+        is_overdue = True
     if version.is_void or version.analysis_status != "completed" or run is None:
         raise HTTPException(409, "请先选择已完成分析的有效版本")
     policy = _policy(task)
@@ -80,10 +102,13 @@ def _ensure_submittable(db, workspace, task: PaperTask, version: PaperVersion, p
             raise HTTPException(409, "论文已完成终评，不可重复提交")
         if workspace.status != "revision_requested" and not policy["allow_resubmit"]:
             raise HTTPException(409, "当前任务不允许重复正式提交")
-    return policy
+    return policy, is_overdue, grace_grant
 
 
-def _build_preview(db, workspace, task: PaperTask, version: PaperVersion, paper: Paper, run: CheckRun, policy: dict) -> dict:
+def _build_preview(
+    db, workspace, task: PaperTask, version: PaperVersion, paper: Paper, run: CheckRun,
+    policy: dict, *, is_overdue: bool = False, grace_grant: SubmissionGraceGrant | None = None,
+) -> dict:
     spec_id = run.spec_snapshot_id or version.spec_snapshot_id
     spec = db.get(SpecSnapshot, spec_id)
     if spec is None:
@@ -102,6 +127,16 @@ def _build_preview(db, workspace, task: PaperTask, version: PaperVersion, paper:
     auto_open = sum(1 for i in auto_issues if i["status"] != "closed")
     manual_open = sum(1 for i in manual_issues if i["status"] != "closed")
     rubric_config = _rubric(task)
+    grace_info = None
+    if grace_grant is not None:
+        granter = db.get(User, grace_grant.granted_by)
+        grace_info = {
+            "id": str(grace_grant.id),
+            "granted_by": str(grace_grant.granted_by),
+            "granted_by_name": granter.display_name if granter else None,
+            "expires_at": grace_grant.expires_at.isoformat(),
+            "reason": grace_grant.reason,
+        }
     snapshot = {
         "version_id": str(version.id),
         "version_no": version.version_no,
@@ -124,6 +159,8 @@ def _build_preview(db, workspace, task: PaperTask, version: PaperVersion, paper:
         "manual_issues": manual_issues,
         "rubric_config": rubric_config,
         "submission_policy": policy,
+        "is_overdue": is_overdue,
+        "grace_grant": grace_info,
     }
     confirmation = sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
     max_seq = db.scalar(
@@ -149,7 +186,8 @@ def _build_preview(db, workspace, task: PaperTask, version: PaperVersion, paper:
         "rubric_config": rubric_config,
         "submission_policy": policy,
         "submit_deadline": task.submit_deadline,
-        "is_overdue": False,
+        "is_overdue": is_overdue,
+        "grace_grant": grace_info,
         "next_sequence": max_seq + 1,
         "confirmation": confirmation,
         "snapshot": snapshot,
@@ -162,8 +200,8 @@ def preview_submission(workspace_id: UUID, actor: Actor, db: Database, version_i
     workspace = _workspace(db, workspace_id, actor)
     task = db.get(PaperTask, workspace.task_id)
     version, paper, run = _version_for_actor(workspace_id, version_id, actor, db)
-    policy = _ensure_submittable(db, workspace, task, version, paper, run)
-    return _build_preview(db, workspace, task, version, paper, run, policy)
+    policy, is_overdue, grace_grant = _ensure_submittable(db, workspace, task, version, paper, run)
+    return _build_preview(db, workspace, task, version, paper, run, policy, is_overdue=is_overdue, grace_grant=grace_grant)
 
 
 @router.post("/workspaces/{workspace_id}/submissions")
@@ -182,8 +220,8 @@ def confirm_submission(workspace_id: UUID, data: ConfirmSubmission, actor: Actor
 
     task = db.get(PaperTask, workspace.task_id)
     version, paper, run = _version_for_actor(workspace_id, data.version_id, actor, db)
-    policy = _ensure_submittable(db, workspace, task, version, paper, run)
-    plan = _build_preview(db, workspace, task, version, paper, run, policy)
+    policy, is_overdue, grace_grant = _ensure_submittable(db, workspace, task, version, paper, run)
+    plan = _build_preview(db, workspace, task, version, paper, run, policy, is_overdue=is_overdue, grace_grant=grace_grant)
     if data.confirmation != plan["confirmation"]:
         raise HTTPException(409, "版本状态、问题或规范已变化，请重新确认后再提交")
 
@@ -208,13 +246,16 @@ def confirm_submission(workspace_id: UUID, data: ConfirmSubmission, actor: Actor
         file_ext=paper.file_ext,
         file_size=paper.file_size,
         sha256=paper.sha256,
-        is_overdue=False,
+        is_overdue=is_overdue,
         snapshot=plan["snapshot"],
         submitted_by=actor.id,
     )
     db.add(submission)
     workspace.status = "submitted"
     db.flush()
+    if grace_grant is not None:
+        grace_grant.consumed_submission_id = submission.id
+        grace_grant.workspace_id = workspace.id
     payload = _submission_payload(submission)
     db.commit()
     return payload

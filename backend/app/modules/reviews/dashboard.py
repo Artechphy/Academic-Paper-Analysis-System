@@ -1,5 +1,6 @@
 """Secretary realtime task dashboard and unified CSV/Excel export."""
 import csv
+from datetime import UTC, datetime
 from io import BytesIO, StringIO
 from typing import Literal
 from urllib.parse import quote
@@ -11,7 +12,8 @@ from fastapi import APIRouter, Query, Response
 from sqlalchemy import func, select
 
 from app.db.models import (
-    ClassGroup, ClassMembership, FinalReview, FormalSubmission, PaperTask, PaperWorkspace, SpecSnapshot, User,
+    ClassGroup, ClassMembership, FinalReview, FormalSubmission, PaperTask, PaperWorkspace, SpecSnapshot,
+    SubmissionGraceGrant, User,
 )
 from app.modules.auth.router import Actor, Database, require_role
 from app.modules.tasks.router import get_task
@@ -309,8 +311,26 @@ def _build_dashboard(
                 "reviewed_at": None,
             }
 
+    # Load active grace grants per student for this task.
+    ts_now = datetime.now(UTC)
+    active_grants: dict[UUID, dict] = {}
+    for g in db.scalars(
+        select(SubmissionGraceGrant)
+        .where(
+            SubmissionGraceGrant.task_id == task.id,
+            SubmissionGraceGrant.revoked_at.is_(None),
+            SubmissionGraceGrant.consumed_submission_id.is_(None),
+            SubmissionGraceGrant.expires_at >= ts_now,
+        )
+        .order_by(SubmissionGraceGrant.expires_at.desc())
+    ):
+        active_grants.setdefault(
+            g.student_id,
+            {"id": g.id, "expires_at": g.expires_at, "reason": g.reason},
+        )
+
     all_rows = sorted(
-        by_student.values(),
+        (row | {"active_grace_grant": active_grants.get(row["student_id"])} for row in by_student.values()),
         key=lambda r: (r["class_name"] or "", r["student_no"] or "", r["student_name"] or "", str(r["student_id"])),
     )
 

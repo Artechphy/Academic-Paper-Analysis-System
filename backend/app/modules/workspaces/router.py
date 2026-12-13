@@ -86,12 +86,23 @@ def _version_payload(version, paper, run):
 
 
 def _workspace_payload(workspace, task, student, versions):
+    latest_valid = next((v for v in versions if v["id"] == workspace.latest_valid_version_id), None)
+    needs_rejudge = bool(
+        workspace.status in {"in_progress", "revision_requested"}
+        and task.status == "published"
+        and task.active_spec_snapshot_id is not None
+        and latest_valid is not None
+        and latest_valid["analysis_status"] == "completed"
+        and latest_valid["spec_snapshot_id"] != task.active_spec_snapshot_id
+    )
     return {key: getattr(workspace, key) for key in (
         "id", "task_id", "student_id", "class_id", "mentor_id", "reviewer_id", "status",
         "latest_version_no", "latest_valid_version_id",
     )} | {
         "task_title": task.title, "student_name": student.display_name,
-        "active_spec_snapshot_id": task.active_spec_snapshot_id, "versions": versions,
+        "active_spec_snapshot_id": task.active_spec_snapshot_id,
+        "needs_rejudge": needs_rejudge,
+        "versions": versions,
     }
 
 
@@ -179,6 +190,8 @@ def _create_version(workspace_id, request, actor, db, data, name, note):
     # The authorization read may already have put the workspace in the identity map.
     db.refresh(workspace)
     task = db.get(PaperTask, workspace.task_id)
+    if task.status == "archived":
+        raise HTTPException(409, "任务已归档，不可继续上传新版本")
     formats = task.submission_policy.get("formats", ["docx", "pdf"])
     if Path(name).suffix.lower().lstrip(".") not in formats:
         raise HTTPException(422, "文件格式不符合任务的交付要求")
