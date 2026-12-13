@@ -53,8 +53,8 @@ if [[ "$LOGGED_IN_GHCR" == "true" ]]; then
   docker logout ghcr.io >/dev/null 2>&1 || true
 fi
 
-echo "==> 启动 PostgreSQL 18 并等待健康..."
-docker compose "${COMPOSE_ARGS[@]}" up -d --wait postgres
+echo "==> 启动 PostgreSQL 18 与 MongoDB 7.0 并等待健康..."
+docker compose "${COMPOSE_ARGS[@]}" up -d --wait postgres mongo
 
 echo "==> 执行数据库迁移与预置规则种子..."
 docker compose "${COMPOSE_ARGS[@]}" run --rm --no-deps backend sh -c "alembic upgrade head && python -m app.db.seed"
@@ -67,7 +67,7 @@ echo "==> 校验健康状态 (${HEALTH_URL})..."
 HEALTHY=false
 for _ in $(seq 1 30); do
   BODY="$(curl -sf "$HEALTH_URL" || true)"
-  if [[ "$BODY" == *'"status":"ok"'* && "$BODY" == *'"database":"connected"'* ]]; then
+  if [[ "$BODY" == *'"status":"ok"'* && "$BODY" == *'"database":"connected"'* && "$BODY" == *'"mongodb":"connected"'* ]]; then
     HEALTHY=true
     echo "    健康检查通过: ${BODY}"
     break

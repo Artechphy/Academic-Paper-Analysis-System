@@ -47,6 +47,7 @@ services:
       MONGO_DB: ${MONGO_DB:-paper_analyzer}
       STORAGE_DIR: /app/storage
       REVISIONS_DIR: /app/storage/revisions
+      RENDER_ASSETS_DIR: /app/storage/render_assets
       XELATEX_BIN: /usr/bin/xelatex
       SOFFICE_BIN: /usr/bin/soffice
       UVICORN_WORKERS: ${UVICORN_WORKERS:-2}

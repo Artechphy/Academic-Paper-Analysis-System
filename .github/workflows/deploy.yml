@@ -40,6 +40,15 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=12
+      mongo:
+        image: mongo:7.0
+        ports:
+          - "27017:27017"
+        options: >-
+          --health-cmd="mongosh --quiet --eval 'quit(db.adminCommand({ping: 1}).ok ? 0 : 1)'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=12
 
     steps:
       - name: Checkout repository
@@ -94,14 +103,17 @@ jobs:
           cache-from: type=gha,scope=backend
           cache-to: type=gha,mode=max,scope=backend
 
-      - name: Run backend tests against PostgreSQL 18
+      - name: Run backend tests against PostgreSQL 18 and MongoDB 7.0
         if: steps.meta.outputs.build_needed == 'true'
         run: |
           docker run --rm --network host \
             -e DATABASE_URL=postgresql+psycopg://paper_admin:paper_admin_dev@127.0.0.1:5432/paper_analyzer \
             -e TEST_DATABASE_URL=postgresql+psycopg://paper_admin:paper_admin_dev@127.0.0.1:5432/paper_analyzer \
+            -e MONGO_URL=mongodb://127.0.0.1:27017 \
+            -e TEST_MONGO_URL=mongodb://127.0.0.1:27017/paper_analyzer_test \
+            -e TEST_REQUIRE_MONGO=1 \
             paper-analyzer-backend:test \
-            sh -c "alembic upgrade head && python -m app.db.seed && pytest tests -q"
+            sh -c "alembic upgrade head && alembic check && python -m app.db.seed && pytest tests -q -ra"
 
       - name: Log in to GHCR
         if: steps.meta.outputs.build_needed == 'true'
