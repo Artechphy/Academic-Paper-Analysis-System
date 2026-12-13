@@ -25,7 +25,8 @@ def applicable(groups, task):
 def pending_guidance():
     return select(PaperWorkspace, PaperTask).join(PaperTask, PaperTask.id == PaperWorkspace.task_id).where(
         PaperWorkspace.class_id.is_(None), PaperWorkspace.mentor_id.is_(None),
-        PaperWorkspace.status == "in_progress", PaperTask.status == "published",
+        PaperWorkspace.status.in_(("in_progress", "submitted", "revision_requested")),
+        PaperTask.status == "published",
     )
 
 
