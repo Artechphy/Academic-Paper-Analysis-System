@@ -513,3 +513,55 @@ class FinalReview(Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class TaskSpecUpgrade(Base):
+    __tablename__ = "task_spec_upgrades"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"), index=True)
+    previous_snapshot_id: Mapped[UUID] = mapped_column(ForeignKey("spec_snapshots.id"))
+    new_snapshot_id: Mapped[UUID] = mapped_column(ForeignKey("spec_snapshots.id"))
+    summary: Mapped[str] = mapped_column(Text, server_default="")
+    diff_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    upgraded_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SubmissionGraceGrant(Base):
+    __tablename__ = "submission_grace_grants"
+    __table_args__ = (
+        Index("ix_grace_grants_task_student", "task_id", "student_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"))
+    workspace_id: Mapped[UUID | None] = mapped_column(ForeignKey("paper_workspaces.id"))
+    student_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    granted_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    reason: Mapped[str] = mapped_column(Text)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    consumed_submission_id: Mapped[UUID | None] = mapped_column(ForeignKey("formal_submissions.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TaskAuditLog(Base):
+    __tablename__ = "task_audit_logs"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('extend_deadline', 'close', 'complete', 'archive', 'reopen', "
+            "'grant_grace', 'revoke_grace', 'spec_upgrade')",
+            name="ck_task_audit_action",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"), index=True)
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(32))
+    target_student_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    reason: Mapped[str] = mapped_column(Text, server_default="")
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
