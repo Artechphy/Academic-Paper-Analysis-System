@@ -5,6 +5,9 @@ from fastapi import APIRouter
 from app.modules.auth.accounts import router as accounts_router
 from app.modules.auth.router import router as auth_router
 from app.modules.issues.router import router as issues_router
+from app.modules.reviews.dashboard import router as dashboard_router
+from app.modules.reviews.queue import router as review_queue_router
+from app.modules.reviews.router import router as reviews_router
 from app.modules.tasks.materials import router as materials_router
 from app.modules.tasks.router import router as tasks_router
 from app.modules.workspaces.router import router as workspaces_router
@@ -16,3 +19,6 @@ router.include_router(tasks_router)
 router.include_router(workspaces_router)
 router.include_router(materials_router)
 router.include_router(issues_router)
+router.include_router(reviews_router)
+router.include_router(review_queue_router)
+router.include_router(dashboard_router)

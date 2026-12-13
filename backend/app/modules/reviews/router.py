@@ -1,0 +1,287 @@
+"""Immutable formal paper submissions and confirmation snapshots."""
+from datetime import UTC, datetime
+from hashlib import sha256
+import json
+from pathlib import Path
+from urllib.parse import quote
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import Field
+from sqlalchemy import func, select
+
+from app.config import settings
+from app.db.models import (
+    CheckRun, FinalReview, FormalSubmission, Issue, Paper, PaperTask, PaperVersion, SpecSnapshot, User,
+)
+from app.modules.auth.router import Actor, Database, RequestModel, require_role
+from app.modules.tasks.router import FIXED_RUBRIC, SubmissionPolicy
+from app.modules.workspaces.router import _version_for_actor, _workspace
+from app.services.paper_service import _store
+
+router = APIRouter(tags=["正式交付"])
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+class ConfirmSubmission(RequestModel):
+    version_id: UUID
+    confirmation: str = Field(min_length=64, max_length=64)
+
+
+def _policy(task: PaperTask) -> dict:
+    return SubmissionPolicy().model_dump() | (task.submission_policy or {})
+
+
+def _rubric(task: PaperTask) -> list[dict]:
+    return task.rubric_config or FIXED_RUBRIC
+
+
+def _submission_payload(item: FormalSubmission) -> dict:
+    return {
+        "id": item.id,
+        "workspace_id": item.workspace_id,
+        "task_id": item.task_id,
+        "student_id": item.student_id,
+        "sequence": item.sequence,
+        "version_id": item.version_id,
+        "run_id": item.run_id,
+        "spec_snapshot_id": item.spec_snapshot_id,
+        "confirmation": item.confirmation,
+        "file_name": item.file_name,
+        "file_ext": item.file_ext,
+        "file_size": item.file_size,
+        "sha256": item.sha256,
+        "is_overdue": item.is_overdue,
+        "snapshot": item.snapshot,
+        "submitted_by": item.submitted_by,
+        "submitted_at": item.submitted_at,
+    }
+
+
+def _ensure_submittable(db, workspace, task: PaperTask, version: PaperVersion, paper: Paper, run: CheckRun | None):
+    if task.status != "published":
+        raise HTTPException(409, "任务不在提交期")
+    if now() > task.submit_deadline:
+        raise HTTPException(409, "已超过提交截止时间")
+    if version.is_void or version.analysis_status != "completed" or run is None:
+        raise HTTPException(409, "请先选择已完成分析的有效版本")
+    policy = _policy(task)
+    if paper.file_ext not in policy["formats"]:
+        raise HTTPException(409, "当前任务不支持提交该文件格式")
+    existing_count = db.scalar(
+        select(func.count(FormalSubmission.id)).where(FormalSubmission.workspace_id == workspace.id)
+    ) or 0
+    if existing_count > 0:
+        if workspace.status == "reviewed":
+            raise HTTPException(409, "论文已完成终评，不可重复提交")
+        if workspace.status != "revision_requested" and not policy["allow_resubmit"]:
+            raise HTTPException(409, "当前任务不允许重复正式提交")
+    return policy
+
+
+def _build_preview(db, workspace, task: PaperTask, version: PaperVersion, paper: Paper, run: CheckRun, policy: dict) -> dict:
+    spec_id = run.spec_snapshot_id or version.spec_snapshot_id
+    spec = db.get(SpecSnapshot, spec_id)
+    if spec is None:
+        raise HTTPException(409, "规范快照不可用")
+    issues = db.scalars(
+        select(Issue).where(Issue.workspace_id == workspace.id).order_by(Issue.source, Issue.created_at, Issue.id)
+    ).all()
+    auto_issues = [
+        {"id": str(i.id), "rule_code": i.rule_code, "title": i.title, "status": i.status, "remaining": i.remaining}
+        for i in issues if i.source == "auto"
+    ]
+    manual_issues = [
+        {"id": str(i.id), "title": i.title, "category": i.category, "status": i.status}
+        for i in issues if i.source == "manual"
+    ]
+    auto_open = sum(1 for i in auto_issues if i["status"] != "closed")
+    manual_open = sum(1 for i in manual_issues if i["status"] != "closed")
+    rubric_config = _rubric(task)
+    snapshot = {
+        "version_id": str(version.id),
+        "version_no": version.version_no,
+        "run_id": str(run.id),
+        "spec_snapshot_id": str(spec.id),
+        "spec_version": spec.version,
+        "spec_name": spec.name,
+        "spec_sha256": spec.sha256,
+        "file_name": paper.file_name,
+        "file_ext": paper.file_ext,
+        "file_size": paper.file_size,
+        "file_sha256": paper.sha256,
+        "verdict": run.verdict,
+        "score": float(run.score),
+        "error_count": run.error_count,
+        "warning_count": run.warning_count,
+        "auto_open": auto_open,
+        "manual_open": manual_open,
+        "auto_issues": auto_issues,
+        "manual_issues": manual_issues,
+        "rubric_config": rubric_config,
+        "submission_policy": policy,
+    }
+    confirmation = sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    max_seq = db.scalar(
+        select(func.max(FormalSubmission.sequence)).where(FormalSubmission.workspace_id == workspace.id)
+    ) or 0
+    return {
+        "version_id": version.id,
+        "version_no": version.version_no,
+        "run_id": run.id,
+        "spec_snapshot_id": spec.id,
+        "spec_version": spec.version,
+        "spec_name": spec.name,
+        "file_name": paper.file_name,
+        "file_ext": paper.file_ext,
+        "file_size": paper.file_size,
+        "file_sha256": paper.sha256,
+        "verdict": run.verdict,
+        "score": float(run.score),
+        "error_count": run.error_count,
+        "warning_count": run.warning_count,
+        "auto_open": auto_open,
+        "manual_open": manual_open,
+        "rubric_config": rubric_config,
+        "submission_policy": policy,
+        "submit_deadline": task.submit_deadline,
+        "is_overdue": False,
+        "next_sequence": max_seq + 1,
+        "confirmation": confirmation,
+        "snapshot": snapshot,
+    }
+
+
+@router.get("/workspaces/{workspace_id}/submissions/preview")
+def preview_submission(workspace_id: UUID, actor: Actor, db: Database, version_id: UUID = Query()):
+    require_role(actor, "student")
+    workspace = _workspace(db, workspace_id, actor)
+    task = db.get(PaperTask, workspace.task_id)
+    version, paper, run = _version_for_actor(workspace_id, version_id, actor, db)
+    policy = _ensure_submittable(db, workspace, task, version, paper, run)
+    return _build_preview(db, workspace, task, version, paper, run, policy)
+
+
+@router.post("/workspaces/{workspace_id}/submissions")
+def confirm_submission(workspace_id: UUID, data: ConfirmSubmission, actor: Actor, db: Database):
+    require_role(actor, "student")
+    workspace = _workspace(db, workspace_id, actor, lock=True)
+    existing = db.scalar(
+        select(FormalSubmission).where(
+            FormalSubmission.workspace_id == workspace.id,
+            FormalSubmission.version_id == data.version_id,
+            FormalSubmission.confirmation == data.confirmation,
+        )
+    )
+    if existing is not None:
+        return _submission_payload(existing)
+
+    task = db.get(PaperTask, workspace.task_id)
+    version, paper, run = _version_for_actor(workspace_id, data.version_id, actor, db)
+    policy = _ensure_submittable(db, workspace, task, version, paper, run)
+    plan = _build_preview(db, workspace, task, version, paper, run, policy)
+    if data.confirmation != plan["confirmation"]:
+        raise HTTPException(409, "版本状态、问题或规范已变化，请重新确认后再提交")
+
+    try:
+        raw = Path(paper.storage_path).read_bytes()
+    except OSError as exc:
+        raise HTTPException(503, "论文原件暂不可用") from exc
+    if sha256(raw).hexdigest() != paper.sha256:
+        raise HTTPException(503, "论文原件校验失败")
+    _store(raw, settings.storage_dir / "formal-submissions" / paper.sha256)
+
+    submission = FormalSubmission(
+        workspace_id=workspace.id,
+        task_id=task.id,
+        student_id=workspace.student_id,
+        sequence=plan["next_sequence"],
+        version_id=version.id,
+        run_id=run.id,
+        spec_snapshot_id=plan["spec_snapshot_id"],
+        confirmation=plan["confirmation"],
+        file_name=paper.file_name,
+        file_ext=paper.file_ext,
+        file_size=paper.file_size,
+        sha256=paper.sha256,
+        is_overdue=False,
+        snapshot=plan["snapshot"],
+        submitted_by=actor.id,
+    )
+    db.add(submission)
+    workspace.status = "submitted"
+    db.flush()
+    payload = _submission_payload(submission)
+    db.commit()
+    return payload
+
+
+@router.get("/workspaces/{workspace_id}/submissions")
+def list_submissions(workspace_id: UUID, actor: Actor, db: Database):
+    _workspace(db, workspace_id, actor)
+    rows = db.scalars(
+        select(FormalSubmission)
+        .where(FormalSubmission.workspace_id == workspace_id)
+        .order_by(FormalSubmission.sequence.desc())
+    ).all()
+    return [_submission_payload(item) for item in rows]
+
+
+@router.get("/workspaces/{workspace_id}/submissions/{submission_id}/original")
+def download_submission_original(workspace_id: UUID, submission_id: UUID, actor: Actor, db: Database):
+    _workspace(db, workspace_id, actor)
+    sub = db.get(FormalSubmission, submission_id)
+    if sub is None or sub.workspace_id != workspace_id:
+        raise HTTPException(404, "正式交付记录不存在")
+    try:
+        data = (settings.storage_dir / "formal-submissions" / sub.sha256).read_bytes()
+    except OSError as exc:
+        raise HTTPException(503, "正式交付原件暂不可用") from exc
+    if sha256(data).hexdigest() != sub.sha256:
+        raise HTTPException(503, "正式交付原件校验失败")
+    media_type = DOCX_TYPE if sub.file_ext == "docx" else "application/pdf"
+    return Response(
+        data,
+        media_type=media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(sub.file_name, safe='')}",
+        },
+    )
+
+
+@router.get("/workspaces/{workspace_id}/reviews")
+def list_workspace_reviews(workspace_id: UUID, actor: Actor, db: Database):
+    _workspace(db, workspace_id, actor)
+    query = (
+        select(FinalReview, FormalSubmission.sequence, User.display_name)
+        .join(FormalSubmission, FormalSubmission.id == FinalReview.submission_id)
+        .join(User, User.id == FinalReview.reviewer_id)
+        .where(FinalReview.workspace_id == workspace_id)
+        .order_by(FormalSubmission.sequence.desc(), FinalReview.created_at.desc())
+    )
+    if actor.role == "student":
+        query = query.where(FinalReview.status == "submitted")
+    return [
+        {
+            "id": review.id,
+            "submission_id": review.submission_id,
+            "sequence": seq,
+            "reviewer_id": review.reviewer_id,
+            "reviewer_name": name,
+            "status": review.status,
+            "verdict": review.verdict,
+            "scores": review.scores,
+            "weighted_score": float(review.weighted_score) if review.weighted_score is not None else None,
+            "comment": review.comment,
+            "excerpts": review.excerpts,
+            "submitted_at": review.submitted_at,
+            "updated_at": review.updated_at,
+        }
+        for review, seq, name in db.execute(query)
+    ]
