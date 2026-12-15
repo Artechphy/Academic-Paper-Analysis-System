@@ -22,6 +22,7 @@ import type {
   FinalReview,
   FormalSubmission,
   IssueAnchor,
+  RealtimeConnectionState,
   RenderBlock,
   RenderBlockKind,
   RenderBlocksPage,
@@ -45,6 +46,7 @@ interface WorkspaceReaderViewProps {
   selectedVersionId: string | null;
   versionDetail: VersionDetail | null;
   loadingVersion: boolean;
+  realtimeState?: RealtimeConnectionState;
   canUpload: boolean;
   submissions: FormalSubmission[];
   workspaceReviews: FinalReview[];
@@ -306,6 +308,7 @@ export function WorkspaceReaderView({
   selectedVersionId,
   versionDetail,
   loadingVersion,
+  realtimeState = 'connecting',
   canUpload,
   submissions,
   workspaceReviews,
@@ -611,6 +614,40 @@ export function WorkspaceReaderView({
               <span className="mono">v{versionDetail.version_no}</span>
             </>
           )}
+          <span>·</span>
+          <span
+            className="status-inline"
+            data-realtime-state={realtimeState}
+            data-tone={
+              realtimeState === 'live'
+                ? 'ok'
+                : realtimeState === 'reconnecting'
+                  ? 'warn'
+                  : realtimeState === 'error'
+                    ? 'danger'
+                    : 'muted'
+            }
+          >
+            <span
+              className="status-dot"
+              data-tone={
+                realtimeState === 'live'
+                  ? 'ok'
+                  : realtimeState === 'reconnecting'
+                    ? 'warn'
+                    : realtimeState === 'error'
+                      ? 'danger'
+                      : 'muted'
+              }
+            />
+            {realtimeState === 'live'
+              ? '已实时同步'
+              : realtimeState === 'reconnecting'
+                ? '重连同步中…'
+                : realtimeState === 'error'
+                  ? '实时同步未连接'
+                  : '连接实时通道…'}
+          </span>
         </div>
         <h1 className="doc-title">
           {versionDetail?.file_name || `${workspace.task_title} · 个人论文工作空间`}

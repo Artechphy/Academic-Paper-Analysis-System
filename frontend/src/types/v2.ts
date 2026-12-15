@@ -357,6 +357,33 @@ export type CreateIssuePayload =
     };
 
 export type IssueAction = 'comment' | 'request_review' | 'close' | 'reopen';
+export type WorkspaceEventKind =
+  | 'issue_created'
+  | 'issue_event'
+  | 'version_uploaded'
+  | 'analysis_completed'
+  | 'analysis_failed'
+  | 'rejudge_completed';
+
+export interface WorkspaceRealtimeEvent {
+  event_id: string;
+  workspace_id: string;
+  kind: WorkspaceEventKind;
+  entity_id: string | null;
+  version_id: string | null;
+  action: IssueAction | null;
+  actor_id: string | null;
+  ts: string;
+}
+
+export interface WorkspaceResyncEvent {
+  workspace_id: string;
+  reason: 'cursor_expired' | 'subscriber_overflow' | 'listener_reconnected';
+  ts: string;
+}
+
+export type RealtimeConnectionState = 'connecting' | 'live' | 'reconnecting' | 'error';
+
 export interface WorkspaceIssue {
   id: string;
   source: 'manual' | 'auto';

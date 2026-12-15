@@ -254,6 +254,9 @@ export const apiV2 = {
   sourcePdfUrl(workspaceId: string, versionId: string) {
     return `/api/v2/workspaces/${workspaceId}/versions/${versionId}/source-pdf`;
   },
+  workspaceEventsUrl(workspaceId: string) {
+    return `/api/v2/workspaces/${workspaceId}/events/stream`;
+  },
   issueEvent(workspaceId: string, id: string, version_id: string, run_id: string, action: IssueAction, message: string) {
     return request<WorkspaceIssue>(`/workspaces/${workspaceId}/issues/${id}/events`, {
       method: 'POST', body: JSON.stringify({ version_id, run_id, action, message }),

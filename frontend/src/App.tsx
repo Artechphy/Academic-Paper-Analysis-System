@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { ApiError, apiV2, getStoredToken, setStoredToken } from './api/v2';
+import { subscribeWorkspaceEvents } from './api/workspaceStream';
 import { DocxAssistantDialog } from './components/DocxAssistantDialog';
 import { LoginView } from './components/LoginView';
 import { ModalDialog } from './components/ModalDialog';
@@ -45,6 +46,7 @@ import type {
   FinalReview,
   FormalSubmission,
   PaperTask,
+  RealtimeConnectionState,
   RoleTodoItem,
   RoleTodosResponse,
   RuleItem,
@@ -102,8 +104,13 @@ export default function App() {
   const [draftIndex, setDraftIndex] = useState<number | null>(null);
   const [workspaceIssues, setWorkspaceIssues] = useState<WorkspaceIssue[]>([]);
   const [issuesRefresh, setIssuesRefresh] = useState(0);
+  const [realtimeState, setRealtimeState] = useState<RealtimeConnectionState>('connecting');
   const [activeIssueId, setActiveIssueId] = useState<string | null>(null);
   const [issueSelectTick, setIssueSelectTick] = useState(0);
+  const selectedVersionIdRef = useRef<string | null>(null);
+  const selectedRunIdRef = useRef<string | null>(null);
+  selectedVersionIdRef.current = selectedVersionId;
+  selectedRunIdRef.current = selectedRunId;
   function setSelectedVersionId(id: string | null) {
     setIssueAnchor(null);
     setDraftIndex(null);
@@ -392,6 +399,105 @@ export default function App() {
       if (pollTimer !== null) window.clearTimeout(pollTimer);
     };
   }, [activeWorkspaceId, selectedVersionId, selectedRunId, runRefresh, notify]);
+
+  // Real-time workspace synchronization over authenticated SSE (V2.1-S2 / REQ-011@v1)
+  useEffect(() => {
+    if (view !== 'workspace-reader' || !activeWorkspaceId || !user || user.role === 'secretary') {
+      return;
+    }
+    let disposed = false;
+    let issuesBusy = false;
+    let issuesQueued = false;
+    let workspaceBusy = false;
+    let workspaceQueued = false;
+
+    const refreshIssues = async () => {
+      if (issuesBusy) {
+        issuesQueued = true;
+        return;
+      }
+      issuesBusy = true;
+      try {
+        do {
+          issuesQueued = false;
+          const rows = await apiV2.listIssues(activeWorkspaceId);
+          if (!disposed) {
+            setWorkspaceIssues(rows);
+          }
+        } while (issuesQueued && !disposed);
+      } catch {
+        // Keep current issue state on transient failure; next event or resync will recover.
+      } finally {
+        issuesBusy = false;
+      }
+    };
+
+    const refreshWorkspaceSnapshot = async (targetVersionId: string | null) => {
+      if (workspaceBusy) {
+        workspaceQueued = true;
+        return;
+      }
+      workspaceBusy = true;
+      try {
+        do {
+          workspaceQueued = false;
+          const updated = await apiV2.getWorkspace(activeWorkspaceId);
+          if (disposed) return;
+          setWorkspaces((prev) =>
+            prev.some((w) => w.id === updated.id)
+              ? prev.map((w) => (w.id === updated.id ? updated : w))
+              : [updated, ...prev]
+          );
+          const currentVersionId = selectedVersionIdRef.current;
+          if (!currentVersionId && targetVersionId) {
+            selectVersion(targetVersionId);
+          } else if (currentVersionId && (!targetVersionId || targetVersionId === currentVersionId)) {
+            const detail = await apiV2.getVersion(
+              activeWorkspaceId,
+              currentVersionId,
+              selectedRunIdRef.current,
+            );
+            if (!disposed) {
+              setVersionDetail(detail);
+            }
+          }
+        } while (workspaceQueued && !disposed);
+      } catch {
+        // Transient fetch errors will recover on subsequent event or resync.
+      } finally {
+        workspaceBusy = false;
+      }
+    };
+
+    const fullResync = () => {
+      void refreshIssues();
+      void refreshWorkspaceSnapshot(null);
+      loadWorkspaceDelivery(activeWorkspaceId);
+    };
+
+    const unsubscribe = subscribeWorkspaceEvents(activeWorkspaceId, {
+      onStateChange: (state) => {
+        if (!disposed) setRealtimeState(state);
+      },
+      onEvent: (event) => {
+        if (disposed) return;
+        if (event.kind === 'issue_created' || event.kind === 'issue_event') {
+          void refreshIssues();
+          return;
+        }
+        void refreshWorkspaceSnapshot(event.version_id);
+        void refreshIssues();
+      },
+      onResync: () => {
+        if (!disposed) fullResync();
+      },
+    });
+
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
+  }, [view, activeWorkspaceId, user, loadWorkspaceDelivery]);
 
   async function handleAuthenticated(account: Account) {
     setUser(account);
@@ -1095,6 +1201,7 @@ export default function App() {
               selectedVersionId={selectedVersionId}
               versionDetail={versionDetail}
               loadingVersion={loadingVersion}
+              realtimeState={realtimeState}
               issueAnchor={issueAnchor}
               onDraft={draftAt}
               issues={workspaceIssues}
