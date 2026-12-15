@@ -69,6 +69,7 @@
 | S7 | DONE（V2.1-S1 / `REQ-010@v1`）。`run-a6cf2660…`、`run-b359d7f2…`、`run-752ac41c…`、`run-9a3b0b14…`（4 项探针成功，含 100 页真实 PDF Chromium E2E） | 闭片构建 `build-25ee02a6…`（规格 `636678a6…`，[V2.1-S1 报告](../report/v2.1-s1/pdf-annotations.md)）。 | 待 v2.1 阶段签认 |
 | S8 | DONE（V2.1-S2 / `REQ-011@v1`）。`run-ccc2841c…`、`run-2dd366f5…`、`run-0c85a7ea…`、`run-a763b98a…`（4 项探针成功，含 2-worker uvicorn 双浏览器会话实时同步与三档视口 E2E） | 闭片构建 `build-e55be366…`（规格 `3dd70502…`，[V2.1-S2 报告](../report/v2.1-s2/realtime-sync.md)）。 | 待 v2.1 阶段签认 |
 | S9 | DONE（V2.1-S3 / `REQ-012@v1`）。`run-526d3bc6…`、`run-67eb9690…`、`run-5a01831d…`、`run-bdafe57e…`（4 项探针成功，含 `0014↔0015` 迁移往返、硬回避抽签、双盲脱敏流与连续队列 E2E） | 闭片构建 `build-91e24253…`（规格 `5adcdeb9…`，[V2.1-S3 报告](../report/v2.1-s3/blind-reviews.md)）。 | 待 v2.1 阶段签认 |
+| S10 | DONE（V2.1-S4 / `REQ-013@v1`）。`run-8f70b567…`、`run-8c5cca9c…`、`run-5cce742e…`、`run-fd21cb35…`（4 项探针成功，含多评委共识仲裁、25 列看板/CSV/XLSX 等价导出、4 份真实 PDF 边角修复、自定义评分权重与 Chromium 三档视口 E2E） | 闭片构建 `build-bde8370f…`（规格 `40dfcbd7…`，[V2.1-S4 报告](../report/v2.1-s4/consensus-arbitration-and-parser.md)）。 | 待 v2.1 阶段签认 |
 
 ### v2.0 正式签认记录
 

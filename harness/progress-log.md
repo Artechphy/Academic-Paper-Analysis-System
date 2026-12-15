@@ -23,6 +23,7 @@ updated_at: "2026-12-10"
 | S7 | V2.1-S1 原生 PDF 分片阅读、归一化 pdf_bbox 双轨批注与虚拟化画布双向联动 | 4 | 4 | DONE |
 | S8 | V2.1-S2 工作空间 SSE 实时事件流、PostgreSQL LISTEN/NOTIFY 跨进程事务广播、Last-Event-ID 断线重连与双浏览器会话无刷新协作同步 | 4 | 4 | DONE |
 | S9 | V2.1-S3 0015多轮盲审数据模型、冲突回避确定性抽签、双盲脱敏原件流与连续终评队列 | 4 | 4 | DONE |
+| S10 | V2.1-S4 多评委分歧仲裁、教秘多轮汇总看板导出、自定义评分权重与 PDF 边角解析增强 | 4 | 4 | DONE |
 
 ## 当前实建 UML
 
@@ -199,5 +200,20 @@ flowchart LR
 <summary>闭片记录</summary>
 
 `{"build_id":"build-91e24253dd91e7719db77846cb92dfd5466cf216a282c3fd3cc2ffaa3fd3bddd","evidence":["run-526d3bc684344df199698bbe6ec5d6ee","run-5a01831d78d34baca3174b9b177b9cd8","run-67eb9690a93745a88b90cc5caaa75455","run-bdafe57e4db04069a123c1a08e7b9512"],"slice":"S9","spec_rev":"5adcdeb97972f664d9ef640ce010d7e2c346be6194702e989d9180a8473bdf0d","untested":[]}`
+
+</details>
+
+<!-- HARNESS:COMPLETE S10 -->
+### S10
+
+- 用户可见能力：V2.1-S4 多评委分歧仲裁、教秘多轮汇总看板导出、自定义评分权重与 PDF 边角解析增强
+- 本轮问题与处理：按固定分母核对闭片条件。
+- 证据：run-5cce742e6dab4495b07c9b6ace9f26d9, run-8c5cca9cd6ad481f92a828fd8d1dae0c, run-8f70b567b82145bbab1f84ad403e6562, run-fd21cb3594d3466c9ec57fa23c7b7844
+- 下一步：在候选树提交并复核证据。
+
+<details>
+<summary>闭片记录</summary>
+
+`{"build_id":"build-bde8370f61af80695a01d1e3d29c6ae4155680889b98d6278e704218e624de66","evidence":["run-5cce742e6dab4495b07c9b6ace9f26d9","run-8c5cca9cd6ad481f92a828fd8d1dae0c","run-8f70b567b82145bbab1f84ad403e6562","run-fd21cb3594d3466c9ec57fa23c7b7844"],"slice":"S10","spec_rev":"40dfcbd7f3ae3dff5b3ecc7fe1e2e2f94d421d0c56376f77c0b34ee90d95fcec","untested":[]}`
 
 </details>

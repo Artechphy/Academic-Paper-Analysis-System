@@ -16,6 +16,7 @@
       "backend/tests/test_pdf_annotations.py",
       "backend/tests/test_workspace_events.py",
       "backend/tests/test_blind_reviews.py",
+      "backend/tests/test_consensus_and_arbitration.py",
       "scripts/check_collaboration.py",
       "scripts/check_materials.py",
       "scripts/check_reviews.py",
@@ -23,6 +24,7 @@
       "scripts/check_v21_s1_pdf_annotator.py",
       "scripts/check_v21_s2_realtime_sync.py",
       "scripts/check_v21_s3_blind_review.py",
+      "scripts/check_v21_s4_arbitration_dashboard.py",
       "frontend/src/**",
       "docs/**",
       "harness/checks/**"
@@ -490,6 +492,66 @@
         "{spec_rev}"
       ],
       "case": "ui-blind-review-queue-and-checklist",
+      "rule": "PR-UI-01@v1",
+      "ref": "PR-UI-01@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s4_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "consensus-dispute-and-arbitration",
+      "rule": "PR-10@v1",
+      "ref": "ADR-007@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s4_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "multiround-dashboard-and-export-parity",
+      "rule": "PR-10@v1",
+      "ref": "API-012@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s4_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "pdf-parser-echarts-and-edge-cases",
+      "rule": "PR-10@v1",
+      "ref": "PR-10@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s4_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "ui-arbitration-dashboard-and-rubric",
       "rule": "PR-UI-01@v1",
       "ref": "PR-UI-01@v1",
       "tier": "core"

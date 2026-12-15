@@ -4,7 +4,7 @@
 
 **目标**　完成 PRD v2.0 的三角色教学闭环。先让学生和导师围绕同一篇论文完成一次真实改稿与复核，再接通正式交付、连续终评、教秘汇总和异常恢复。保留现有 React、FastAPI、PostgreSQL 18、MongoDB 7.0、文件资产与分析引擎。范围以 PRD §14.1、§16、§17 为准。
 
-**当前接力点**　2026-12-14 **v2.1 第三片 `V2.1-S3`（Harness 切片 `S9` / `GAP-10` / `REQ-012@v1`）已增量冻结并闭片 DONE**（闭片构建 `build-91e24253…`，4 项探针 `run-526d3bc6…` / `run-67eb9690…` / `run-5a01831d…` / `run-bdafe57e…` 全绿；v2.0 S0～S6 19/19 与 V2.1-S1/S2 S7～S8 8/8 历史闭片证据原样保留，累计 **31/31** 工程固定分母 DONE，迁移头演进至 `0015_blind_review_rounds`）。完成 `review_rounds`/`review_assignments`/不可变 `review_draw_audit_logs` 与 `final_reviews` 多评委扩展（`0014↔0015` 迁移往返且 100% 保留 v2.0 历史终评）、4 项硬回避确定性负载均衡抽签与回避/改派审计、服务端双盲 DTO 严格匿名投影与 PyMuPDF PDF Info/XMP 元数据剥离分片流（`206`）、过程协作 `403` 隔离、学生 D-09 盲审提交自查清单与匿名终评视图，以及教秘抽签弹窗与评委双盲连续终评队列 UI（`prescreen` 23 文件 0 hard / 0 slop / 0 advisory，三档视口 6 张截图 `0 px` 溢出）。隔离 PG 18.7 + MongoDB 7.0 全量回归 **278 passed / 0 failed / 0 skipped**（`TEST_REQUIRE_MONGO=1 TEST_REQUIRE_REAL_PDFS=1`），实测报告落盘于 [V2.1-S3 报告](report/v2.1-s3/blind-reviews.md)。`V2.1-S3` 已按敏感路径整理为本地原子提交；**未推送、未部署、未执行严格 cgroups 2 vCPU / 4 GiB 容器压测**；`poc/`（19 个文件）保持未跟踪。下一切片为 **`V2.1-S4`（多评委聚合仲裁、教秘看板导出扩展与解析专项增强）**。
+**当前接力点**　2026-12-15 **v2.1 第四片（收官片）`V2.1-S4`（Harness 切片 `S10` / `GAP-11` / `REQ-013@v1`）已增量冻结并闭片 DONE**（闭片构建 `build-bde8370f…`，4 项探针 `run-8f70b567…` / `run-8c5cca9c…` / `run-5cce742e…` / `run-fd21cb35…` 全绿；v2.0 S0～S6 19/19 与 v2.1 S7～S10 16/16 历史闭片证据原样保留，累计 **35/35** 工程固定分母 DONE，零新增迁移保持 `0015_blind_review_rounds`）。完成多评委共识聚合与分歧仲裁引擎（`D-10`，一致定稿与仲裁定稿同步发脱敏 `review_finalized` SSE 通知，分歧态工作空间保持 `submitted` 不提前定稿，仲裁轮硬回避本人/现导师/历史导师/前置评委）、教秘多轮汇总看板与 25 列 CSV/XLSX 同源导出（含 `disputed`/`arbitrated` 筛选与 CSV 公式注入中和）、任务自定义总权重 100% 评分表、4 份真实 PDF 解析边角修复（`刘紫玲` p.55、`谢琳璇` p.32、`陈诚` p.33、`吴立钊` p.10），以及仲裁看板与自定义评分表前端 UI（`prescreen` 23 文件 0 hard / 0 slop / 0 advisory，7 张截图三档视口 `0 px` 溢出）。隔离 PG 18 + MongoDB 7.0 全量回归 **281 passed / 0 failed / 0 skipped**（`TEST_REQUIRE_MONGO=1 TEST_REQUIRE_REAL_PDFS=1`），实测报告落盘于 [V2.1-S4 报告](report/v2.1-s4/consensus-arbitration-and-parser.md)。**v2.1 规划的全部 4 个切片（`V2.1-S1`～`V2.1-S4` / `S7`～`S10`）已全部实施并闭片 DONE，待项目负责人执行 v2.1 阶段验收签认**；未推送、未部署、未执行严格 cgroups 2 vCPU / 4 GiB 容器压测；`poc/`（19 个文件）保持未跟踪。
 
 **接手须知**
 
@@ -15,16 +15,15 @@
 
 **本次暂停的恢复细节**
 
-- v2.0 与 v2.1 本地提交记录：CI 开关拆分与容器路径修复 `d266351`、v2.0 正式签认与 v2.1 规划 `fe47330`、`V2.1-S1`（`S7`）冻结与闭片 `b824c02`..`2a88632`、`V2.1-S2`（`S8`）冻结与闭片 `1c18585`..`e40108c`，以及 `V2.1-S3`（`S9`）冻结 `301532c` 与按敏感路径拆分的迁移/后端/前端/闭片证据提交。详细实测记录见 [V2.1-S3 报告](report/v2.1-s3/blind-reviews.md) 与 [双盲队列指标](report/v2.1-s3/e2e-metrics.json)。
-- 当前无运行中的临时应用（uvicorn/Vite）与一次性 PostgreSQL 18（`paper_v21_s3_pg18` 已停删），仅保留 `poc/` 未跟踪；一次性 `paper_s3_mongo7` 容器（`127.0.0.1:57019`）仍在运行，可供 `V2.1-S4` 复测复用或执行 `docker stop paper_s3_mongo7` 清理。
+- v2.0 与 v2.1 本地提交记录：CI 开关拆分与容器路径修复 `d266351`、v2.0 正式签认与 v2.1 规划 `fe47330`、`V2.1-S1`（`S7`）冻结与闭片 `b824c02`..`2a88632`、`V2.1-S2`（`S8`）冻结与闭片 `1c18585`..`e40108c`、`V2.1-S3`（`S9`）冻结与闭片 `301532c`..`d2cec96`，以及 `V2.1-S4`（`S10`）冻结 `83ef74e` 与按敏感路径拆分的解析器/后端/前端/闭片证据提交。详细实测记录见 [V2.1-S4 报告](report/v2.1-s4/consensus-arbitration-and-parser.md)。
+- 当前无运行中的临时应用（uvicorn/Vite）与一次性 PostgreSQL 18（`paper_s4_pg18` 已停删），仅保留 `poc/` 未跟踪；一次性 `paper_s3_mongo7` 容器（`127.0.0.1:57019`）仍在运行，可按需复用或执行 `docker stop paper_s3_mongo7` 清理。
 - 待人工确认与下一步：
-  1. 基于已确认的 `D-10`（结论不一致或可选加权分差阈值触发仲裁）与 [v2.1 规划](report/v2.1-plan.md)，在 `docs/` 起草 **`V2.1-S4`（多评委聚合仲裁、教秘看板与 CSV/XLSX 多轮汇总导出扩展，以及 ECharts 与 3 处历史 PDF 解析盲测边角增强）** 标准条款与契约草案并提交冻结确认卡，获确认后增量冻结并绑定 `S10`（`GAP-11`）串行实施；
-  2. 完成 `V2.1-S4` 后可汇总 v2.1 全切片（`S7`～`S10`）进行阶段验收签认；
-  3. 推送/远程 CI 复核、严格 Docker cgroups `2 vCPU / 4 GiB` 容器限额压测与部署均待用户另行明确授权；保持 S0～S9 历史闭片证据与 `poc/` 原样。
+  1. 复核 `V2.1-S1`～`V2.1-S4`（`S7`～`S10`，16/16 新增固定分母全绿、全量 281/281 隔离双库回归通过）实测报告并执行 **v2.1 阶段验收签认**；
+  2. 推送/远程 CI 复核、严格 Docker cgroups `2 vCPU / 4 GiB` 容器限额压测与部署均待用户另行明确授权；保持 S0～S10 历史闭片证据与 `poc/` 原样。
 
 **可直接发给下一次会话**
 
-> 按根目录 HANDOFF.md 与 report/v2.1-plan.md 接手 v2.1 第四片（`V2.1-S4` 多评委聚合仲裁、教秘看板导出扩展与解析专项增强）推进。先复核当前状态（仓库路径 `/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统`，分支 `feat/s0-platform-core`，S0～S9 共 31/31 工程固定分母 DONE，其中 `V2.1-S1`/`S7`、`V2.1-S2`/`S8` 与 `V2.1-S3`/`S9` 均已闭片且 278/278 隔离双库实测通过，迁移头 `0015_blind_review_rounds`，保留 `poc/` 未跟踪）及 `harness status` / `harness lint --strict`。下一步直接在 `docs/` 起草 `V2.1-S4`（`REQ-013@v1`）的需求/流程/聚合仲裁与看板导出/解析增强标准条款与契约草案并提交冻结确认卡，获确认后增量冻结并经 Harness 绑定 `S10`（`GAP-11`）串行实施。保持历史闭片证据与 `poc/` 未跟踪，未经授权不推送、不部署。
+> 按根目录 HANDOFF.md 与 report/v2.1-plan.md 复核 v2.1 全部四个切片（`V2.1-S1`～`V2.1-S4` / Harness `S7`～`S10`）的交付状态。当前仓库路径 `/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统`，分支 `feat/s0-platform-core`，S0～S10 共 35/35 工程固定分母 DONE，281/281 隔离双库实测通过，迁移头 `0015_blind_review_rounds`，`poc/` 保持未跟踪。如需执行 v2.1 阶段签认、严格容器限额压测或推送/部署，请直接明确指示范围。
 
 ## 从哪里接手
 
