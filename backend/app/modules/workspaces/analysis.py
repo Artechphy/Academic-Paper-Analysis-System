@@ -15,6 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from app.db.mongo_store import DocumentStoreError, save_render_asset
 from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, PaperWorkspace, SpecSnapshot
 from app.modules.issues.service import sync_issues
+from app.modules.workspaces.events import emit_workspace_event
 from app.engine.render_blocks import extract_render_blocks
 from app.engine.subsystem import SnapshotAnalysis, analyze_snapshot
 
@@ -88,8 +89,8 @@ def _finish(sessions, version_id, result, pointers=None):
         paper.page_count = document.page_count if document is not None else None
         paper.detected_title = (next((_pg_text(p.text)[:512] for p in document.paragraphs if p.role == "cover_title"), None)
                                 if document is not None else None)
-        record_run(db, version, result, task.source_rule_set_id, version.spec_snapshot_id,
-                   pointers.artifact_doc_id if pointers else None)
+        run = record_run(db, version, result, task.source_rule_set_id, version.spec_snapshot_id,
+                         pointers.artifact_doc_id if pointers else None)
         version.analysis_status = "completed" if result.parse_status == "success" else "failed"
         version.parse_error = paper.parse_error
         if version.analysis_status == "completed":
@@ -101,6 +102,14 @@ def _finish(sessions, version_id, result, pointers=None):
             ).values(latest_valid_version_id=version.id).execution_options(synchronize_session=False))
             if promoted.rowcount:
                 sync_issues(db, version, result, paper.sha256)
+        emit_workspace_event(
+            db,
+            workspace_id=workspace.id,
+            kind="analysis_completed" if version.analysis_status == "completed" else "analysis_failed",
+            entity_id=run.id,
+            version_id=version.id,
+            actor_id=version.uploaded_by,
+        )
 
 
 def fail_analysis_dispatch(sessions, version_id):
@@ -251,7 +260,7 @@ class StaleAnalysis(ValueError):
     """The draft, its submission status or the applicable snapshot changed during evaluation."""
 
 
-def rejudge_draft(db, store, workspace, version, paper, task):
+def rejudge_draft(db, store, workspace, version, paper, task, *, actor_id=None):
     """Reuse immutable IR. Check the current assignment again after expensive evaluation."""
     from uuid import uuid4
 
@@ -300,4 +309,12 @@ def rejudge_draft(db, store, workspace, version, paper, task):
     run = record_run(db, version, result, snapshot.source_rule_set_id or task.source_rule_set_id,
                      snapshot_id, artifact_id, run_id=run_id)
     sync_issues(db, version, result, paper.sha256)
+    emit_workspace_event(
+        db,
+        workspace_id=workspace.id,
+        kind="rejudge_completed",
+        entity_id=run.id,
+        version_id=version.id,
+        actor_id=actor_id,
+    )
     return run

@@ -18,6 +18,7 @@ from app.db.mongo_store import MongoDocumentStore
 from app.db.seed import seed_s0_demo_users
 from app.db.session import SessionLocal, engine, get_db
 from app.modules.workspaces.analysis import recover_analyses
+from app.modules.workspaces.events import WorkspaceEventBroker, set_fallback_broker
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,23 @@ async def lifespan(app: FastAPI):
                     seed_s0_demo_users(db)
         except SQLAlchemyError:
             logger.warning("S0 demo account initialization could not connect to the database")
+    bind = SessionLocal.kw.get("bind")
+    pg_dsn = (
+        bind.url.set(drivername="postgresql").render_as_string(hide_password=False)
+        if bind is not None and bind.dialect.name == "postgresql"
+        else None
+    )
+    event_broker = WorkspaceEventBroker(
+        pg_dsn,
+        buffer_size=settings.sse_buffer_size,
+        subscriber_queue_size=settings.sse_subscriber_queue_size,
+        heartbeat_seconds=settings.sse_heartbeat_seconds,
+    )
+    app.state.workspace_events = event_broker
+    set_fallback_broker(event_broker if pg_dsn is None else None)
+    event_broker.start()
+    if pg_dsn is not None:
+        event_broker.wait_ready(timeout=2.0)
     try:
         with ThreadPoolExecutor(max_workers=2, thread_name_prefix="paper-analysis") as executor:
             app.state.analysis_executor = executor
@@ -48,10 +66,14 @@ async def lifespan(app: FastAPI):
             yield
     finally:
         try:
-            if store is not None:
-                store.close()
+            set_fallback_broker(None)
+            event_broker.close()
         finally:
-            engine.dispose()
+            try:
+                if store is not None:
+                    store.close()
+            finally:
+                engine.dispose()
 
 
 app = FastAPI(title="论文格式合规性分析系统", lifespan=lifespan)

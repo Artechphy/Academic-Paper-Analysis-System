@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     xelatex_bin: str = Field(default_factory=lambda: shutil.which("xelatex") or "/opt/homebrew/bin/xelatex")
     soffice_bin: str = Field(default_factory=lambda: shutil.which("soffice") or "/opt/homebrew/bin/soffice")
     revisions_dir: Path = Path(__file__).resolve().parents[1] / "storage" / "revisions"
+    sse_heartbeat_seconds: int = Field(default=15, ge=1, le=120)
+    sse_buffer_size: int = Field(default=128, ge=8, le=4096)
+    sse_subscriber_queue_size: int = Field(default=64, ge=4, le=1024)
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
     @model_validator(mode="after")

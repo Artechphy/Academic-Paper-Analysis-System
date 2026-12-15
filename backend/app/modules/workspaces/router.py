@@ -1,16 +1,20 @@
 """Personal workspaces, original uploads, and structured analysis read views."""
 
+import asyncio
 from contextlib import contextmanager
 from hashlib import sha256
 import logging
 from pathlib import Path
 import re
+from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
+import anyio
 from fastapi import APIRouter, File, Form, HTTPException, Path as PathParam, Query, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
+from fastapi.security import HTTPAuthorizationCredentials
 from urllib.parse import quote
 from pymongo.errors import PyMongoError
 from sqlalchemy import select
@@ -20,12 +24,16 @@ from sqlalchemy.orm import sessionmaker
 from app.config import settings
 from app.db.mongo_store import DocumentStoreError, read_render_asset, render_summary
 from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, PaperWorkspace, SpecSnapshot, User
+from app.db.session import get_db
 from app.engine.render_blocks import legacy_render_blocks
-from app.modules.auth.router import Actor, Database, active_student_classes, require_role
+from app.modules.auth.router import Actor, Database, active_student_classes, current_user, require_role
 from app.modules.auth.guidance import applicable, assign_group, lock_student
 from app.modules.tasks.router import get_task
 from app.modules.workspaces.analysis import (
     DISPATCH_FAILURE, StaleAnalysis, fail_analysis_dispatch, rejudge_draft, run_analysis,
+)
+from app.modules.workspaces.events import (
+    WorkspaceEventBroker, emit_workspace_event, format_sse_frame, format_sse_heartbeat, utc_now_iso,
 )
 from app.schemas.checks import IRSummary, ViolationResponse
 from app.schemas.ir import DocumentIR
@@ -212,6 +220,14 @@ def _create_version(workspace_id, request, actor, db, data, name, note):
                                analysis_status="pending", note=note, uploaded_by=actor.id)
         db.add(version)
         db.flush()
+        emit_workspace_event(
+            db,
+            workspace_id=workspace.id,
+            kind="version_uploaded",
+            entity_id=version.id,
+            version_id=version.id,
+            actor_id=actor.id,
+        )
         response = {"version_id": identity, "version_no": version.version_no, "spec_snapshot_id": version.spec_snapshot_id,
                     "analysis_status": "pending"}
         db.commit()
@@ -334,7 +350,15 @@ def rejudge(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor
     workspace = db.get(PaperWorkspace, workspace_id)
     task = get_task(db, workspace.task_id)
     try:
-        run = rejudge_draft(db, getattr(request.app.state, "document_store", None), workspace, version, paper, task)
+        run = rejudge_draft(
+            db,
+            getattr(request.app.state, "document_store", None),
+            workspace,
+            version,
+            paper,
+            task,
+            actor_id=actor.id,
+        )
         payload = _run_summary(run)
         db.commit()
         return payload
@@ -526,5 +550,86 @@ def get_source_pdf(workspace_id: UUID, version_id: UUID, request: Request, actor
         headers=headers | {
             "Content-Range": f"bytes {start}-{end}/{total}",
             "Content-Length": str(length),
+        },
+    )
+
+
+_FORBIDDEN_QUERY_TOKEN_KEYS = frozenset({"token", "access_token", "jwt", "auth"})
+
+
+def _parse_bearer_credentials(request: Request) -> HTTPAuthorizationCredentials | None:
+    if any(key in request.query_params for key in _FORBIDDEN_QUERY_TOKEN_KEYS):
+        raise HTTPException(
+            401,
+            "禁止在 URL 查询参数中传递认证令牌",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    raw = request.headers.get("authorization")
+    if not raw:
+        return None
+    scheme, _, token = raw.partition(" ")
+    if scheme.lower() != "bearer" or not token.strip():
+        return None
+    return HTTPAuthorizationCredentials(scheme="Bearer", credentials=token.strip())
+
+
+def _authorize_workspace_stream(request: Request, workspace_id: UUID) -> None:
+    """Authenticate and check workspace access in a short-lived DB session, releasing the pool slot immediately."""
+    credentials = _parse_bearer_credentials(request)
+    db_provider = request.app.dependency_overrides.get(get_db, get_db)
+    db_gen = db_provider()
+    try:
+        db = next(db_gen)
+        actor = current_user(db, credentials)
+        _workspace(db, workspace_id, actor)
+    finally:
+        db_gen.close()
+
+
+@router.get("/workspaces/{workspace_id}/events/stream")
+async def stream_workspace_events(workspace_id: UUID, request: Request):
+    await anyio.to_thread.run_sync(_authorize_workspace_stream, request, workspace_id)
+    broker: WorkspaceEventBroker | None = getattr(request.app.state, "workspace_events", None)
+    if broker is None:
+        raise HTTPException(503, "实时事件通道暂不可用")
+    last_event_id = request.headers.get("last-event-id")
+
+    async def event_generator():
+        async with broker.subscribe(workspace_id, last_event_id=last_event_id) as sub:
+            yield format_sse_frame(
+                "connected",
+                {
+                    "workspace_id": str(workspace_id),
+                    "heartbeat_seconds": broker.heartbeat_seconds,
+                    "ts": utc_now_iso(),
+                },
+            )
+            next_heartbeat = monotonic() + broker.heartbeat_seconds
+            try:
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    wait_for_sec = max(0.05, min(0.5, next_heartbeat - monotonic()))
+                    try:
+                        frame = await asyncio.wait_for(sub.queue.get(), timeout=wait_for_sec)
+                    except asyncio.TimeoutError:
+                        if monotonic() >= next_heartbeat:
+                            yield format_sse_heartbeat()
+                            next_heartbeat = monotonic() + broker.heartbeat_seconds
+                        continue
+                    if frame is None:
+                        break
+                    yield format_sse_frame(frame["event"], frame["data"], event_id=frame["event_id"])
+                    next_heartbeat = monotonic() + broker.heartbeat_seconds
+            except asyncio.CancelledError:
+                return
+
+    return StreamingResponse(
+        event_generator(),
+        status_code=200,
+        media_type="text/event-stream; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache, no-transform",
+            "X-Accel-Buffering": "no",
         },
     )

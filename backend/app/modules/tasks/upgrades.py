@@ -342,7 +342,7 @@ def batch_rejudge_task(task_id: UUID, request: Request, actor: Actor, db: Databa
             })
             continue
         try:
-            run = rejudge_draft(db, store, workspace, version, paper, task)
+            run = rejudge_draft(db, store, workspace, version, paper, task, actor_id=actor.id)
             db.commit()
             rejudged += 1
             items.append({

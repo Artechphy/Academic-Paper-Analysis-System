@@ -10,6 +10,7 @@ from app.db.models import Issue, IssueEvent, PaperVersion, User
 from app.modules.auth.router import Actor, Database, require_role
 from app.modules.issues.anchor import AnchorValidationError, validate_and_normalize_anchor
 from app.modules.issues.service import record_event
+from app.modules.workspaces.events import emit_workspace_event
 from app.modules.workspaces.router import _document_store, _version_for_actor, _workspace
 
 router = APIRouter(tags=["论文问题"])
@@ -113,6 +114,15 @@ def create_issue(workspace_id: UUID, data: ManualIssue, request: Request, actor:
                   category=data.category, body=data.body, anchor=anchor)
     db.add(issue)
     record_event(db, issue, version, "create", actor=actor)
+    db.flush()
+    emit_workspace_event(
+        db,
+        workspace_id=workspace_id,
+        kind="issue_created",
+        entity_id=issue.id,
+        version_id=version.id,
+        actor_id=actor.id,
+    )
     return _save(db, issue)
 
 
@@ -148,4 +158,13 @@ def add_event(workspace_id: UUID, issue_id: UUID, data: Action, actor: Actor, db
     else:
         raise HTTPException(409, "问题状态已变化，请刷新")
     record_event(db, issue, version, action, data.message, actor)
+    emit_workspace_event(
+        db,
+        workspace_id=workspace_id,
+        kind="issue_event",
+        entity_id=issue.id,
+        version_id=version.id,
+        action=action,
+        actor_id=actor.id,
+    )
     return _save(db, issue)
