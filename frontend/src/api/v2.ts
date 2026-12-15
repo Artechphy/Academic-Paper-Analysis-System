@@ -1,17 +1,24 @@
 import type {
   Account,
   BatchRejudgeResponse,
+  BlindReviewItem,
+  BlindReviewQueueResponse,
   CreateIssuePayload,
   DashboardStageFilter,
   DocxAssistantSession,
+  DrawPreviewResponse,
   FinalReview,
   FinalVerdict,
   FormalSubmission,
   GraceGrant,
   IssueAction,
+  ReviewDrawAuditLog,
   ReviewExcerpt,
   ReviewQueueDetail,
   ReviewQueueResponse,
+  ReviewRoundItem,
+  ReviewRoundMode,
+  ReviewRoundsResponse,
   RoleTodosResponse,
   SpecUpgradeRecord,
   SpecUpgradeResponse,
@@ -499,5 +506,99 @@ export const apiV2 = {
       `/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/import-version`,
       { method: 'POST' },
     );
+  },
+  // V2.1-S3 Multi-round blind review draw & double-blind continuous queue
+  listReviewRounds(taskId: string) {
+    return request<ReviewRoundsResponse>(`/tasks/${taskId}/review-rounds`);
+  },
+  createReviewRound(
+    taskId: string,
+    payload: {
+      mode: ReviewRoundMode;
+      reviewers_per_paper: number;
+      reviewer_pool_ids?: string[];
+      draw_seed?: string | null;
+      consensus_policy?: Record<string, unknown>;
+    },
+  ) {
+    return request<ReviewRoundItem>(`/tasks/${taskId}/review-rounds`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  previewReviewDraw(taskId: string, roundId: string) {
+    return request<DrawPreviewResponse>(`/tasks/${taskId}/review-rounds/${roundId}/preview-draw`, {
+      method: 'POST',
+    });
+  },
+  lockReviewDraw(taskId: string, roundId: string) {
+    return request<ReviewRoundItem>(`/tasks/${taskId}/review-rounds/${roundId}/lock`, {
+      method: 'POST',
+    });
+  },
+  listRoundAuditLogs(taskId: string, roundId: string) {
+    return request<ReviewDrawAuditLog[]>(`/tasks/${taskId}/review-rounds/${roundId}/audit-logs`);
+  },
+  recuseAssignment(assignmentId: string, reason: string) {
+    return request<{ assignment_id: string; blind_code: string; status: string }>(
+      `/review-assignments/${assignmentId}/recuse`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    );
+  },
+  reassignBlindReviewer(assignmentId: string, new_reviewer_id: string, reason: string) {
+    return request<{ previous_assignment_id: string; assignment: ReviewRoundItem['assignments'][number] }>(
+      `/review-assignments/${assignmentId}/reassign`,
+      { method: 'POST', body: JSON.stringify({ new_reviewer_id, reason }) },
+    );
+  },
+  listBlindReviewQueue(params: { task_id?: string; status?: 'all' | 'pending' | 'reviewed' } = {}) {
+    const query = new URLSearchParams();
+    if (params.task_id) query.set('task_id', params.task_id);
+    if (params.status) query.set('status', params.status);
+    const qs = query.toString();
+    return request<BlindReviewQueueResponse>(`/blind-reviews/queue${qs ? `?${qs}` : ''}`);
+  },
+  getBlindReviewDetail(assignmentId: string) {
+    return request<BlindReviewItem>(`/blind-reviews/${assignmentId}`);
+  },
+  saveBlindReviewDraft(
+    assignmentId: string,
+    payload: {
+      verdict?: FinalVerdict | null;
+      scores: Record<string, number | null>;
+      comment: string;
+      excerpts: ReviewExcerpt[];
+    },
+  ) {
+    return request<BlindReviewItem>(`/blind-reviews/${assignmentId}/draft`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  },
+  submitBlindReview(
+    assignmentId: string,
+    payload: {
+      verdict: FinalVerdict;
+      scores: Record<string, number>;
+      comment: string;
+      excerpts: ReviewExcerpt[];
+    },
+  ) {
+    return request<{ assignment: BlindReviewItem; next_pending_assignment_id: string | null }>(
+      `/blind-reviews/${assignmentId}/submit`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    );
+  },
+  blindSourcePdfUrl(assignmentId: string) {
+    return `/api/v2/blind-reviews/${assignmentId}/source-pdf`;
+  },
+  async downloadBlindOriginal(assignmentId: string): Promise<Blob> {
+    const response = await fetch(`/api/v2/blind-reviews/${assignmentId}/original`, {
+      headers: { Authorization: `Bearer ${getStoredToken()}` },
+    });
+    if (!response.ok) {
+      throw new ApiError(response.status, `脱敏原件下载失败 (${response.status})`);
+    }
+    return response.blob();
   },
 };

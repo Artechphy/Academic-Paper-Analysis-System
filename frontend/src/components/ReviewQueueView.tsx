@@ -11,6 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
+import { BlindReviewQueuePanel } from './BlindReviewQueuePanel';
 import type {
   FinalVerdict,
   ReviewExcerpt,
@@ -21,6 +22,7 @@ import type {
 } from '../types/v2';
 
 const QUEUE_STORAGE_KEY = 'paper_platform_v2_review_submission_id';
+const QUEUE_MODE_STORAGE_KEY = 'paper_platform_v2_review_queue_mode';
 
 const VERDICT_OPTIONS: { value: FinalVerdict; label: string; desc: string }[] = [
   { value: 'approved', label: '通过', desc: '达到终评标准，完成终评' },
@@ -50,6 +52,10 @@ export function ReviewQueueView({
   onNotify,
   onQueueCountChange,
 }: ReviewQueueViewProps) {
+  const [queueMode, setQueueMode] = useState<'mentor' | 'blind'>(() =>
+    sessionStorage.getItem(QUEUE_MODE_STORAGE_KEY) === 'blind' ? 'blind' : 'mentor',
+  );
+  const [blindPendingCount, setBlindPendingCount] = useState<number>(0);
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'reviewed'>('all');
   const [queue, setQueue] = useState<ReviewQueueResponse | null>(null);
   const [loadingQueue, setLoadingQueue] = useState(true);
@@ -95,6 +101,17 @@ export function ReviewQueueView({
     },
     [statusFilter, onNotify, onQueueCountChange],
   );
+
+  useEffect(() => {
+    sessionStorage.setItem(QUEUE_MODE_STORAGE_KEY, queueMode);
+  }, [queueMode]);
+
+  useEffect(() => {
+    apiV2
+      .listBlindReviewQueue({ status: 'pending' })
+      .then((res) => setBlindPendingCount(res.counts.pending))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     loadQueue();
@@ -306,8 +323,33 @@ export function ReviewQueueView({
         <p className="page-subtitle">
           自动格式检测仅作辅助参考，最终评审结论须由导师显式提交；草稿自动暂存，刷新恢复原队列位置与内容。
         </p>
+        <div className="issue-buttons" role="tablist" aria-label="终评队列模式">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={queueMode === 'mentor'}
+            className="btn-subtle"
+            aria-pressed={queueMode === 'mentor'}
+            onClick={() => setQueueMode('mentor')}
+          >
+            导师常规终评 ({counts.pending})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={queueMode === 'blind'}
+            className="btn-subtle"
+            aria-pressed={queueMode === 'blind'}
+            onClick={() => setQueueMode('blind')}
+          >
+            盲审指派队列 ({blindPendingCount})
+          </button>
+        </div>
       </header>
 
+      {queueMode === 'blind' ? (
+        <BlindReviewQueuePanel onNotify={onNotify} onPendingCountChange={setBlindPendingCount} />
+      ) : (
       <div className="review-queue-layout">
         <aside className="review-queue-rail" aria-label="待终评论文列表">
           <div className="issue-buttons">
@@ -687,6 +729,7 @@ export function ReviewQueueView({
           )}
         </section>
       </div>
+      )}
     </div>
   );
 }

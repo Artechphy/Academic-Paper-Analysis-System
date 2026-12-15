@@ -474,6 +474,8 @@ export interface SubmissionPreview {
     expires_at: string;
     reason: string;
   } | null;
+  blind_review_mode?: 'single_blind' | 'double_blind' | 'arbitration' | null;
+  blind_self_checklist?: string[];
   next_sequence: number;
   confirmation: string;
   snapshot: SubmissionSnapshot;
@@ -513,7 +515,9 @@ export interface FinalReview {
   task_id?: string;
   submission_id: string;
   sequence?: number;
-  reviewer_id: string;
+  round_no?: number;
+  review_mode?: string;
+  reviewer_id: string | null;
   reviewer_name?: string | null;
   status: 'draft' | 'submitted';
   verdict: FinalVerdict | null;
@@ -841,4 +845,146 @@ export interface DocxAssistantSession {
   changes: { paragraph_index: number; before_text?: string; after_text?: string; summary?: string }[];
   modified_paragraphs: number[];
   updated_at: string;
+}
+
+export type ReviewRoundMode = 'mentor_default' | 'single_blind' | 'double_blind' | 'arbitration';
+
+export interface ReviewRoundAssignment {
+  id: string;
+  submission_id: string;
+  workspace_id: string;
+  reviewer_id: string;
+  reviewer_name: string;
+  blind_code: string;
+  status: 'assigned' | 'in_progress' | 'submitted' | 'recused';
+  recused_reason: string | null;
+  assigned_at: string;
+}
+
+export interface ReviewRoundItem {
+  id: string;
+  task_id: string;
+  round_no: number;
+  mode: ReviewRoundMode;
+  reviewers_per_paper: number;
+  consensus_policy: Record<string, unknown>;
+  reviewer_pool_ids: string[];
+  draw_seed: string;
+  status: 'draft' | 'locked' | 'completed';
+  created_by: string;
+  locked_at: string | null;
+  created_at: string;
+  updated_at: string;
+  counts: {
+    total: number;
+    assigned: number;
+    in_progress: number;
+    submitted: number;
+    recused: number;
+  };
+  assignments: ReviewRoundAssignment[];
+}
+
+export interface ReviewRoundsResponse {
+  task_id: string;
+  available_reviewers: {
+    id: string;
+    username: string;
+    display_name: string;
+    department: string | null;
+  }[];
+  rounds: ReviewRoundItem[];
+}
+
+export interface DrawPreviewResponse {
+  round_id: string;
+  draw_seed: string;
+  solvable: boolean;
+  total_submissions: number;
+  assignments: {
+    submission_id: string;
+    blind_code: string;
+    reviewer_id: string;
+    reviewer_name: string;
+  }[];
+  workload: {
+    reviewer_id: string;
+    reviewer_name: string;
+    round_assigned: number;
+    historical_assigned: number;
+  }[];
+  conflicts: {
+    submission_id: string;
+    required: number;
+    eligible_count: number;
+    excluded_reasons: Record<string, string[]>;
+  }[];
+}
+
+export interface ReviewDrawAuditLog {
+  id: string;
+  task_id: string;
+  round_id: string;
+  assignment_id: string | null;
+  actor_id: string;
+  actor_name: string;
+  action: 'create_round' | 'preview_draw' | 'lock_draw' | 'recuse' | 'reassign';
+  reason: string;
+  details: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface BlindReviewItem {
+  assignment_id: string;
+  round_id: string;
+  round_no: number;
+  mode: ReviewRoundMode;
+  blind_code: string;
+  status: 'assigned' | 'in_progress' | 'submitted' | 'recused';
+  task_id: string;
+  task_title: string;
+  submission_id: string;
+  submission_sequence: number;
+  submitted_at: string | null;
+  is_overdue: boolean;
+  file_ext: 'docx' | 'pdf';
+  file_size: number;
+  spec_version: string | null;
+  spec_name: string | null;
+  auto_verdict: 'pass' | 'fail' | 'error' | null;
+  auto_score: number | null;
+  error_count: number;
+  warning_count: number;
+  auto_issues: {
+    id: string;
+    rule_code: string | null;
+    title: string;
+    status: string;
+    remaining: number | null;
+  }[];
+  rubric_config: RubricDimension[];
+  review_state: 'unstarted' | 'draft' | 'submitted';
+  review: {
+    id: string;
+    round_no: number;
+    status: 'draft' | 'submitted';
+    verdict: FinalVerdict | null;
+    scores: Record<string, number>;
+    weighted_score: number | null;
+    comment: string;
+    excerpts: ReviewExcerpt[];
+    submitted_at: string | null;
+    updated_at: string | null;
+  } | null;
+  assigned_at: string | null;
+}
+
+export interface BlindReviewQueueResponse {
+  counts: {
+    total: number;
+    pending: number;
+    draft: number;
+    reviewed: number;
+  };
+  items: BlindReviewItem[];
 }

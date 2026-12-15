@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { ApiError, apiV2, getStoredToken, setStoredToken } from './api/v2';
 import { subscribeWorkspaceEvents } from './api/workspaceStream';
+import { BlindRoundsDialog } from './components/BlindRoundsDialog';
 import { DocxAssistantDialog } from './components/DocxAssistantDialog';
 import { LoginView } from './components/LoginView';
 import { ModalDialog } from './components/ModalDialog';
@@ -198,6 +199,7 @@ export default function App() {
   const [loadingTodos, setLoadingTodos] = useState(false);
   const [upgradeTask, setUpgradeTask] = useState<PaperTask | null>(null);
   const [manageTask, setManageTask] = useState<PaperTask | null>(null);
+  const [blindRoundsTask, setBlindRoundsTask] = useState<PaperTask | null>(null);
   const [specDiffOpen, setSpecDiffOpen] = useState(false);
   const [docxAssistantOpen, setDocxAssistantOpen] = useState(false);
 
@@ -535,6 +537,7 @@ export default function App() {
     setTodos(null);
     setUpgradeTask(null);
     setManageTask(null);
+    setBlindRoundsTask(null);
     setSpecDiffOpen(false);
     setDocxAssistantOpen(false);
   }
@@ -1304,6 +1307,7 @@ export default function App() {
               }}
               onOpenSpecUpgrade={(t) => setUpgradeTask(t)}
               onOpenTaskManage={(t) => setManageTask(t)}
+              onOpenBlindRounds={(t) => setBlindRoundsTask(t)}
               onInspectSnapshot={async (snapshotId) => {
                 setInspectSnapshot(null);
                 setSnapshotOpen(true);
@@ -1614,6 +1618,12 @@ export default function App() {
           </div>
         </form>
       </ModalDialog>
+
+      <BlindRoundsDialog
+        task={blindRoundsTask}
+        onClose={() => setBlindRoundsTask(null)}
+        onNotify={notify}
+      />
 
       {activeWorkspace && (
         <FormalSubmitDialog

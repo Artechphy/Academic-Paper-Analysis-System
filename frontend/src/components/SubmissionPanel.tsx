@@ -42,6 +42,7 @@ export function FormalSubmitDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [checkedItems, setCheckedItems] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
     if (!open || !versionId) return;
@@ -49,6 +50,7 @@ export function FormalSubmitDialog({
     setLoading(true);
     setError(null);
     setPreview(null);
+    setCheckedItems({});
     apiV2
       .previewSubmission(workspaceId, versionId)
       .then((data) => {
@@ -167,6 +169,29 @@ export function FormalSubmitDialog({
               </span>
             </div>
 
+            {preview.blind_review_mode && (preview.blind_self_checklist?.length ?? 0) > 0 && (
+              <div className="form-field" role="group" aria-label="盲审正文脱敏自查清单" data-blind-checklist="true">
+                <div className="form-label">
+                  盲审提交前正文脱敏自查清单（
+                  {preview.blind_review_mode === 'double_blind' ? '双盲模式' : '盲审模式'}，请逐项勾选确认）
+                </div>
+                <div className="checkbox-list">
+                  {preview.blind_self_checklist!.map((item, idx) => (
+                    <label key={idx} className="checkbox-item">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(checkedItems[idx])}
+                        onChange={(e) =>
+                          setCheckedItems((prev) => ({ ...prev, [idx]: e.target.checked }))
+                        }
+                      />
+                      <span>{item}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="dialog-actions">
               <button type="button" className="btn-subtle" onClick={onClose}>
                 取消
@@ -174,7 +199,14 @@ export function FormalSubmitDialog({
               <button
                 type="button"
                 className="cta-primary"
-                disabled={submitting}
+                disabled={
+                  submitting ||
+                  Boolean(
+                    preview.blind_review_mode &&
+                      preview.blind_self_checklist &&
+                      preview.blind_self_checklist.some((_, idx) => !checkedItems[idx]),
+                  )
+                }
                 onClick={handleConfirm}
               >
                 <Send size={13} strokeWidth={1.65} />

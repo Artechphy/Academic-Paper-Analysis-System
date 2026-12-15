@@ -394,6 +394,7 @@ interface SecretaryTasksViewProps {
   onOpenDashboard: (taskId: string) => void;
   onOpenSpecUpgrade: (task: PaperTask) => void;
   onOpenTaskManage: (task: PaperTask) => void;
+  onOpenBlindRounds: (task: PaperTask) => void;
 }
 
 export function SecretaryTasksView({
@@ -404,6 +405,7 @@ export function SecretaryTasksView({
   onOpenDashboard,
   onOpenSpecUpgrade,
   onOpenTaskManage,
+  onOpenBlindRounds,
 }: SecretaryTasksViewProps) {
   return (
     <div className="board-page">
@@ -505,6 +507,15 @@ export function SecretaryTasksView({
                             onClick={() => onOpenSpecUpgrade(task)}
                           >
                             规范升版
+                          </button>
+                        )}
+                        {(task.status === 'published' || task.status === 'closed') && (
+                          <button
+                            type="button"
+                            className="btn-subtle"
+                            onClick={() => onOpenBlindRounds(task)}
+                          >
+                            盲审抽签
                           </button>
                         )}
                         <button
