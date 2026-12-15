@@ -15,12 +15,14 @@
       "backend/tests/test_s3_lifecycle.py",
       "backend/tests/test_pdf_annotations.py",
       "backend/tests/test_workspace_events.py",
+      "backend/tests/test_blind_reviews.py",
       "scripts/check_collaboration.py",
       "scripts/check_materials.py",
       "scripts/check_reviews.py",
       "scripts/check_s3_lifecycle.py",
       "scripts/check_v21_s1_pdf_annotator.py",
       "scripts/check_v21_s2_realtime_sync.py",
+      "scripts/check_v21_s3_blind_review.py",
       "frontend/src/**",
       "docs/**",
       "harness/checks/**"
@@ -428,6 +430,66 @@
         "{spec_rev}"
       ],
       "case": "ui-dual-session-realtime-sync",
+      "rule": "PR-UI-01@v1",
+      "ref": "PR-UI-01@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s3_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "blind-migration-and-v20-compat",
+      "rule": "PR-09@v1",
+      "ref": "DB-007@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s3_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "blind-draw-conflict-avoidance",
+      "rule": "PR-09@v1",
+      "ref": "ADR-006@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s3_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "double-blind-redaction-and-isolation",
+      "rule": "PR-09@v1",
+      "ref": "API-011@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s3_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "ui-blind-review-queue-and-checklist",
       "rule": "PR-UI-01@v1",
       "ref": "PR-UI-01@v1",
       "tier": "core"

@@ -22,6 +22,7 @@ updated_at: "2026-12-10"
 | S6 | S3 关联验收：规范升版发布新快照、展示差异并对未交稿免重传重判 | 1 | 1 | DONE |
 | S7 | V2.1-S1 原生 PDF 分片阅读、归一化 pdf_bbox 双轨批注与虚拟化画布双向联动 | 4 | 4 | DONE |
 | S8 | V2.1-S2 工作空间 SSE 实时事件流、PostgreSQL LISTEN/NOTIFY 跨进程事务广播、Last-Event-ID 断线重连与双浏览器会话无刷新协作同步 | 4 | 4 | DONE |
+| S9 | V2.1-S3 0015多轮盲审数据模型、冲突回避确定性抽签、双盲脱敏原件流与连续终评队列 | 4 | 4 | DONE |
 
 ## 当前实建 UML
 
@@ -183,5 +184,20 @@ flowchart LR
 <summary>闭片记录</summary>
 
 `{"build_id":"build-e55be3669a1db0a815c414f8539e9aaa3c67cd3b1f7eb48a6bb84638da87a6b3","evidence":["run-0c85a7ea11f640a9afc2e74cfb4ed6ae","run-2dd366f53e214d428bae4770210219bd","run-a763b98a6bde49f7b3e857ddf554090c","run-ccc2841c38864b26b69a35d1a82c85fc"],"slice":"S8","spec_rev":"3dd7050209e7f4252016be4e0ba023fddbed2a0accb94bdd1d101114aea80136","untested":[]}`
+
+</details>
+
+<!-- HARNESS:COMPLETE S9 -->
+### S9
+
+- 用户可见能力：V2.1-S3 0015多轮盲审数据模型、冲突回避确定性抽签、双盲脱敏原件流与连续终评队列
+- 本轮问题与处理：按固定分母核对闭片条件。
+- 证据：run-526d3bc684344df199698bbe6ec5d6ee, run-5a01831d78d34baca3174b9b177b9cd8, run-67eb9690a93745a88b90cc5caaa75455, run-bdafe57e4db04069a123c1a08e7b9512
+- 下一步：在候选树提交并复核证据。
+
+<details>
+<summary>闭片记录</summary>
+
+`{"build_id":"build-91e24253dd91e7719db77846cb92dfd5466cf216a282c3fd3cc2ffaa3fd3bddd","evidence":["run-526d3bc684344df199698bbe6ec5d6ee","run-5a01831d78d34baca3174b9b177b9cd8","run-67eb9690a93745a88b90cc5caaa75455","run-bdafe57e4db04069a123c1a08e7b9512"],"slice":"S9","spec_rev":"5adcdeb97972f664d9ef640ce010d7e2c346be6194702e989d9180a8473bdf0d","untested":[]}`
 
 </details>

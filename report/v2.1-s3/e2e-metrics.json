@@ -1,0 +1,47 @@
+{
+  "status": "passed",
+  "blind_codes_verified": [
+    "R1-0001",
+    "R1-0002"
+  ],
+  "d09_self_checklist_enforced": true,
+  "zero_identity_leak_in_dom": true,
+  "draft_restored_after_reload": true,
+  "auto_advanced_to_next": true,
+  "viewports": {
+    "secretary": [
+      {
+        "viewport": "1440x900",
+        "overflow_px": 0,
+        "screenshot": "report/v2.1-s3/screenshots/secretary-blind-draw-1440.png"
+      },
+      {
+        "viewport": "768x1024",
+        "overflow_px": 0,
+        "screenshot": "report/v2.1-s3/screenshots/secretary-blind-draw-768.png"
+      },
+      {
+        "viewport": "390x844",
+        "overflow_px": 0,
+        "screenshot": "report/v2.1-s3/screenshots/secretary-blind-draw-390.png"
+      }
+    ],
+    "blind_reviewer": [
+      {
+        "viewport": "1440x900",
+        "overflow_px": 0,
+        "screenshot": "report/v2.1-s3/screenshots/reviewer-blind-queue-1440.png"
+      },
+      {
+        "viewport": "768x1024",
+        "overflow_px": 0,
+        "screenshot": "report/v2.1-s3/screenshots/reviewer-blind-queue-768.png"
+      },
+      {
+        "viewport": "390x844",
+        "overflow_px": 0,
+        "screenshot": "report/v2.1-s3/screenshots/reviewer-blind-queue-390.png"
+      }
+    ]
+  }
+}

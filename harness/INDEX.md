@@ -39,6 +39,7 @@ updated_at: "2026-12-06"
 | REQ-009@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-009-v1) |
 | REQ-010@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-010-v1) |
 | REQ-011@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-011-v1) |
+| REQ-012@v1 | [REQUIREMENT.md](../docs/REQUIREMENT.md#req-012-v1) |
 <!-- HARNESS:SLOT:ID_GLOSSARY:END -->
 
 ## 4. 跨界双向追踪（标准 ↔ 切片 ↔ 校验 ↔ 签认）
@@ -55,6 +56,7 @@ updated_at: "2026-12-06"
 | 7 | REQ-009@v1 | REQ-009@v1 | - | S4 | - | - | - | - | - | - | - | - | - | - | - |
 | 8 | REQ-010@v1 | REQ-010@v1 | - | S7 | - | - | - | - | - | - | - | - | - | - | - |
 | 9 | REQ-011@v1 | REQ-011@v1 | - | S8 | - | - | - | - | - | - | - | - | - | - | - |
+| 10 | REQ-012@v1 | REQ-012@v1 | - | S9 | - | - | - | - | - | - | - | - | - | - | - |
 
 | 反查字段 | 值 | 行 |
 | --- | --- | --- |
@@ -67,6 +69,7 @@ updated_at: "2026-12-06"
 | scope | REQ-009@v1 | 7 |
 | scope | REQ-010@v1 | 8 |
 | scope | REQ-011@v1 | 9 |
+| scope | REQ-012@v1 | 10 |
 | slice | S0 | 3 |
 | slice | S1 | 4 |
 | slice | S2 | 5 |
@@ -76,6 +79,7 @@ updated_at: "2026-12-06"
 | slice | S6 | 1 |
 | slice | S7 | 8 |
 | slice | S8 | 9 |
+| slice | S9 | 10 |
 | standard | REQ-002@v1 | 1 |
 | standard | REQ-004@v1 | 2 |
 | standard | REQ-005@v1 | 3 |
@@ -85,4 +89,5 @@ updated_at: "2026-12-06"
 | standard | REQ-009@v1 | 7 |
 | standard | REQ-010@v1 | 8 |
 | standard | REQ-011@v1 | 9 |
+| standard | REQ-012@v1 | 10 |
 <!-- HARNESS:SLOT:TRACE:END -->
