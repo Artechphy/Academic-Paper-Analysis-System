@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarClock, Download, RefreshCw, ShieldAlert, Sparkles } from 'lucide-react';
+import { CalendarClock, Download, RefreshCw, Scale, ShieldAlert, Shuffle, Sparkles } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
 import { GraceGrantDialog } from './TaskLifecycleDialogs';
-import type { DashboardStageFilter, PaperTask, TaskDashboardResponse, TaskDashboardRow } from '../types/v2';
+import type {
+  ConsensusStatus,
+  DashboardStageFilter,
+  PaperTask,
+  ReviewRoundMode,
+  TaskDashboardResponse,
+  TaskDashboardRow,
+} from '../types/v2';
 
 const SUBMISSION_LABEL: Record<string, string> = {
   unclaimed: '未认领',
@@ -14,7 +21,16 @@ const REVIEW_STATUS_LABEL: Record<string, string> = {
   not_ready: '未进入终评',
   pending: '待终评',
   draft: '评审中(草稿)',
+  disputed: '分歧待仲裁',
   reviewed: '已终评',
+};
+
+const CONSENSUS_LABEL: Record<ConsensusStatus, { text: string; tone: 'ok' | 'warn' | 'danger' | 'muted' }> = {
+  not_applicable: { text: '单评委直评', tone: 'muted' },
+  pending: { text: '多评委评审中', tone: 'muted' },
+  agreed: { text: '已达共识', tone: 'ok' },
+  disputed: { text: '分歧待仲裁', tone: 'danger' },
+  arbitrated: { text: '仲裁已定稿', tone: 'ok' },
 };
 
 const VERDICT_LABEL: Record<string, { text: string; tone: 'ok' | 'warn' | 'danger' }> = {
@@ -37,18 +53,22 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 interface SecretaryDashboardViewProps {
   tasks: PaperTask[];
   selectedTaskId: string | null;
+  refreshSignal?: number;
   onSelectTask: (taskId: string) => void;
   onOpenSpecUpgrade: (task: PaperTask) => void;
   onOpenTaskManage: (task: PaperTask) => void;
+  onOpenBlindRounds?: (task: PaperTask, opts?: { mode?: ReviewRoundMode; targetSubmissionIds?: string[] }) => void;
   onNotify: (msg: string) => void;
 }
 
 export function SecretaryDashboardView({
   tasks,
   selectedTaskId,
+  refreshSignal = 0,
   onSelectTask,
   onOpenSpecUpgrade,
   onOpenTaskManage,
+  onOpenBlindRounds,
   onNotify,
 }: SecretaryDashboardViewProps) {
   const activeTaskId = selectedTaskId || tasks.find((t) => t.status === 'published')?.id || tasks[0]?.id || null;
@@ -86,7 +106,7 @@ export function SecretaryDashboardView({
 
   useEffect(() => {
     loadDashboard();
-  }, [loadDashboard]);
+  }, [loadDashboard, refreshSignal]);
 
   async function handleExport(format: 'csv' | 'xlsx') {
     if (!activeTaskId || !data) return;
@@ -156,6 +176,28 @@ export function SecretaryDashboardView({
               )}
               {activeTask && activeTask.status !== 'draft' && (
                 <>
+                  {onOpenBlindRounds && (
+                    <button
+                      type="button"
+                      className="btn-subtle"
+                      onClick={() =>
+                        onOpenBlindRounds(activeTask, {
+                          mode: (data?.summary.multi_round?.disputed_count ?? 0) > 0 ? 'arbitration' : 'double_blind',
+                        })
+                      }
+                    >
+                      {(data?.summary.multi_round?.disputed_count ?? 0) > 0 ? (
+                        <Scale size={13} strokeWidth={1.65} />
+                      ) : (
+                        <Shuffle size={13} strokeWidth={1.65} />
+                      )}
+                      <span>
+                        {(data?.summary.multi_round?.disputed_count ?? 0) > 0
+                          ? `发起仲裁 (${data?.summary.multi_round?.disputed_count})`
+                          : '盲审/仲裁轮次'}
+                      </span>
+                    </button>
+                  )}
                   <button type="button" className="btn-subtle" onClick={() => onOpenTaskManage(activeTask)}>
                     <CalendarClock size={13} strokeWidth={1.65} />
                     <span>延期/审计</span>
@@ -225,6 +267,9 @@ export function SecretaryDashboardView({
                   </strong>
                   <span className="metric-sub mono">
                     待评 {data.summary.review_progress.pending} · 评审中 {data.summary.review_progress.draft}
+                    {(data.summary.review_progress.disputed ?? 0) > 0
+                      ? ` · 待仲裁 ${data.summary.review_progress.disputed}`
+                      : ''}
                   </span>
                 </div>
                 <div className="metric-item">
@@ -236,6 +281,18 @@ export function SecretaryDashboardView({
                     退回 {data.summary.verdicts.revision_requested} · 不通过 {data.summary.verdicts.rejected}
                   </span>
                 </div>
+                {(data.summary.multi_round?.total_rounds ?? 0) > 0 && (
+                  <div className="metric-item" data-multiround-metric="true">
+                    <span className="metric-label">多轮盲审与仲裁</span>
+                    <strong className="metric-value mono">
+                      待仲裁 {data.summary.multi_round?.disputed_count ?? 0}
+                    </strong>
+                    <span className="metric-sub mono">
+                      共识 {data.summary.multi_round?.agreed_count ?? 0} · 已仲裁{' '}
+                      {data.summary.multi_round?.arbitrated_count ?? 0} · 轮次 {data.summary.multi_round?.total_rounds ?? 0}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {data.summary.mentor_progress.length > 0 && (
@@ -264,6 +321,8 @@ export function SecretaryDashboardView({
                   <option value="submitted">已正式提交</option>
                   <option value="pending_review">待终评</option>
                   <option value="draft_review">评审中(草稿)</option>
+                  <option value="disputed">分歧待仲裁</option>
+                  <option value="arbitrated">仲裁已定稿</option>
                   <option value="reviewed">已终评</option>
                   <option value="approved">终评通过</option>
                   <option value="revision_requested">退回修改</option>
@@ -311,7 +370,7 @@ export function SecretaryDashboardView({
               {data.rows.length === 0 ? (
                 <div className="empty-state">当前筛选条件下无记录。</div>
               ) : (
-                <div className="notion-table-wrap">
+                <div className="notion-table-wrap" tabIndex={0} role="region" aria-label="任务进度与多轮终评汇总表">
                   <table className="notion-table">
                     <thead>
                       <tr>
@@ -319,9 +378,9 @@ export function SecretaryDashboardView({
                         <th>班级 / 导师</th>
                         <th>交付状态</th>
                         <th>自动检测（辅助）</th>
-                        <th>终评进度</th>
+                        <th>终评 / 聚合进度</th>
                         <th>终评结论</th>
-                        <th>异常干预</th>
+                        <th>异常 / 仲裁干预</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -372,19 +431,37 @@ export function SecretaryDashboardView({
                                 '—'
                               )}
                             </td>
-                            <td data-label="终评进度">
+                            <td data-label="终评 / 聚合进度">
                               <span
                                 className="status-inline"
                                 data-tone={
                                   row.review_status === 'reviewed'
                                     ? 'ok'
-                                    : row.review_status === 'draft'
-                                      ? 'warn'
-                                      : 'muted'
+                                    : row.review_status === 'disputed'
+                                      ? 'danger'
+                                      : row.review_status === 'draft'
+                                        ? 'warn'
+                                        : 'muted'
                                 }
                               >
-                                {REVIEW_STATUS_LABEL[row.review_status]}
+                                {REVIEW_STATUS_LABEL[row.review_status] ?? row.review_status}
                               </span>
+                              {row.consensus_status && row.consensus_status !== 'not_applicable' && (
+                                <div className="cell-sub mono">
+                                  第 {row.round_no ?? 1} 轮 · {row.submitted_review_count ?? 0}/
+                                  {row.effective_reviewer_count ?? 0} ·{' '}
+                                  {CONSENSUS_LABEL[row.consensus_status]?.text ?? row.consensus_status}
+                                  {row.arbitration_triggered && row.arbitration_round_no
+                                    ? `（仲裁第${row.arbitration_round_no}轮）`
+                                    : ''}
+                                </div>
+                              )}
+                              {row.dispute_reason && (
+                                <div className="cell-sub">{row.dispute_reason}</div>
+                              )}
+                              {row.reviewer_summary && (
+                                <div className="cell-sub">{row.reviewer_summary}</div>
+                              )}
                             </td>
                             <td data-label="终评结论">
                               {verdictInfo ? (
@@ -400,21 +477,46 @@ export function SecretaryDashboardView({
                                 '—'
                               )}
                             </td>
-                            <td data-label="异常干预">
-                              {activeTask && (activeTask.status === 'published' || activeTask.status === 'closed') && row.workspace_status !== 'reviewed' ? (
-                                <button
-                                  type="button"
-                                  className="btn-subtle"
-                                  onClick={() => {
-                                    setGraceTarget(row);
-                                    setGraceOpen(true);
-                                  }}
-                                >
-                                  授宽限
-                                </button>
-                              ) : (
-                                '—'
-                              )}
+                            <td data-label="异常 / 仲裁干预">
+                              <div className="action-row-ops">
+                                {activeTask &&
+                                  onOpenBlindRounds &&
+                                  row.consensus_status === 'disputed' &&
+                                  !row.arbitration_triggered &&
+                                  row.submission_id && (
+                                    <button
+                                      type="button"
+                                      className="cta-primary"
+                                      onClick={() =>
+                                        onOpenBlindRounds(activeTask, {
+                                          mode: 'arbitration',
+                                          targetSubmissionIds: [row.submission_id as string],
+                                        })
+                                      }
+                                    >
+                                      发起仲裁
+                                    </button>
+                                  )}
+                                {activeTask &&
+                                  (activeTask.status === 'published' || activeTask.status === 'closed') &&
+                                  row.workspace_status !== 'reviewed' && (
+                                    <button
+                                      type="button"
+                                      className="btn-subtle"
+                                      onClick={() => {
+                                        setGraceTarget(row);
+                                        setGraceOpen(true);
+                                      }}
+                                    >
+                                      授宽限
+                                    </button>
+                                  )}
+                                {(!activeTask ||
+                                  ((activeTask.status !== 'published' && activeTask.status !== 'closed') ||
+                                    row.workspace_status === 'reviewed')) &&
+                                  !(row.consensus_status === 'disputed' && !row.arbitration_triggered) &&
+                                  '—'}
+                              </div>
                             </td>
                           </tr>
                         );

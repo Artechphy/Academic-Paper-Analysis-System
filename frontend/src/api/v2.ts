@@ -1,6 +1,7 @@
 import type {
   Account,
   BatchRejudgeResponse,
+  BlindConsensusSummary,
   BlindReviewItem,
   BlindReviewQueueResponse,
   CreateIssuePayload,
@@ -20,10 +21,12 @@ import type {
   ReviewRoundMode,
   ReviewRoundsResponse,
   RoleTodosResponse,
+  RubricDimension,
   SpecUpgradeRecord,
   SpecUpgradeResponse,
   SubmissionPreview,
   TaskAuditLog,
+  TaskConsensusResponse,
   TaskDashboardResponse,
   WorkspaceIssue,
   ClassGroup,
@@ -208,6 +211,7 @@ export const apiV2 = {
     submit_deadline: string;
     review_deadline?: string;
     submission_policy?: SubmissionPolicy;
+    rubric_config?: RubricDimension[];
   }) {
     return request<PaperTask>('/tasks', {
       method: 'POST',
@@ -507,9 +511,12 @@ export const apiV2 = {
       { method: 'POST' },
     );
   },
-  // V2.1-S3 Multi-round blind review draw & double-blind continuous queue
+  // V2.1-S3 / S4 Multi-round blind review draw, consensus & arbitration
   listReviewRounds(taskId: string) {
     return request<ReviewRoundsResponse>(`/tasks/${taskId}/review-rounds`);
+  },
+  getTaskReviewConsensus(taskId: string) {
+    return request<TaskConsensusResponse>(`/tasks/${taskId}/review-rounds/consensus`);
   },
   createReviewRound(
     taskId: string,
@@ -517,6 +524,7 @@ export const apiV2 = {
       mode: ReviewRoundMode;
       reviewers_per_paper: number;
       reviewer_pool_ids?: string[];
+      target_submission_ids?: string[];
       draw_seed?: string | null;
       consensus_policy?: Record<string, unknown>;
     },
@@ -584,7 +592,11 @@ export const apiV2 = {
       excerpts: ReviewExcerpt[];
     },
   ) {
-    return request<{ assignment: BlindReviewItem; next_pending_assignment_id: string | null }>(
+    return request<{
+      assignment: BlindReviewItem;
+      next_pending_assignment_id: string | null;
+      consensus?: BlindConsensusSummary;
+    }>(
       `/blind-reviews/${assignmentId}/submit`,
       { method: 'POST', body: JSON.stringify(payload) },
     );

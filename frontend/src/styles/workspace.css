@@ -1367,8 +1367,11 @@
     max-height: calc(100dvh - 32px);
   }
   .ws-dialog-head { flex-shrink: 0; }
-  .ws-dialog-body { overflow-y: auto; }
-  .ws-dialog:has(.task-materials) { width: min(690px, calc(100% - 24px)); }
+  .ws-dialog-body { overflow-y: auto; overflow-x: hidden; min-width: 0; }
+  .ws-dialog:has(.task-materials),
+  .ws-dialog:has([data-blind-rounds-dialog="true"]) { width: min(680px, calc(100% - 24px)); }
+  .ws-dialog .action-row { flex-wrap: wrap; min-width: 0; }
+  .ws-dialog .action-row > div:first-child { min-width: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
   .task-materials { line-height: 1.65; overflow-wrap: anywhere; }
   .task-materials h3 { color: var(--text-primary); font-size: 15px; margin-bottom: 6px; }
   .task-materials header, .task-materials section { padding: 10px 4px 14px; }
@@ -1428,6 +1431,23 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.checkbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.checkbox-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 
 .submission-history {
@@ -2269,4 +2289,35 @@
   .pdf-annot-box {
     transition: none;
   }
+}
+
+.rubric-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rubric-editor-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rubric-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rubric-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 88px;
+  gap: 8px;
+  align-items: center;
+}
+
+.rubric-weight-input {
+  text-align: right;
 }

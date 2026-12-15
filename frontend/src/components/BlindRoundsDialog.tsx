@@ -9,6 +9,7 @@ import type {
   ReviewRoundItem,
   ReviewRoundMode,
   ReviewRoundsResponse,
+  TaskConsensusResponse,
 } from '../types/v2';
 
 const MODE_LABEL: Record<ReviewRoundMode, string> = {
@@ -34,21 +35,34 @@ const AUDIT_ACTION_LABEL: Record<ReviewDrawAuditLog['action'], string> = {
 
 interface BlindRoundsDialogProps {
   task: PaperTask | null;
+  initialMode?: ReviewRoundMode;
+  initialTargetSubmissionIds?: string[];
+  onChanged?: () => void;
   onClose: () => void;
   onNotify: (msg: string) => void;
 }
 
-export function BlindRoundsDialog({ task, onClose, onNotify }: BlindRoundsDialogProps) {
+export function BlindRoundsDialog({
+  task,
+  initialMode = 'double_blind',
+  initialTargetSubmissionIds = [],
+  onChanged,
+  onClose,
+  onNotify,
+}: BlindRoundsDialogProps) {
   const [data, setData] = useState<ReviewRoundsResponse | null>(null);
+  const [consensus, setConsensus] = useState<TaskConsensusResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   // Create round form
-  const [mode, setMode] = useState<ReviewRoundMode>('double_blind');
+  const [mode, setMode] = useState<ReviewRoundMode>(initialMode);
   const [reviewersPerPaper, setReviewersPerPaper] = useState('1');
+  const [maxScoreSpread, setMaxScoreSpread] = useState('');
   const [drawSeed, setDrawSeed] = useState('');
   const [selectedPool, setSelectedPool] = useState<string[]>([]);
+  const [targetSubmissionIds, setTargetSubmissionIds] = useState<string[]>(initialTargetSubmissionIds);
 
   // Active preview & audit logs
   const [preview, setPreview] = useState<DrawPreviewResponse | null>(null);
@@ -65,8 +79,12 @@ export function BlindRoundsDialog({ task, onClose, onNotify }: BlindRoundsDialog
     setLoading(true);
     setError(null);
     try {
-      const res = await apiV2.listReviewRounds(task.id);
-      setData(res);
+      const [roundsRes, consensusRes] = await Promise.all([
+        apiV2.listReviewRounds(task.id),
+        apiV2.getTaskReviewConsensus(task.id),
+      ]);
+      setData(roundsRes);
+      setConsensus(consensusRes);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '加载盲审轮次失败');
     } finally {
@@ -82,10 +100,12 @@ export function BlindRoundsDialog({ task, onClose, onNotify }: BlindRoundsDialog
     setReassignTargetId(null);
     setSelectedPool([]);
     setDrawSeed('');
-    setMode('double_blind');
-    setReviewersPerPaper('1');
+    setMaxScoreSpread('');
+    setMode(initialMode);
+    setReviewersPerPaper(initialMode === 'arbitration' ? '1' : '2');
+    setTargetSubmissionIds(initialTargetSubmissionIds);
     void loadRounds();
-  }, [task, loadRounds]);
+  }, [task, initialMode, initialTargetSubmissionIds, loadRounds]);
 
   async function handleCreateRound(e: FormEvent) {
     e.preventDefault();
@@ -93,16 +113,24 @@ export function BlindRoundsDialog({ task, onClose, onNotify }: BlindRoundsDialog
     setBusy(true);
     setError(null);
     try {
+      const spreadVal = maxScoreSpread.trim() ? Number(maxScoreSpread) : null;
+      const consensusPolicy: Record<string, unknown> = { mode: 'unanimous' };
+      if (mode !== 'mentor_default' && mode !== 'arbitration' && spreadVal !== null && Number.isFinite(spreadVal)) {
+        consensusPolicy.max_score_spread = spreadVal;
+      }
       const created = await apiV2.createReviewRound(task.id, {
         mode,
         reviewers_per_paper: mode === 'mentor_default' ? 1 : Number(reviewersPerPaper) || 1,
         reviewer_pool_ids: selectedPool,
+        target_submission_ids: mode === 'arbitration' ? targetSubmissionIds : [],
         draw_seed: drawSeed.trim() || null,
+        consensus_policy: consensusPolicy,
       });
       setDrawSeed('');
       setPreview(null);
       onNotify(`已创建第 ${created.round_no} 轮（${MODE_LABEL[created.mode]}）`);
       await loadRounds();
+      onChanged?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '创建盲审轮次失败');
     } finally {
@@ -134,6 +162,7 @@ export function BlindRoundsDialog({ task, onClose, onNotify }: BlindRoundsDialog
       setPreview(null);
       onNotify(`第 ${locked.round_no} 轮已锁定并派发 ${locked.counts.total} 份盲审指派`);
       await loadRounds();
+      onChanged?.();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : '锁定抽签失败');
     } finally {
@@ -173,6 +202,9 @@ export function BlindRoundsDialog({ task, onClose, onNotify }: BlindRoundsDialog
 
   const reviewers = data?.available_reviewers ?? [];
   const rounds = data?.rounds ?? [];
+  const disputedItems = (consensus?.items ?? []).filter(
+    (item) => item.consensus_status === 'disputed' && !item.arbitration_triggered,
+  );
 
   return (
     <ModalDialog
@@ -199,10 +231,17 @@ export function BlindRoundsDialog({ task, onClose, onNotify }: BlindRoundsDialog
               id="blind-round-mode"
               className="form-input"
               value={mode}
-              onChange={(e) => setMode(e.target.value as ReviewRoundMode)}
+              onChange={(e) => {
+                const nextMode = e.target.value as ReviewRoundMode;
+                setMode(nextMode);
+                if (nextMode === 'arbitration') {
+                  setReviewersPerPaper('1');
+                }
+              }}
             >
               <option value="double_blind">双盲多评委评审（隐藏双方身份与 PDF 元数据）</option>
               <option value="single_blind">单盲交叉评审（对学生隐藏评委身份）</option>
+              <option value="arbitration">分歧仲裁轮（仅纳入分歧论文，硬回避前置评委与导师）</option>
               <option value="mentor_default">默认导师终评</option>
             </select>
           </div>
@@ -210,17 +249,71 @@ export function BlindRoundsDialog({ task, onClose, onNotify }: BlindRoundsDialog
           {mode !== 'mentor_default' && (
             <div className="form-field">
               <label className="form-label" htmlFor="blind-reviewers-per-paper">
-                每篇分配评委数（1–5）
+                {mode === 'arbitration' ? '每篇分歧论文分配仲裁评委数（1–3）' : '每篇分配评委数（1–5）'}
               </label>
               <input
                 id="blind-reviewers-per-paper"
                 type="number"
                 min={1}
-                max={5}
+                max={mode === 'arbitration' ? 3 : 5}
                 className="form-input"
                 value={reviewersPerPaper}
                 onChange={(e) => setReviewersPerPaper(e.target.value)}
               />
+            </div>
+          )}
+
+          {(mode === 'double_blind' || mode === 'single_blind') && Number(reviewersPerPaper) >= 2 && (
+            <div className="form-field">
+              <label className="form-label" htmlFor="blind-max-spread">
+                加权分差触发仲裁阈值（可选，0–100，如填 15 表示分差超过 15 分即转分歧待仲裁）
+              </label>
+              <input
+                id="blind-max-spread"
+                type="number"
+                min={1}
+                max={100}
+                step="0.5"
+                className="form-input mono"
+                placeholder="留空则仅在结论不一致时触发仲裁"
+                value={maxScoreSpread}
+                onChange={(e) => setMaxScoreSpread(e.target.value)}
+              />
+            </div>
+          )}
+
+          {mode === 'arbitration' && (
+            <div className="form-field" role="group" aria-label="分歧待仲裁论文列表">
+              <div className="form-label">
+                当前待仲裁分歧论文（{disputedItems.length} 篇；不单独勾选时默认全部纳入）
+              </div>
+              {disputedItems.length === 0 ? (
+                <div className="info-banner" role="status">
+                  <AlertTriangle size={14} strokeWidth={1.65} />
+                  <span>当前任务暂无尚未发起仲裁的分歧提交。</span>
+                </div>
+              ) : (
+                <div className="checkbox-list">
+                  {disputedItems.map((item) => (
+                    <label key={item.submission_id} className="checkbox-item">
+                      <input
+                        type="checkbox"
+                        checked={targetSubmissionIds.includes(item.submission_id)}
+                        onChange={(e) =>
+                          setTargetSubmissionIds((prev) =>
+                            e.target.checked
+                              ? [...prev, item.submission_id]
+                              : prev.filter((id) => id !== item.submission_id),
+                          )
+                        }
+                      />
+                      <span>
+                        {item.student_name}（第 #{item.submission_sequence} 次交付）· {item.dispute_reason || '评委分歧'}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

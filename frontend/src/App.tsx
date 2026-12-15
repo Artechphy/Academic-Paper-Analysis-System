@@ -200,6 +200,9 @@ export default function App() {
   const [upgradeTask, setUpgradeTask] = useState<PaperTask | null>(null);
   const [manageTask, setManageTask] = useState<PaperTask | null>(null);
   const [blindRoundsTask, setBlindRoundsTask] = useState<PaperTask | null>(null);
+  const [blindRoundsMode, setBlindRoundsMode] = useState<'double_blind' | 'single_blind' | 'arbitration' | 'mentor_default'>('double_blind');
+  const [blindRoundsTargets, setBlindRoundsTargets] = useState<string[]>([]);
+  const [dashboardRefreshTick, setDashboardRefreshTick] = useState(0);
   const [specDiffOpen, setSpecDiffOpen] = useState(false);
   const [docxAssistantOpen, setDocxAssistantOpen] = useState(false);
 
@@ -485,6 +488,11 @@ export default function App() {
         if (disposed) return;
         if (event.kind === 'issue_created' || event.kind === 'issue_event') {
           void refreshIssues();
+          return;
+        }
+        if (event.kind === 'review_finalized') {
+          void refreshWorkspaceSnapshot(null);
+          void loadWorkspaceDelivery(activeWorkspaceId);
           return;
         }
         void refreshWorkspaceSnapshot(event.version_id);
@@ -1307,7 +1315,11 @@ export default function App() {
               }}
               onOpenSpecUpgrade={(t) => setUpgradeTask(t)}
               onOpenTaskManage={(t) => setManageTask(t)}
-              onOpenBlindRounds={(t) => setBlindRoundsTask(t)}
+              onOpenBlindRounds={(t) => {
+                setBlindRoundsMode('double_blind');
+                setBlindRoundsTargets([]);
+                setBlindRoundsTask(t);
+              }}
               onInspectSnapshot={async (snapshotId) => {
                 setInspectSnapshot(null);
                 setSnapshotOpen(true);
@@ -1324,9 +1336,15 @@ export default function App() {
             <SecretaryDashboardView
               tasks={tasks}
               selectedTaskId={dashboardTaskId}
+              refreshSignal={dashboardRefreshTick}
               onSelectTask={setDashboardTaskId}
               onOpenSpecUpgrade={(t) => setUpgradeTask(t)}
               onOpenTaskManage={(t) => setManageTask(t)}
+              onOpenBlindRounds={(t, opts) => {
+                setBlindRoundsMode(opts?.mode ?? 'double_blind');
+                setBlindRoundsTargets(opts?.targetSubmissionIds ?? []);
+                setBlindRoundsTask(t);
+              }}
               onNotify={notify}
             />
           )}
@@ -1621,6 +1639,9 @@ export default function App() {
 
       <BlindRoundsDialog
         task={blindRoundsTask}
+        initialMode={blindRoundsMode}
+        initialTargetSubmissionIds={blindRoundsTargets}
+        onChanged={() => setDashboardRefreshTick((n) => n + 1)}
         onClose={() => setBlindRoundsTask(null)}
         onNotify={notify}
       />

@@ -20,6 +20,7 @@ import type {
   ClassGroup,
   DegreeLevel,
   PaperTask,
+  RubricDimension,
   SubmissionPolicy,
   RuleItem,
   SpecSnapshot,
@@ -27,6 +28,13 @@ import type {
   SpecTemplateDetail,
   WorkspaceSummary,
 } from '../types/v2';
+
+const DEFAULT_RUBRIC_DIMENSIONS: RubricDimension[] = [
+  { id: 'topic', label: '选题价值与综述', weight: 25 },
+  { id: 'method', label: '研究方法与深度', weight: 30 },
+  { id: 'experiment', label: '实验与数据分析', weight: 30 },
+  { id: 'writing', label: '学术规范与写作', weight: 15 },
+];
 
 const DEGREE_LABEL: Record<string, string> = {
   bachelor: '本科毕业论文',
@@ -695,6 +703,7 @@ interface CreateTaskFormProps {
     review_deadline: string;
     description: string;
     submission_policy: SubmissionPolicy;
+    rubric_config: RubricDimension[];
   }) => Promise<void>;
   onCancel: () => void;
 }
@@ -710,14 +719,26 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
   const [description, setDescription] = useState('');
   const [format, setFormat] = useState('both');
   const [resubmit, setResubmit] = useState(true);
+  const [rubric, setRubric] = useState<RubricDimension[]>(() => DEFAULT_RUBRIC_DIMENSIONS.map((d) => ({ ...d })));
+  const [rubricError, setRubricError] = useState<string | null>(null);
   const reviewDate = review || (deadline ? new Date(Date.parse(deadline) + 7 * 86400000).toISOString().slice(0, 10) : '');
   const [submitting, setSubmitting] = useState(false);
 
   const effectiveTemplateId = templateId || templates[0]?.id || '';
+  const rubricTotal = Math.round(rubric.reduce((acc, dim) => acc + (Number(dim.weight) || 0), 0) * 100) / 100;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!title.trim() || !effectiveTemplateId) return;
+    if (reviewDate <= deadline) return;
+    const hasInvalidDim = rubric.some(
+      (dim) => !dim.label.trim() || !Number.isFinite(dim.weight) || dim.weight <= 0 || dim.weight > 100,
+    );
+    if (hasInvalidDim || Math.abs(rubricTotal - 100) > 1e-4) {
+      setRubricError(`评分维度权重须均为正数且总和等于 100%（当前为 ${rubricTotal}%）`);
+      return;
+    }
+    setRubricError(null);
     setSubmitting(true);
     try {
       await onSubmit({
@@ -730,6 +751,11 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
         submit_deadline: new Date(`${deadline}T23:59:59`).toISOString(),
         review_deadline: new Date(`${reviewDate}T23:59:59`).toISOString(),
         submission_policy: { mode: 'soft', formats: format === 'both' ? ['docx', 'pdf'] : [format === 'pdf' ? 'pdf' : 'docx'], allow_resubmit: resubmit },
+        rubric_config: rubric.map((dim) => ({
+          id: dim.id,
+          label: dim.label.trim(),
+          weight: Number(dim.weight),
+        })),
       });
     } finally {
       setSubmitting(false);
@@ -813,7 +839,71 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
         </select>
       </label>
       <label><input type="checkbox" aria-label="允许自主重交" checked={resubmit} onChange={(e) => setResubmit(e.target.checked)} /> 允许学生在截止前自主重交</label>
-      <p>提交时确认未解决问题，自动检测不阻止交付。终评按选题 25%、方法 30%、实验 30%、写作 15% 评分。保存后可在任务资料中上传模板。</p>
+      <div className="form-field" role="group" aria-label="自定义终评评分维度与权重" data-rubric-editor="true">
+        <div className="rubric-editor-head">
+          <span className="form-label">终评评分维度权重（总和须为 100%）</span>
+          <div className="rubric-editor-meta">
+            <span
+              className="status-inline mono"
+              data-tone={Math.abs(rubricTotal - 100) <= 1e-4 ? 'ok' : 'danger'}
+              aria-live="polite"
+            >
+              合计 {rubricTotal}%
+            </span>
+            <button
+              type="button"
+              className="btn-subtle"
+              onClick={() => {
+                setRubric(DEFAULT_RUBRIC_DIMENSIONS.map((d) => ({ ...d })));
+                setRubricError(null);
+              }}
+            >
+              恢复默认
+            </button>
+          </div>
+        </div>
+        <div className="rubric-editor-list">
+          {rubric.map((dim, idx) => (
+            <div key={dim.id} className="rubric-editor-row">
+              <input
+                type="text"
+                aria-label={`评分维度 ${idx + 1} 名称`}
+                className="form-input"
+                value={dim.label}
+                maxLength={40}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setRubric((prev) => prev.map((item, i) => (i === idx ? { ...item, label: val } : item)));
+                  if (rubricError) setRubricError(null);
+                }}
+              />
+              <input
+                type="number"
+                aria-label={`${dim.label || `评分维度 ${idx + 1}`} 权重`}
+                className="form-input mono rubric-weight-input"
+                min={1}
+                max={100}
+                step="1"
+                value={dim.weight}
+                aria-invalid={rubricError ? 'true' : undefined}
+                onChange={(e) => {
+                  const num = Number(e.target.value);
+                  setRubric((prev) =>
+                    prev.map((item, i) => (i === idx ? { ...item, weight: Number.isFinite(num) ? num : 0 } : item)),
+                  );
+                  if (rubricError) setRubricError(null);
+                }}
+              />
+            </div>
+          ))}
+        </div>
+        {rubricError && (
+          <p role="alert" className="inline-error">
+            {rubricError}
+          </p>
+        )}
+      </div>
+      <p className="cell-sub">提交时确认未解决问题，自动检测不阻止交付。保存后可在任务资料中上传模板。</p>
       {classes.length > 0 && (
         <div className="form-field">
           <label>适用班级（不勾选表示面向全部学生公开）</label>

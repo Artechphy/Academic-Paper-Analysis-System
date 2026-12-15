@@ -363,7 +363,8 @@ export type WorkspaceEventKind =
   | 'version_uploaded'
   | 'analysis_completed'
   | 'analysis_failed'
-  | 'rejudge_completed';
+  | 'rejudge_completed'
+  | 'review_finalized';
 
 export interface WorkspaceRealtimeEvent {
   event_id: string;
@@ -609,6 +610,13 @@ export interface ReviewQueueDetail {
   next_pending_submission_id: string | null;
 }
 
+export type ConsensusStatus =
+  | 'not_applicable'
+  | 'pending'
+  | 'agreed'
+  | 'disputed'
+  | 'arbitrated';
+
 export type DashboardStageFilter =
   | 'all'
   | 'unclaimed'
@@ -616,6 +624,8 @@ export type DashboardStageFilter =
   | 'submitted'
   | 'pending_review'
   | 'draft_review'
+  | 'disputed'
+  | 'arbitrated'
   | 'reviewed'
   | 'approved'
   | 'revision_requested'
@@ -646,11 +656,21 @@ export interface TaskDashboardRow {
   auto_score: number | null;
   error_count: number | null;
   manual_open: number | null;
-  review_status: 'not_ready' | 'pending' | 'draft' | 'reviewed';
+  review_status: 'not_ready' | 'pending' | 'draft' | 'disputed' | 'reviewed';
   review_verdict: FinalVerdict | null;
   weighted_score: number | null;
   review_comment: string | null;
   reviewed_at: string | null;
+  round_no?: number | null;
+  round_mode?: ReviewRoundMode | null;
+  effective_reviewer_count?: number;
+  submitted_review_count?: number;
+  consensus_status?: ConsensusStatus;
+  dispute_reason?: string | null;
+  score_spread?: number | null;
+  arbitration_triggered?: boolean;
+  arbitration_round_no?: number | null;
+  reviewer_summary?: string;
   active_grace_grant?: {
     id: string;
     expires_at: string;
@@ -685,7 +705,14 @@ export interface TaskDashboardResponse {
       not_ready: number;
       pending: number;
       draft: number;
+      disputed?: number;
       reviewed: number;
+    };
+    multi_round?: {
+      total_rounds: number;
+      agreed_count: number;
+      disputed_count: number;
+      arbitrated_count: number;
     };
     verdicts: {
       approved: number;
@@ -987,4 +1014,62 @@ export interface BlindReviewQueueResponse {
     reviewed: number;
   };
   items: BlindReviewItem[];
+}
+
+export interface BlindConsensusSummary {
+  round_no: number | null;
+  round_mode: ReviewRoundMode | null;
+  effective_reviewer_count: number;
+  submitted_review_count: number;
+  consensus_status: ConsensusStatus;
+  arbitration_triggered: boolean;
+  final_verdict: FinalVerdict | null;
+}
+
+export interface SubmissionConsensusItem {
+  submission_id: string;
+  workspace_id: string | null;
+  workspace_status?: WorkspaceSummary['status'] | null;
+  student_name: string;
+  student_no: string | null;
+  submission_sequence: number;
+  round_no: number | null;
+  round_mode: ReviewRoundMode | null;
+  effective_reviewer_count: number;
+  submitted_review_count: number;
+  consensus_status: ConsensusStatus;
+  dispute_reason: string | null;
+  score_spread: number | null;
+  arbitration_triggered: boolean;
+  arbitration_round_no: number | null;
+  final_verdict: FinalVerdict | null;
+  final_weighted_score: number | null;
+  finalized_at: string | null;
+  reviewer_summary: string;
+  reviewer_breakdown: {
+    round_no: number;
+    round_mode: ReviewRoundMode;
+    assignment_id: string;
+    blind_code: string;
+    reviewer_id: string;
+    reviewer_name: string;
+    status: string;
+    verdict: FinalVerdict | null;
+    weighted_score: number | null;
+    comment: string | null;
+    submitted_at: string | null;
+  }[];
+}
+
+export interface TaskConsensusResponse {
+  task_id: string;
+  counts: {
+    total_submissions: number;
+    not_applicable: number;
+    pending: number;
+    agreed: number;
+    disputed: number;
+    arbitrated: number;
+  };
+  items: SubmissionConsensusItem[];
 }
