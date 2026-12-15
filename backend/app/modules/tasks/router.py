@@ -3,8 +3,10 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
+import math
+import re
 from uuid import UUID
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import AwareDatetime, Field, JsonValue, StrictBool, model_validator
@@ -30,6 +32,51 @@ FIXED_RUBRIC = [
     {"id": "experiment", "label": "实验与数据分析", "weight": 30},
     {"id": "writing", "label": "学术规范与写作", "weight": 15},
 ]
+
+_RUBRIC_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,32}$")
+
+
+def validate_rubric_config(raw: list[Any] | None) -> list[dict[str, Any]]:
+    """Validate optional custom rubric dimensions (1..8 items, unique ids, positive weights summing to 100)."""
+    if not raw:
+        return [dict(item) for item in FIXED_RUBRIC]
+    if not isinstance(raw, list) or not (1 <= len(raw) <= 8):
+        raise ValueError("评分表维度数量须在 1 到 8 项之间")
+
+    cleaned: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    total_weight = 0.0
+    for idx, item in enumerate(raw, start=1):
+        if not isinstance(item, dict):
+            raise ValueError(f"第 {idx} 项评分维度格式非法")
+        dim_id = item.get("id")
+        label = item.get("label")
+        weight = item.get("weight")
+        if not isinstance(dim_id, str) or not _RUBRIC_ID_RE.fullmatch(dim_id.strip()):
+            raise ValueError(f"第 {idx} 项评分维度 id 须为 1-32 位字母/数字/下划线/连字符")
+        dim_id_clean = dim_id.strip()
+        if dim_id_clean in seen_ids:
+            raise ValueError(f"评分维度 id 重复：{dim_id_clean}")
+        seen_ids.add(dim_id_clean)
+
+        if not isinstance(label, str) or "\x00" in label:
+            raise ValueError(f"第 {idx} 项评分维度名称非法")
+        label_clean = label.strip()
+        if not (1 <= len(label_clean) <= 40):
+            raise ValueError(f"第 {idx} 项评分维度名称须为 1-40 字")
+
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)):
+            raise ValueError(f"第 {idx} 项评分维度权重必须为数值")
+        weight_f = float(weight)
+        if not math.isfinite(weight_f) or weight_f <= 0 or weight_f > 100:
+            raise ValueError(f"第 {idx} 项评分维度权重须在 (0, 100] 范围内")
+        weight_val: int | float = int(weight_f) if weight_f.is_integer() else round(weight_f, 2)
+        total_weight += weight_f
+        cleaned.append({"id": dim_id_clean, "label": label_clean, "weight": weight_val})
+
+    if abs(round(total_weight, 4) - 100.0) > 1e-4:
+        raise ValueError(f"评分维度权重总和必须等于 100（当前为 {round(total_weight, 2):g}）")
+    return cleaned
 
 
 class SubmissionPolicy(RequestModel):
@@ -59,8 +106,8 @@ class TaskCreate(RequestModel):
             raise ValueError("评审截止须晚于提交截止")
         if self.template_files:
             raise ValueError("请通过资料上传入口添加模板")
-        if self.rubric_config and self.rubric_config != FIXED_RUBRIC:
-            raise ValueError("当前仅支持统一四维评分表")
+        if self.rubric_config is not None:
+            validate_rubric_config(self.rubric_config)
         if self.submission_policy and len(set(self.submission_policy.formats)) != len(self.submission_policy.formats):
             raise ValueError("交付格式不可重复")
         return self
@@ -274,7 +321,8 @@ def create_task(request: TaskCreate, actor: Actor, db: Database):
     fields["review_deadline"] = request.review_deadline or request.submit_deadline + timedelta(days=7)
     task = PaperTask(**fields, created_by=actor.id,
                      target_class_ids=list(dict.fromkeys(map(str, request.target_class_ids))),
-                     submission_policy=(request.submission_policy or SubmissionPolicy()).model_dump(), rubric_config=FIXED_RUBRIC,
+                     submission_policy=(request.submission_policy or SubmissionPolicy()).model_dump(),
+                     rubric_config=validate_rubric_config(request.rubric_config),
                      template_files=request.template_files or [])
     db.add(task)
     db.flush()

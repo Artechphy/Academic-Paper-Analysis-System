@@ -12,10 +12,15 @@ from fastapi import APIRouter, Query, Response
 from sqlalchemy import func, select
 
 from app.db.models import (
-    ClassGroup, ClassMembership, FinalReview, FormalSubmission, PaperTask, PaperWorkspace, SpecSnapshot,
+    ClassGroup, ClassMembership, FinalReview, FormalSubmission, PaperTask, PaperWorkspace, ReviewRound, SpecSnapshot,
     SubmissionGraceGrant, User,
 )
 from app.modules.auth.router import Actor, Database, require_role
+from app.modules.reviews.consensus import (
+    CONSENSUS_STATUS_LABELS,
+    ROUND_MODE_LABELS_ZH,
+    evaluate_task_consensus,
+)
 from app.modules.tasks.router import get_task
 
 router = APIRouter(tags=["教秘汇总"])
@@ -27,6 +32,8 @@ StageFilter = Literal[
     "submitted",
     "pending_review",
     "draft_review",
+    "disputed",
+    "arbitrated",
     "reviewed",
     "approved",
     "revision_requested",
@@ -43,6 +50,7 @@ REVIEW_STATUS_LABELS = {
     "not_ready": "未进入终评",
     "pending": "待终评",
     "draft": "评审中(草稿)",
+    "disputed": "分歧待仲裁",
     "reviewed": "已终评",
 }
 VERDICT_LABELS = {
@@ -70,6 +78,13 @@ EXPORT_COLUMNS = [
     ("weighted_score_str", "终评加权分"),
     ("review_comment", "终评评语"),
     ("reviewed_at_str", "终评提交时间"),
+    ("round_no_str", "评审轮次"),
+    ("round_mode_label", "评审模式"),
+    ("effective_reviewer_count_str", "有效评委数"),
+    ("submitted_review_count_str", "已提交评委数"),
+    ("consensus_status_label", "聚合状态"),
+    ("arbitration_label", "仲裁标记"),
+    ("reviewer_summary", "评委意见摘要"),
 ]
 
 
@@ -208,6 +223,16 @@ def _build_dashboard(
             user_ids.add(rev.reviewer_id)
     users = {u.id: u for u in db.scalars(select(User).where(User.id.in_(user_ids))).all()} if user_ids else {}
 
+    # Load multi-round consensus evaluations for all latest submissions in O(1) queries.
+    latest_sub_ids = [sub.id for _, _, sub, _ in ws_rows if sub is not None]
+    consensus_map = evaluate_task_consensus(db, task.id, latest_sub_ids)
+    total_locked_rounds = db.scalar(
+        select(func.count(ReviewRound.id)).where(
+            ReviewRound.task_id == task.id,
+            ReviewRound.status.in_(("locked", "completed")),
+        )
+    ) or 0
+
     by_student: dict[UUID, dict] = {}
     for ws, student, sub, rev in ws_rows:
         grp = classes.get(ws.class_id) if ws.class_id else None
@@ -215,9 +240,57 @@ def _build_dashboard(
         mentor = users.get(ws.mentor_id) if ws.mentor_id else None
         reviewer = users.get(eff_reviewer_id) if eff_reviewer_id else None
 
+        snap = sub.snapshot if sub else {}
+        published_rev = rev if (rev is not None and rev.status == "submitted") else None
+        cons = consensus_map.get(sub.id) if sub is not None else None
+        multi_active = cons is not None and cons.get("consensus_status") != "not_applicable"
+
         if sub is None:
             sub_status = "not_submitted"
             rev_status = "not_ready"
+            eff_verdict = None
+            eff_score = None
+            eff_comment = None
+            eff_reviewed_at = None
+            round_no = None
+            round_mode = None
+            eff_reviewer_cnt = 0
+            sub_review_cnt = 0
+            consensus_status = "not_applicable"
+            dispute_reason = None
+            score_spread = None
+            arbitration_triggered = False
+            arbitration_round_no = None
+            reviewer_summary = ""
+        elif multi_active and cons is not None:
+            sub_status = "submitted"
+            consensus_status = cons["consensus_status"]
+            if consensus_status in ("agreed", "arbitrated"):
+                rev_status = "reviewed"
+            elif consensus_status == "disputed":
+                rev_status = "disputed"
+            elif cons["submitted_review_count"] > 0 or cons.get("has_in_progress_draft"):
+                rev_status = "draft"
+            else:
+                rev_status = "pending"
+            eff_verdict = cons["final_verdict"]
+            eff_score = cons["final_weighted_score"]
+            eff_reviewed_at = cons.get("finalized_at_dt")
+            round_no = cons["round_no"]
+            round_mode = cons["round_mode"]
+            eff_reviewer_cnt = cons["effective_reviewer_count"]
+            sub_review_cnt = cons["submitted_review_count"]
+            dispute_reason = cons["dispute_reason"]
+            score_spread = cons["score_spread"]
+            arbitration_triggered = bool(cons["arbitration_triggered"])
+            arbitration_round_no = cons["arbitration_round_no"]
+            reviewer_summary = cons["reviewer_summary"] or ""
+            submitted_comments = [
+                f"{item['reviewer_name']}：{item['comment']}"
+                for item in cons.get("reviewer_breakdown", [])
+                if item.get("status") == "submitted" and item.get("comment")
+            ]
+            eff_comment = " ｜ ".join(submitted_comments) if submitted_comments else None
         else:
             sub_status = "submitted"
             if rev is not None and rev.status == "submitted":
@@ -226,9 +299,24 @@ def _build_dashboard(
                 rev_status = "draft"
             else:
                 rev_status = "pending"
-
-        snap = sub.snapshot if sub else {}
-        published_rev = rev if (rev is not None and rev.status == "submitted") else None
+            eff_verdict = published_rev.verdict if published_rev else None
+            eff_score = (
+                float(published_rev.weighted_score)
+                if published_rev and published_rev.weighted_score is not None
+                else None
+            )
+            eff_comment = published_rev.comment if published_rev else None
+            eff_reviewed_at = published_rev.submitted_at if published_rev else None
+            round_no = 1 if published_rev else None
+            round_mode = "mentor_default" if published_rev else None
+            eff_reviewer_cnt = 1
+            sub_review_cnt = 1 if published_rev else 0
+            consensus_status = "not_applicable"
+            dispute_reason = None
+            score_spread = None
+            arbitration_triggered = False
+            arbitration_round_no = None
+            reviewer_summary = ""
 
         by_student[student.id] = {
             "student_id": student.id,
@@ -256,14 +344,20 @@ def _build_dashboard(
             "error_count": snap.get("error_count") if sub else None,
             "manual_open": snap.get("manual_open") if sub else None,
             "review_status": rev_status,
-            "review_verdict": published_rev.verdict if published_rev else None,
-            "weighted_score": (
-                float(published_rev.weighted_score)
-                if published_rev and published_rev.weighted_score is not None
-                else None
-            ),
-            "review_comment": published_rev.comment if published_rev else None,
-            "reviewed_at": published_rev.submitted_at if published_rev else None,
+            "review_verdict": eff_verdict,
+            "weighted_score": eff_score,
+            "review_comment": eff_comment,
+            "reviewed_at": eff_reviewed_at,
+            "round_no": round_no,
+            "round_mode": round_mode,
+            "effective_reviewer_count": eff_reviewer_cnt,
+            "submitted_review_count": sub_review_cnt,
+            "consensus_status": consensus_status,
+            "dispute_reason": dispute_reason,
+            "score_spread": score_spread,
+            "arbitration_triggered": arbitration_triggered,
+            "arbitration_round_no": arbitration_round_no,
+            "reviewer_summary": reviewer_summary,
         }
 
     # 2. Add eligible students from target classes who have not claimed yet.
@@ -312,6 +406,16 @@ def _build_dashboard(
                 "weighted_score": None,
                 "review_comment": None,
                 "reviewed_at": None,
+                "round_no": None,
+                "round_mode": None,
+                "effective_reviewer_count": 0,
+                "submitted_review_count": 0,
+                "consensus_status": "not_applicable",
+                "dispute_reason": None,
+                "score_spread": None,
+                "arbitration_triggered": False,
+                "arbitration_round_no": None,
+                "reviewer_summary": "",
             }
 
     # Load active grace grants per student for this task.
@@ -378,7 +482,14 @@ def _build_dashboard(
             "not_ready": sum(1 for r in all_rows if r["review_status"] == "not_ready"),
             "pending": sum(1 for r in all_rows if r["review_status"] == "pending"),
             "draft": sum(1 for r in all_rows if r["review_status"] == "draft"),
+            "disputed": sum(1 for r in all_rows if r["review_status"] == "disputed"),
             "reviewed": sum(1 for r in all_rows if r["review_status"] == "reviewed"),
+        },
+        "multi_round": {
+            "total_rounds": int(total_locked_rounds),
+            "agreed_count": sum(1 for r in all_rows if r["consensus_status"] == "agreed"),
+            "disputed_count": sum(1 for r in all_rows if r["consensus_status"] == "disputed"),
+            "arbitrated_count": sum(1 for r in all_rows if r["consensus_status"] == "arbitrated"),
         },
         "verdicts": {
             "approved": sum(1 for r in all_rows if r["review_verdict"] == "approved"),
@@ -404,6 +515,10 @@ def _build_dashboard(
         filtered = [r for r in filtered if r["review_status"] == "pending"]
     elif stage == "draft_review":
         filtered = [r for r in filtered if r["review_status"] == "draft"]
+    elif stage == "disputed":
+        filtered = [r for r in filtered if r["consensus_status"] == "disputed"]
+    elif stage == "arbitrated":
+        filtered = [r for r in filtered if r["consensus_status"] == "arbitrated"]
     elif stage == "reviewed":
         filtered = [r for r in filtered if r["review_status"] == "reviewed"]
     elif stage in ("approved", "revision_requested", "rejected"):
@@ -474,6 +589,31 @@ def _format_export_row(row: dict) -> dict:
         ),
         "review_comment": row["review_comment"] or "",
         "reviewed_at_str": fmt_dt(row["reviewed_at"]),
+        "round_no_str": f"第 {row['round_no']} 轮" if row["round_no"] is not None else "",
+        "round_mode_label": ROUND_MODE_LABELS_ZH.get(row["round_mode"], "") if row["round_mode"] else "",
+        "effective_reviewer_count_str": (
+            row["effective_reviewer_count"] if row["effective_reviewer_count"] else ""
+        ),
+        "submitted_review_count_str": (
+            row["submitted_review_count"] if row["effective_reviewer_count"] else ""
+        ),
+        "consensus_status_label": (
+            CONSENSUS_STATUS_LABELS.get(row["consensus_status"], row["consensus_status"])
+            if row["submission_status"] == "submitted"
+            else ""
+        ),
+        "arbitration_label": (
+            f"已仲裁(第{row['arbitration_round_no']}轮)"
+            if row["consensus_status"] == "arbitrated" and row["arbitration_round_no"]
+            else (
+                f"仲裁中(第{row['arbitration_round_no']}轮)"
+                if row["arbitration_triggered"] and row["arbitration_round_no"]
+                else ("待仲裁" if row["consensus_status"] == "disputed" else "否")
+            )
+        )
+        if row["submission_status"] == "submitted"
+        else "",
+        "reviewer_summary": row["reviewer_summary"] or "",
     }
 
 

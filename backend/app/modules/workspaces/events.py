@@ -28,6 +28,7 @@ ALLOWED_EVENT_KINDS = frozenset({
     "analysis_completed",
     "analysis_failed",
     "rejudge_completed",
+    "review_finalized",
 })
 ALLOWED_ISSUE_ACTIONS = frozenset({"comment", "request_review", "close", "reopen"})
 

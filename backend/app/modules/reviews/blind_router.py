@@ -32,9 +32,16 @@ from app.modules.reviews.blind import (
     hard_exclusions_for_submission,
     project_blind_assignment_dto,
 )
+from app.modules.reviews.consensus import (
+    evaluate_submission_consensus,
+    evaluate_task_consensus,
+    sanitize_consensus_for_blind_reviewer,
+    validate_consensus_policy,
+)
 from app.modules.reviews.queue import ReviewDraftInput, Verdict, _validate_scores
 from app.modules.reviews.router import DOCX_TYPE, _rubric, now
 from app.modules.tasks.router import get_task
+from app.modules.workspaces.events import emit_workspace_event
 from app.modules.workspaces.router import _parse_single_range, _stream_file_slice
 
 router = APIRouter(tags=["多轮盲审与双盲终评"])
@@ -46,6 +53,7 @@ class CreateReviewRoundInput(RequestModel):
     mode: RoundMode
     reviewers_per_paper: int = Field(default=1, ge=1, le=5)
     reviewer_pool_ids: list[UUID] = Field(default_factory=list, max_length=500)
+    target_submission_ids: list[UUID] = Field(default_factory=list, max_length=500)
     draw_seed: str | None = Field(default=None, max_length=128)
     consensus_policy: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -58,6 +66,11 @@ class CreateReviewRoundInput(RequestModel):
             raise ValueError("种子含非法空字符")
         cleaned = value.strip()
         return cleaned or None
+
+    @field_validator("consensus_policy")
+    @classmethod
+    def clean_policy(cls, value: dict[str, JsonValue]) -> dict[str, JsonValue]:
+        return validate_consensus_policy(value)
 
 
 class RecuseInput(RequestModel):
@@ -230,6 +243,62 @@ def list_review_rounds(task_id: UUID, actor: Actor, db: Database):
     }
 
 
+@router.get("/tasks/{task_id}/review-rounds/consensus")
+def task_review_consensus(task_id: UUID, actor: Actor, db: Database):
+    require_role(actor, "secretary")
+    get_task(db, task_id)
+    latest_sq = (
+        select(
+            FormalSubmission.workspace_id,
+            func.max(FormalSubmission.sequence).label("max_seq"),
+        )
+        .where(FormalSubmission.task_id == task_id)
+        .group_by(FormalSubmission.workspace_id)
+        .subquery()
+    )
+    sub_rows = db.execute(
+        select(FormalSubmission, PaperWorkspace, User.display_name, User.student_no)
+        .join(
+            latest_sq,
+            (latest_sq.c.workspace_id == FormalSubmission.workspace_id)
+            & (latest_sq.c.max_seq == FormalSubmission.sequence),
+        )
+        .join(PaperWorkspace, PaperWorkspace.id == FormalSubmission.workspace_id)
+        .join(User, User.id == PaperWorkspace.student_id)
+        .where(FormalSubmission.task_id == task_id)
+        .order_by(FormalSubmission.submitted_at.asc(), FormalSubmission.id.asc())
+    ).all()
+    sub_ids = [sub.id for sub, _, _, _ in sub_rows]
+    consensus_map = evaluate_task_consensus(db, task_id, sub_ids)
+    items: list[dict[str, Any]] = []
+    counts = {
+        "total_submissions": len(sub_rows),
+        "not_applicable": 0,
+        "pending": 0,
+        "agreed": 0,
+        "disputed": 0,
+        "arbitrated": 0,
+    }
+    for sub, ws, student_name, student_no in sub_rows:
+        cons = dict(consensus_map.get(sub.id, {}))
+        cons.pop("finalized_at_dt", None)
+        status_key = cons.get("consensus_status", "not_applicable")
+        counts[status_key] = counts.get(status_key, 0) + 1
+        items.append({
+            **cons,
+            "workspace_id": str(ws.id),
+            "workspace_status": ws.status,
+            "student_name": student_name,
+            "student_no": student_no,
+            "submission_sequence": sub.sequence,
+        })
+    return {
+        "task_id": task_id,
+        "counts": counts,
+        "items": items,
+    }
+
+
 @router.post("/tasks/{task_id}/review-rounds", status_code=201)
 def create_review_round(task_id: UUID, data: CreateReviewRoundInput, actor: Actor, db: Database):
     require_role(actor, "secretary")
@@ -238,6 +307,53 @@ def create_review_round(task_id: UUID, data: CreateReviewRoundInput, actor: Acto
         raise HTTPException(409, "仅可对已发布或已截稿的任务配置评审轮次")
     if data.mode == "mentor_default" and data.reviewers_per_paper != 1:
         raise HTTPException(422, "默认导师终评模式每篇仅支持 1 位评委")
+    if data.mode == "arbitration" and data.reviewers_per_paper > 3:
+        raise HTTPException(422, "仲裁轮次每篇最多支持 3 位仲裁评委")
+
+    policy = dict(data.consensus_policy or {"mode": "unanimous"})
+    if data.mode == "arbitration":
+        latest_sq = (
+            select(
+                FormalSubmission.workspace_id,
+                func.max(FormalSubmission.sequence).label("max_seq"),
+            )
+            .where(FormalSubmission.task_id == task.id)
+            .group_by(FormalSubmission.workspace_id)
+            .subquery()
+        )
+        latest_sub_ids = list(
+            db.scalars(
+                select(FormalSubmission.id)
+                .join(
+                    latest_sq,
+                    (latest_sq.c.workspace_id == FormalSubmission.workspace_id)
+                    & (latest_sq.c.max_seq == FormalSubmission.sequence),
+                )
+                .where(FormalSubmission.task_id == task.id)
+            ).all()
+        )
+        consensus_map = evaluate_task_consensus(db, task.id, latest_sub_ids)
+        eligible_disputed = {
+            sid
+            for sid, cons in consensus_map.items()
+            if cons["consensus_status"] == "disputed" and not cons["arbitration_triggered"]
+        }
+        explicit_targets = list(dict.fromkeys(data.target_submission_ids))
+        if explicit_targets:
+            invalid_targets = [str(sid) for sid in explicit_targets if sid not in eligible_disputed]
+            if invalid_targets:
+                raise HTTPException(
+                    status_code=409,
+                    detail={
+                        "message": "指定仲裁目标包含非分歧待仲裁或已发起仲裁的论文提交",
+                        "invalid_submission_ids": invalid_targets,
+                    },
+                )
+            policy["target_submission_ids"] = [str(sid) for sid in explicit_targets]
+        else:
+            if not eligible_disputed:
+                raise HTTPException(409, "当前任务暂无分歧待仲裁论文，无需发起仲裁轮次")
+            policy["target_submission_ids"] = [str(sid) for sid in sorted(eligible_disputed, key=str)]
 
     pool_ids: list[str] = []
     if data.reviewer_pool_ids:
@@ -257,7 +373,7 @@ def create_review_round(task_id: UUID, data: CreateReviewRoundInput, actor: Acto
         round_no=max_round + 1,
         mode=data.mode,
         reviewers_per_paper=data.reviewers_per_paper,
-        consensus_policy=data.consensus_policy,
+        consensus_policy=policy,
         reviewer_pool_ids=pool_ids,
         draw_seed=data.draw_seed or f"seed-{secrets.token_hex(8)}",
         status="draft",
@@ -683,6 +799,38 @@ def submit_blind_review(assignment_id: UUID, data: BlindReviewSubmitInput, actor
     assignment.updated_at = ts
     db.flush()
 
+    # Auto-complete the locked round once all non-recused assignments are submitted.
+    remaining_open = db.scalar(
+        select(func.count(ReviewAssignment.id)).where(
+            ReviewAssignment.round_id == review_round.id,
+            ReviewAssignment.status.in_(("assigned", "in_progress")),
+        )
+    ) or 0
+    if review_round.status == "locked" and remaining_open == 0:
+        review_round.status = "completed"
+        review_round.updated_at = ts
+
+    # Evaluate authoritative consensus & finalize workspace when agreed or arbitrated (D-10).
+    consensus = evaluate_submission_consensus(
+        db, submission_id=submission.id, workspace_id=assignment.workspace_id
+    )
+    if consensus["consensus_status"] in ("agreed", "arbitrated") and consensus["final_verdict"]:
+        workspace = db.get(PaperWorkspace, assignment.workspace_id, with_for_update=True)
+        if workspace is not None:
+            new_ws_status = (
+                "revision_requested" if consensus["final_verdict"] == "revision_requested" else "reviewed"
+            )
+            if workspace.status != new_ws_status:
+                workspace.status = new_ws_status
+                workspace.updated_at = ts
+            emit_workspace_event(
+                db,
+                workspace_id=workspace.id,
+                kind="review_finalized",
+                entity_id=submission.id,
+                actor_id=None,
+            )
+
     dto = project_blind_assignment_dto(
         assignment=assignment,
         review_round=review_round,
@@ -700,6 +848,7 @@ def submit_blind_review(assignment_id: UUID, data: BlindReviewSubmitInput, actor
     return {
         "assignment": dto,
         "next_pending_assignment_id": next_pending,
+        "consensus": sanitize_consensus_for_blind_reviewer(consensus),
     }
 
 

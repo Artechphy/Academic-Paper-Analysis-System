@@ -25,6 +25,7 @@ from app.db.models import (
     ReviewRound,
     User,
 )
+from app.modules.reviews.consensus import evaluate_task_consensus
 
 BLIND_SELF_CHECKLIST: list[str] = [
     "确认封面、致谢与页眉页脚已移除本人姓名与学号",
@@ -196,6 +197,18 @@ class DrawPlan:
 def compute_draw_plan(db: Session, review_round: ReviewRound) -> DrawPlan:
     """Pure deterministic conflict-avoidance & load-balanced draw planner."""
     submissions = _latest_task_submissions(db, review_round.task_id)
+    if review_round.mode == "arbitration":
+        consensus_map = evaluate_task_consensus(db, review_round.task_id, [sub.id for sub, _ in submissions])
+        raw_targets = (review_round.consensus_policy or {}).get("target_submission_ids") or []
+        target_set = {UUID(str(uid)) for uid in raw_targets} if raw_targets else None
+        filtered: list[tuple[FormalSubmission, PaperWorkspace]] = []
+        for sub, ws in submissions:
+            if target_set is not None and sub.id not in target_set:
+                continue
+            cons = consensus_map.get(sub.id)
+            if cons and cons["consensus_status"] == "disputed" and not cons["arbitration_triggered"]:
+                filtered.append((sub, ws))
+        submissions = filtered
     candidates = resolve_candidate_pool(db, review_round)
     cand_by_id = {u.id: u for u in candidates}
 
