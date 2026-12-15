@@ -29,6 +29,7 @@ updated_at: "2026-12-06"
 - [contracts/api/auth-classes-v1.json](contracts/api/auth-classes-v1.json)
 - [contracts/api/blind-review-rounds-v1.json](contracts/api/blind-review-rounds-v1.json)
 - [contracts/api/issues.json](contracts/api/issues.json)
+- [contracts/api/review-consensus-dashboard-v1.json](contracts/api/review-consensus-dashboard-v1.json)
 - [contracts/api/task-materials.json](contracts/api/task-materials.json)
 - [contracts/api/tasks-specs-v1.json](contracts/api/tasks-specs-v1.json)
 - [contracts/api/workspace-run-history.json](contracts/api/workspace-run-history.json)
@@ -46,6 +47,7 @@ updated_at: "2026-12-06"
 - [contracts/dto/analyzer-boundary-v1.json](contracts/dto/analyzer-boundary-v1.json)
 - [contracts/dto/blind-review-redaction-v1.json](contracts/dto/blind-review-redaction-v1.json)
 - [contracts/dto/pdf-bbox-anchor-v1.json](contracts/dto/pdf-bbox-anchor-v1.json)
+- [contracts/dto/review-consensus-v1.json](contracts/dto/review-consensus-v1.json)
 - [contracts/event/workspace-events-v1.json](contracts/event/workspace-events-v1.json)
 - [contracts/ui/frontend-v1.json](contracts/ui/frontend-v1.json)
 <!-- HARNESS:SLOT:DOC_TREE:END -->
@@ -61,6 +63,7 @@ updated_at: "2026-12-06"
 | ADR-004@v1 | frozen | [DESIGN.md#adr-004-v1](DESIGN.md#adr-004-v1) |
 | ADR-005@v1 | frozen | [DESIGN.md#adr-005-v1](DESIGN.md#adr-005-v1) |
 | ADR-006@v1 | frozen | [DESIGN.md#adr-006-v1](DESIGN.md#adr-006-v1) |
+| ADR-007@v1 | frozen | [DESIGN.md#adr-007-v1](DESIGN.md#adr-007-v1) |
 | API-001@v1 | frozen | [DESIGN.md#api-001-v1](DESIGN.md#api-001-v1) |
 | API-002@v1 | frozen | [DESIGN.md#api-002-v1](DESIGN.md#api-002-v1) |
 | API-003@v1 | frozen | [DESIGN.md#api-003-v1](DESIGN.md#api-003-v1) |
@@ -72,6 +75,7 @@ updated_at: "2026-12-06"
 | API-009@v1 | frozen | [DESIGN.md#api-009-v1](DESIGN.md#api-009-v1) |
 | API-010@v1 | frozen | [DESIGN.md#api-010-v1](DESIGN.md#api-010-v1) |
 | API-011@v1 | frozen | [DESIGN.md#api-011-v1](DESIGN.md#api-011-v1) |
+| API-012@v1 | frozen | [DESIGN.md#api-012-v1](DESIGN.md#api-012-v1) |
 | BR-001@v1 | frozen | [REQUIREMENT.md#br-001-v1](REQUIREMENT.md#br-001-v1) |
 | CON-001@v1 | frozen | [REQUIREMENT.md#con-001-v1](REQUIREMENT.md#con-001-v1) |
 | DB-001@v1 | frozen | [DESIGN.md#db-001-v1](DESIGN.md#db-001-v1) |
@@ -89,6 +93,7 @@ updated_at: "2026-12-06"
 | FLOW-006@v1 | frozen | [FLOW.md#flow-006-v1](FLOW.md#flow-006-v1) |
 | FLOW-007@v1 | frozen | [FLOW.md#flow-007-v1](FLOW.md#flow-007-v1) |
 | FLOW-008@v1 | frozen | [FLOW.md#flow-008-v1](FLOW.md#flow-008-v1) |
+| FLOW-009@v1 | frozen | [FLOW.md#flow-009-v1](FLOW.md#flow-009-v1) |
 | MOD-ANALYZER@v1 | frozen | [ARCHITECTURE.md#mod-analyzer-v1](ARCHITECTURE.md#mod-analyzer-v1) |
 | MOD-AUTH@v1 | frozen | [ARCHITECTURE.md#mod-auth-v1](ARCHITECTURE.md#mod-auth-v1) |
 | MOD-ISSUE@v1 | frozen | [ARCHITECTURE.md#mod-issue-v1](ARCHITECTURE.md#mod-issue-v1) |
@@ -105,6 +110,7 @@ updated_at: "2026-12-06"
 | PR-07@v1 | frozen | [DESIGN.md#pr-07-v1](DESIGN.md#pr-07-v1) |
 | PR-08@v1 | frozen | [DESIGN.md#pr-08-v1](DESIGN.md#pr-08-v1) |
 | PR-09@v1 | frozen | [DESIGN.md#pr-09-v1](DESIGN.md#pr-09-v1) |
+| PR-10@v1 | frozen | [DESIGN.md#pr-10-v1](DESIGN.md#pr-10-v1) |
 | PR-UI-01@v1 | frozen | [DESIGN.md#pr-ui-01-v1](DESIGN.md#pr-ui-01-v1) |
 | REQ-001@v1 | frozen | [REQUIREMENT.md#req-001-v1](REQUIREMENT.md#req-001-v1) |
 | REQ-002@v1 | frozen | [REQUIREMENT.md#req-002-v1](REQUIREMENT.md#req-002-v1) |
@@ -118,4 +124,5 @@ updated_at: "2026-12-06"
 | REQ-010@v1 | frozen | [REQUIREMENT.md#req-010-v1](REQUIREMENT.md#req-010-v1) |
 | REQ-011@v1 | frozen | [REQUIREMENT.md#req-011-v1](REQUIREMENT.md#req-011-v1) |
 | REQ-012@v1 | frozen | [REQUIREMENT.md#req-012-v1](REQUIREMENT.md#req-012-v1) |
+| REQ-013@v1 | frozen | [REQUIREMENT.md#req-013-v1](REQUIREMENT.md#req-013-v1) |
 <!-- HARNESS:SLOT:ID_GLOSSARY:END -->

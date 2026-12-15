@@ -1224,3 +1224,129 @@ flowchart LR
   }
 }
 ```
+
+## ADR-007@v1 零迁移多评委分歧仲裁引擎、多轮看板导出与 PDF 边角解析增强边界
+<a id="adr-007-v1"></a>
+状态：frozen
+依赖：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v1,REQ-013@v1,DB-007@v1,ADR-003@v1,ADR-005@v1,ADR-006@v1
+
+决策内容：在维持 `0015_blind_review_rounds` 零新增关系表迁移的前提下，由 `MOD-REVIEW@v1` 新增纯确定性共识聚合与仲裁判定模块 `app.modules.reviews.consensus`（唯一权威口径），直接依据 `review_rounds`、`review_assignments` 与 `final_reviews` 计算每篇正式交付的聚合状态（`not_applicable | pending | agreed | disputed | arbitrated`）、最终结论、均值/仲裁加权分、分歧原因与分差，消除冗余状态列漂移风险。工作空间状态约束 `ck_paper_workspaces_status` 保持向后兼容不变：多评委轮次未完成或处于 `disputed` 分歧待仲裁时，`paper_workspaces.status` 维持 `submitted` 不提前定稿；仅当达成一致共识（`agreed`）或仲裁提交完成（`arbitrated`）时，才在提交同一事务内推进 `paper_workspaces.status` 并经 `MOD-SPACE@v1` 的 `publish_workspace_event` 发送实时通知。教秘汇总看板与 CSV/XLSX 导出（`dashboard.py`）消费同一聚合结果，在既有 18 列之后追加多轮与仲裁列以保持向后兼容与三端（页面/CSV/XLSX）逐行一致。`MOD-TASK@v1` 放开既有 `paper_tasks.rubric_config` JSONB 字段的自定义权重校验（1–8 维度、唯一键、正权重且总和严格等于 100，缺省 `FIXED_RUBRIC`）。`MOD-ANALYZER@v1` 在 `app/parsers/base.py` 与 `app/parsers/pdf_parser.py` 中对 4 类真实 PDF 边角（非编号汉字词首 `^表` 正文误认、左对齐正文续行误认图题、下置表题三线表底线 2pt 贴合容差、矢量流程图顶部短标签归入 `in_figure`）实施确定性几何/词法消歧，不修改 `DocumentIR` 结构定义。
+
+决策问题：明确评审聚合与仲裁定稿的单一事实源边界、工作空间状态机兼容策略、多轮看板导出一致性与 PDF 解析边角修复的模块写权
+绑定模块路径：MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v1
+关联边界规则：PR-01@v1,PR-02@v1,PR-04@v1,PR-08@v1,PR-09@v1,PR-10@v1
+```mermaid
+flowchart LR
+    FR["final_reviews + review_assignments\n(0015_blind_review_rounds)"] -->|"1. 单一事实源读取"| CONS["MOD-REVIEW@v1\nconsensus.evaluate_submission_consensus"]
+    CONS -->|"agreed / arbitrated"| WS["MOD-SPACE@v1\npaper_workspaces.status 定稿 + PG NOTIFY"]
+    CONS -->|"disputed"| ARB["教秘发起 arbitration 仲裁轮次\n4 项硬回避含前置评委"]
+    ARB -->|"仲裁指派与提交"| FR
+    CONS -->|"统一聚合投影"| DASH["教秘实时汇总看板\nAPI / CSV / XLSX 同源输出"]
+```
+
+### 契约 contracts/dto/review-consensus-v1.json
+```json
+{
+  "kind": "dto",
+  "owner_ref": "ADR-007@v1",
+  "rule_refs": ["PR-04@v1", "PR-09@v1", "PR-10@v1"],
+  "body": {
+    "from_mod": "MOD-REVIEW@v1",
+    "to_mod": "MOD-SPACE@v1",
+    "public_entry": "app.modules.reviews.consensus.evaluate_submission_consensus",
+    "allowed_fields": [
+      "submission_id",
+      "workspace_id",
+      "round_no",
+      "round_mode",
+      "effective_reviewer_count",
+      "submitted_review_count",
+      "consensus_status",
+      "dispute_reason",
+      "score_spread",
+      "arbitration_triggered",
+      "arbitration_round_no",
+      "final_verdict",
+      "final_weighted_score",
+      "finalized_at",
+      "reviewer_breakdown"
+    ],
+    "forbidden_imports": [
+      "app.parsers.pdf_parser",
+      "app.engine.render_blocks"
+    ],
+    "consensus_rules": {
+      "unanimous_within_spread": "全部有效评委结论相同且（若配置 max_score_spread）最高分与最低分之差 <= max_score_spread -> agreed，均值定稿",
+      "disputed": "全部有效评委已提交但存在不同结论或分差 > max_score_spread 且尚未完成仲裁 -> disputed，工作空间保持 submitted",
+      "arbitrated": "针对分歧提交创建的 arbitration 轮次有效评委完成提交 -> arbitrated，以仲裁结论与仲裁加权分最终定稿"
+    },
+    "authoritative_writer": "MOD-REVIEW@v1 负责聚合判定、仲裁轮次派发与终评提交事务内同步推进 paper_workspaces.status；教秘看板与导出只读消费同一聚合函数",
+    "error_map": {
+      "NO_DISPUTED_SUBMISSIONS": "任务无待仲裁分歧提交或指定 target_submission_ids 包含非分歧提交时返回 HTTP 409",
+      "ARBITRATION_POOL_EXHAUSTED": "剔除本人/现导师/历史导师/前置轮次评委后候选不足时返回 HTTP 409 与冲突明细",
+      "INVALID_RUBRIC_CONFIG": "自定义评分表维度重复、非正权重或总权重不等于 100 时返回 HTTP 422",
+      "INVALID_CONSENSUS_POLICY": "max_score_spread 非正数或大于 100 或 mode 非法时返回 HTTP 422"
+    }
+  }
+}
+```
+
+## PR-10@v1 多评委聚合仲裁、多轮看板同源导出与 PDF 边角解析承诺
+<a id="pr-10-v1"></a>
+状态：frozen
+依赖：REQ-013@v1,FLOW-009@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v1,DB-007@v1,ADR-007@v1
+承诺：多评委盲审全员提交后确定性触发一致定稿或分歧挂起（`disputed`），分歧稿件在仲裁完成前绝不提前定稿；仲裁抽签严格硬回避学生本人、现导师、`guidance_history` 历史原导师及前置轮次全部已评/已指派评委，仲裁提交后自动最终定稿并经 `workspace_events` 实时通知；教秘实时汇总看板与 CSV/XLSX 导出在多轮盲审与仲裁场景下保持逐行口径 100% 一致且中和 CSV 公式注入；任务创建支持总权重 100% 的自定义评分表且缺省向后兼容；PDF 解析引擎在 4 份真实边角样本（`刘紫玲` p.55、`谢琳璇` p.32、`陈诚` p.33、`吴立钊` p.10）上准确消歧且既有全量回归零退化；前端落地仲裁触发、多轮看板筛选导出与自定义评分权重编辑且 `prescreen` 零硬错/Slop/Advisory、三档视口零横向溢出
+普通反例：非教秘访问仲裁聚合或导出（403）、无分歧提交时创建仲裁轮次（409）、仲裁候选池剔除前置评委后不足（409）、非法 `consensus_policy` 或总和不等于 100 的自定义评分表（422）、未登录（401）返回明确 4xx 拒绝（退出码 1）
+核心击穿：分歧稿件未仲裁即提前定稿、仲裁抽签指派给前置盲审评委或指导教师、看板与 CSV/XLSX 聚合数据不一致、CSV 未防公式注入、自定义非法评分表入库、或 PDF 修复破坏既有 Golden/真实样本解析断言返回退出码 2
+缺证：PostgreSQL 18 / MongoDB 7.0 服务、真实 PDF 样本目录、前端渲染环境或探针配置缺失返回退出码 3
+
+## API-012@v1 多评委聚合仲裁、多轮看板导出与自定义评分权重扩展 API
+<a id="api-012-v1"></a>
+状态：frozen
+依赖：REQ-013@v1,FLOW-009@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-007@v1,API-011@v1,PR-02@v1,PR-04@v1,PR-09@v1,PR-10@v1
+
+在 100% 向后兼容既有 `API-011@v1`、教秘汇总看板（`/dashboard` 与 `/dashboard/export`）及任务创建接口的前提下，新增任务级多评委聚合与分歧查询读口，扩展仲裁轮次创建/预览/锁定（按分歧提交定向抽签并硬回避前置评委）、盲审终评提交自动聚合定稿与 SSE 同步、教秘看板/CSV/XLSX 多轮字段与 `disputed`/`arbitrated` 筛选，以及任务自定义 `rubric_config` 权重校验。
+
+### 契约 contracts/api/review-consensus-dashboard-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-012@v1",
+  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1", "PR-10@v1"],
+  "body": {
+    "operation": "GET /api/v2/tasks/{task_id}/review-rounds/consensus | POST /api/v2/tasks/{task_id}/review-rounds (extended: mode=arbitration, target_submission_ids, consensus_policy) | POST /api/v2/blind-reviews/{assignment_id}/submit (extended: consensus & auto-finalize) | GET /api/v2/tasks/{task_id}/dashboard (extended: stage=disputed|arbitrated & multi-round fields) | GET /api/v2/tasks/{task_id}/dashboard/export (extended: multi-round CSV/XLSX columns) | POST /api/v2/tasks (extended: custom rubric_config sum=100)",
+    "direction": "provider",
+    "request": {
+      "auth": "Bearer JWT；聚合查询、仲裁轮次配置、看板与导出、创建任务仅限教秘（secretary）；盲审与仲裁终评提交仅限当前受派评委（mentor）",
+      "consensus_policy": {
+        "mode": "unanimous（默认）",
+        "max_score_spread": "number|null（可选，(0, 100]，超出即触发分歧）"
+      },
+      "arbitration_round": {
+        "mode": "arbitration",
+        "reviewers_per_paper": "int (默认 1，1..3)",
+        "target_submission_ids": "list[uuid]|null（缺省自动纳入本任务全部当前 disputed 提交；若显式传入则须全部为当前 disputed 提交）",
+        "reviewer_pool_ids": "list[uuid]（可选，自动硬回避学生/现导师/历史导师/前置轮次全部评委）"
+      },
+      "custom_rubric_config": "list[{id: slug, label: 1..40 chars, weight: positive number}]（1..8 项，id 唯一且权重总和严格等于 100；缺省采用四维 25/30/30/15）"
+    },
+    "response": {
+      "consensus_summary": {
+        "task_id": "uuid",
+        "counts": "{total_submissions, pending, agreed, disputed, arbitrated}",
+        "items": "list[contracts/dto/review-consensus-v1.json]"
+      },
+      "dashboard_extension": "summary.review_progress 新增 disputed，summary 新增 multi_round；每行新增 round_no、round_mode、effective_reviewer_count、submitted_review_count、consensus_status、dispute_reason、score_spread、arbitration_triggered、arbitration_round_no、reviewer_summary；支持 stage=disputed|arbitrated 筛选",
+      "export_extension": "在既有 18 列之后追加 7 个多轮/仲裁列，CSV 维持 UTF-8 BOM 与公式注入中和，XLSX 与 CSV 及页面 rows 逐行值一致"
+    },
+    "error_semantics": {
+      "401": "未认证或令牌失效",
+      "403": "非教秘访问多轮聚合、仲裁派发或看板导出，或非受派评委提交仲裁终评",
+      "404": "任务、轮次或提交不存在",
+      "409": "任务无待仲裁分歧提交、指定目标非分歧态、或仲裁抽签剔除前置评委与导师后无可用候选",
+      "422": "consensus_policy 参数非法、或自定义 rubric_config 维度重复/非正数/总权重不等于 100"
+    },
+    "compatible_with": ["v2-reviews", "v2.1-s3"]
+  }
+}
+```
