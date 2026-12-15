@@ -1,4 +1,4 @@
-/* Semantic tokens derived from specs/design-tokens.json & docs/DESIGN.md */
+/* Semantic design tokens for the React frontend (see docs/DESIGN.md) */
 @layer tokens {
   :root {
     color-scheme: light;

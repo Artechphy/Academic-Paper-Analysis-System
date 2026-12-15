@@ -5,7 +5,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 import json
 from hashlib import sha256
-import os
 from pathlib import Path
 import time
 from uuid import UUID, uuid4
@@ -38,7 +37,6 @@ from tests.test_api import _json
 
 API = "/api/v2"
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
 
 
 @pytest.fixture
@@ -319,7 +317,32 @@ def test_role_isolation(s0_client, s0_db, monkeypatch):
 
 
 def test_analyzer_subsystem_boundary(tmp_path):
-    contract = json.loads((ROOT / "docs/contracts/dto/analyzer-boundary-v1.json").read_text())["body"]
+    forbidden_imports = {
+        "app.modules.auth",
+        "app.modules.tasks",
+        "app.modules.workspaces",
+        "app.modules.issues",
+        "app.modules.reviews",
+        "app.db.seed.FJNU_RULES_BY_CODE",
+    }
+    allowed_fields = {
+        "file_name",
+        "file_ext",
+        "file_bytes",
+        "parsed_ir",
+        "parse_status",
+        "parse_error",
+        "spec_snapshot_rules",
+        "verdict",
+        "score",
+        "error_count",
+        "warning_count",
+        "passed_rules_count",
+        "skipped_rules_count",
+        "duration_ms",
+        "violations",
+        "rulebook_entries",
+    }
     for relative in ("app/engine/subsystem.py", "app/schemas/rules.py"):
         tree = ast.parse((BACKEND_DIR / relative).read_text())
         names = set()
@@ -330,7 +353,7 @@ def test_analyzer_subsystem_boundary(tmp_path):
                 names.update(f"{node.module}.{item.name}" for item in node.names)
             elif isinstance(node, ast.Name):
                 assert node.id != "FJNU_RULES_BY_CODE"
-        assert not any(name.startswith("app.modules.") or name in contract["forbidden_imports"] for name in names)
+        assert not any(name.startswith("app.modules.") or name in forbidden_imports for name in names)
     rules = [{"rule_code": "FILE_NAME_PATTERN", "name": "文件命名", "category": "file",
               "params": {"pattern": r"^\d+_.+\.docx$"}}]
     path = make_fjnu_docx(tmp_path)
@@ -339,7 +362,7 @@ def test_analyzer_subsystem_boundary(tmp_path):
     checked = analyze_snapshot(file_name="bad.docx", file_ext="docx", parsed_ir=original.parsed_ir,
                                spec_snapshot_rules=rules)
     assert original.verdict == "pass" and checked.verdict == "fail"
-    assert set(checked.model_dump()) <= set(contract["allowed_fields"])
+    assert set(checked.model_dump()) <= allowed_fields
     with pytest.raises(ValueError, match="未注册"):
         analyze_snapshot(file_name="bad.docx", file_ext="docx", file_bytes=b"x",
                          spec_snapshot_rules=[{"rule_code": "UNKNOWN"}])
@@ -402,6 +425,10 @@ def test_s0_01_demo_accounts_and_worker_jwt_settings(monkeypatch):
     monkeypatch.setattr(security, "settings", Settings(_env_file=None))
     assert security.token_subject(production_token) == account
     assert not production.demo_accounts_enabled
+    assert first.legacy_v1_api_enabled
+    assert not production.legacy_v1_api_enabled
+    monkeypatch.setenv("ENABLE_LEGACY_V1_API", "true")
+    assert Settings(_env_file=None).legacy_v1_api_enabled
 
 
 def test_s0_02_task_template_rejects_legacy_patch(s0_client):
@@ -425,6 +452,15 @@ def test_s0_02_task_template_rejects_legacy_patch(s0_client):
     v2_url = f"{detail_url}/rules/{item['id']}"
     changed = _json(s0_client.patch(v2_url, headers=secretary, json={"params": {"tolerance_mm": 0}}))
     assert changed["params"]["tolerance_mm"] == 0
+
+
+def test_production_disables_unauthenticated_legacy_v1_api(s0_client, monkeypatch):
+    monkeypatch.setattr(main.settings, "app_env", "production")
+    monkeypatch.setattr(main.settings, "enable_legacy_v1_api", None)
+    assert s0_client.get("/api/v1/health").status_code == 200
+    assert s0_client.get("/api/v1/rule-sets").status_code == 404
+    assert s0_client.get("/api/v1/batches").status_code == 404
+    assert s0_client.get("/api/v1/stats/overview").status_code == 404
 
 
 def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_client, tmp_path):

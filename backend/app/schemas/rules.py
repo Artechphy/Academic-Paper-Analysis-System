@@ -53,7 +53,7 @@ _RULE_PARAMS = {
                          {"pdf_tolerance_pt": _NonNegative}),
     "HEADER_FORMAT": ({"odd_even_headers": bool, "font_name": str, "font_size_pt": _Positive,
                        "font_size_tolerance_pt": _NonNegative, "alignment": str, "header_distance_mm": _NonNegative,
-                       "pdf_fields": list[str]}, {"odd_text_source": str, "even_pattern": str}),
+                       "pdf_fields": list[str]}, {"odd_text_source": str, "even_pattern": str, "even_template": str}),
     "HEADER_DOUBLE_BORDER": ({"style": str, "width_pt": _Positive, "tolerance_pt": _NonNegative}, {}),
     "PAGE_NUMBER_STYLE": ({"position": str, "alignment": str, "roman_sections": list[str],
                            "decimal_sections": list[str]}, {}),

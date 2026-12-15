@@ -505,6 +505,35 @@ export const apiV2 = {
     }
     return response.blob();
   },
+  async docxAssistantExportAnnotatedPdf(
+    workspaceId: string,
+    versionId: string,
+    sessionId: string,
+    pageMode: 'issues_only' | 'full' = 'issues_only',
+  ): Promise<Blob> {
+    const response = await fetch(
+      `/api/v2/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/annotated-pdf`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${getStoredToken()}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ page_mode: pageMode }),
+      },
+    );
+    if (!response.ok) {
+      let detail = `导出批注 PDF 失败 (${response.status})`;
+      try {
+        const parsed = (await response.json()) as { detail?: string };
+        if (parsed.detail) detail = parsed.detail;
+      } catch {
+        // ignore non-JSON error body
+      }
+      throw new ApiError(response.status, detail);
+    }
+    return response.blob();
+  },
   docxAssistantImportVersion(workspaceId: string, versionId: string, sessionId: string) {
     return request<{ version_id: string; version_no: number; spec_snapshot_id: string; analysis_status: string }>(
       `/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/import-version`,

@@ -665,6 +665,7 @@ def test_docx_assistant_isolated_student_only(s4_runtime, tmp_path):
     for other in (stu2, mentor, sec):
         _json(client.post(f"{assist_url}/{sid}/auto-fix", headers=other), 403)
         _json(client.get(f"{assist_url}/{sid}/download", headers=other), 403)
+        _json(client.post(f"{assist_url}/{sid}/annotated-pdf", headers=other), 403)
         _json(client.post(f"{assist_url}/{sid}/import-version", headers=other), 403)
 
     # Owning student runs deterministic auto-fix & paragraph edit in isolated working copy
@@ -683,6 +684,33 @@ def test_docx_assistant_isolated_student_only(s4_runtime, tmp_path):
     dl = client.get(f"{assist_url}/{sid}/download", headers=stu1)
     assert dl.status_code == 200
     assert dl.content[:2] == b"PK"
+
+    # Annotated PDF export streams PDF when exporter succeeds and maps missing toolchain to 503
+    from app.services import revision_service as rev_service
+
+    fake_pdf = tmp_path / "annotated_mock.pdf"
+    fake_pdf.write_bytes(b"%PDF-1.4\n%mock\n")
+    orig_export = rev_service.export_pdf
+    orig_download = rev_service.download
+    try:
+        rev_service.export_pdf = lambda db, session_id, page_mode: None
+        rev_service.download = lambda db, session_id, kind: (
+            (fake_pdf, "mock_修订批注.pdf") if kind == "annotated_pdf" else orig_download(db, session_id, kind)
+        )
+        pdf_dl = client.post(f"{assist_url}/{sid}/annotated-pdf", headers=stu1, json={"page_mode": "issues_only"})
+        assert pdf_dl.status_code == 200
+        assert pdf_dl.headers["content-type"] == "application/pdf"
+        assert pdf_dl.content.startswith(b"%PDF-1.4")
+
+        def _missing_toolchain(db, session_id, page_mode):
+            raise RuntimeError("未检测到 XeLaTeX/LibreOffice")
+
+        rev_service.export_pdf = _missing_toolchain
+        missing_dl = client.post(f"{assist_url}/{sid}/annotated-pdf", headers=stu1)
+        assert missing_dl.status_code == 503
+    finally:
+        rev_service.export_pdf = orig_export
+        rev_service.download = orig_download
 
     # Original v1 file bytes, sha256, run, and issues are 100% UNCHANGED
     with sessions() as db:

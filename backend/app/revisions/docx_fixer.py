@@ -98,17 +98,53 @@ def _odd_title(paragraphs, index):
     return (chapter.text if chapter else None), None
 
 
+_DEGREE_LABELS = {
+    "doctor": "博士",
+    "master": "硕士",
+    "bachelor": "本科",
+    "course": "课程",
+}
+_WILDCARD_RE = re.compile(r"\.\+\??|\.\*\??")
+
+
+def _pattern_candidates(pattern, major):
+    cleaned = pattern.strip()
+    if cleaned.startswith("^"):
+        cleaned = cleaned[1:]
+    if cleaned.endswith("$"):
+        cleaned = cleaned[:-1]
+    parts = _WILDCARD_RE.split(cleaned)
+    if len(parts) == 1:
+        literal = re.sub(r"\\(.)", r"\1", cleaned)
+        return [literal] if literal else []
+    if len(parts) == 2:
+        prefix = re.sub(r"\\(.)", r"\1", parts[0])
+        suffix = re.sub(r"\\(.)", r"\1", parts[1])
+        return [f"{prefix}{fill}{suffix}" for fill in (major, "学术") if fill]
+    return []
+
+
 def _even_title(story, params, cover, degree):
     pattern = params.get("even_pattern")
-    if not pattern:
+    template = params.get("even_template")
+    if not pattern and not template:
         return None
-    degree_name = "博士" if degree == "doctor" else "硕士"
-    major = cover.get("major", ("学术", None))[0]
-    possibilities = [p.text for p in story.paragraphs] + [
-        f"福建师范大学{major}{degree_name}学位论文",
-        f"福建师范大学学术{degree_name}学位论文",
-    ]
-    return next((text for text in possibilities if re.fullmatch(pattern, text.strip())), None)
+    degree_name = _DEGREE_LABELS.get(degree or "", "硕士")
+    major = cover.get("major", ("学术", None))[0] or "学术"
+    title = cover.get("title_cn", ("", None))[0] or ""
+    possibilities = [p.text for p in story.paragraphs]
+    if template:
+        for fill_major in (major, "学术"):
+            try:
+                rendered = template.format(major=fill_major, degree=degree_name, title=title).strip()
+            except (KeyError, ValueError, IndexError):
+                rendered = template.strip()
+            if rendered:
+                possibilities.append(rendered)
+    if pattern:
+        possibilities.extend(_pattern_candidates(pattern, major))
+        return next((text.strip() for text in possibilities if text.strip() and re.fullmatch(pattern, text.strip())), None)
+    return next((text.strip() for text in possibilities if text.strip()), None)
 
 
 def _repair_header(story, title, field, style, border):

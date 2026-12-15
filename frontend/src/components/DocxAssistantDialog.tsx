@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, FileUp, Wand2 } from 'lucide-react';
+import { Download, FileText, FileUp, Wand2 } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
 import { ModalDialog } from './ModalDialog';
 import type { DocxAssistantSession } from '../types/v2';
@@ -36,7 +36,7 @@ export function DocxAssistantDialog({
 }: DocxAssistantDialogProps) {
   const [session, setSession] = useState<DocxAssistantSession | null>(null);
   const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState<'autofix' | 'edit' | 'download' | 'import' | null>(null);
+  const [busy, setBusy] = useState<'autofix' | 'edit' | 'download' | 'pdf' | 'import' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editIdx, setEditIdx] = useState<number>(0);
   const [editText, setEditText] = useState<string>('');
@@ -115,6 +115,22 @@ export function DocxAssistantDialog({
     }
   }
 
+  async function handleExportAnnotatedPdf() {
+    if (!versionId || !session) return;
+    setBusy('pdf');
+    setError(null);
+    try {
+      const blob = await apiV2.docxAssistantExportAnnotatedPdf(workspaceId, versionId, session.id);
+      const stem = session.target_file_name.replace(/\.docx$/i, '');
+      triggerBlobDownload(blob, `${stem}_修订批注.pdf`);
+      onNotify('已导出独立修订副本批注 PDF');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : '导出批注 PDF 失败');
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function handleImport() {
     if (!versionId || !session) return;
     setBusy('import');
@@ -174,6 +190,10 @@ export function DocxAssistantDialog({
               <button type="button" className="btn-subtle" disabled={busy !== null} onClick={handleDownload}>
                 <Download size={13} strokeWidth={1.65} />
                 <span>{busy === 'download' ? '下载中…' : '下载修订版 DOCX'}</span>
+              </button>
+              <button type="button" className="btn-subtle" disabled={busy !== null} onClick={handleExportAnnotatedPdf}>
+                <FileText size={13} strokeWidth={1.65} />
+                <span>{busy === 'pdf' ? '生成中…' : '导出批注 PDF'}</span>
               </button>
             </div>
 

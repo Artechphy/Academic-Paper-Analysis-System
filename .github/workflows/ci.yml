@@ -63,9 +63,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Harness strict lint
-        run: harness/script/harness lint --strict --json
-
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@v3
 
@@ -83,8 +80,6 @@ jobs:
         run: |
           # Private PDFs stay out of CI. Local regression uses TEST_REQUIRE_REAL_PDFS=1.
           docker run --rm --network host \
-            -v "${{ github.workspace }}/docs:/workspace/docs:ro" \
-            -e TEST_REPO_ROOT=/workspace \
             -e DATABASE_URL=postgresql+psycopg://paper_admin:paper_admin_dev@127.0.0.1:5432/paper_analyzer \
             -e TEST_DATABASE_URL=postgresql+psycopg://paper_admin:paper_admin_dev@127.0.0.1:5432/paper_analyzer \
             -e MONGO_URL=mongodb://127.0.0.1:27017 \

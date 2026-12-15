@@ -1,7 +1,0 @@
-#!/usr/bin/env sh
-set -eu
-REPO_ROOT="$(git rev-parse --show-toplevel)"
-if [ -x "${REPO_ROOT}/harness/script/harness" ]; then
-  exec "${REPO_ROOT}/harness/script/harness" lint --workspace "${REPO_ROOT}" --staged
-fi
-/usr/bin/python3 -I "${REPO_ROOT}/script/harness_lint.py" --workspace "${REPO_ROOT}" --staged

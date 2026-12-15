@@ -19,6 +19,7 @@ class Settings(BaseSettings):
         "postgresql+psycopg://paper_admin:paper_admin_dev@127.0.0.1:55432/paper_analyzer"
     )
     app_env: str = "development"
+    enable_legacy_v1_api: bool | None = None
     auth_jwt_secret: str = Field(default=_DEVELOPMENT_JWT_SECRET, min_length=32, repr=False)
     jwt_ttl_seconds: int = Field(default=3600, gt=0)
     s0_demo_password: str = "Demo@2026"
@@ -50,6 +51,12 @@ class Settings(BaseSettings):
     @property
     def demo_accounts_enabled(self) -> bool:
         return self.seed_demo_accounts and self.app_env.strip().lower() in {"development", "test"}
+
+    @property
+    def legacy_v1_api_enabled(self) -> bool:
+        if self.enable_legacy_v1_api is not None:
+            return self.enable_legacy_v1_api
+        return self.app_env.strip().lower() != "production"
 
 
 settings = Settings()

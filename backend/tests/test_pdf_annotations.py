@@ -1,8 +1,6 @@
 """V2.1-S1 tests: authenticated ranged PDF streaming and dual-mode pdf_bbox anchors."""
 import ast
 from hashlib import sha256
-import json
-import os
 from pathlib import Path
 from uuid import UUID
 
@@ -15,7 +13,6 @@ from tests.test_s0_platform_core import (
 from tests.test_s4_polyglot_mongo_render import real_mongo, s4_pg, s4_runtime
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
 
 
 def _setup_workspace_with_pdf_and_docx(client, db_sessions, tmp_path):
@@ -62,7 +59,7 @@ def _setup_workspace_with_pdf_and_docx(client, db_sessions, tmp_path):
 
 
 def test_pdf_bbox_dto_boundary():
-    contract = json.loads((ROOT / "docs/contracts/dto/pdf-bbox-anchor-v1.json").read_text())["body"]
+    forbidden_imports = ("app.modules.auth.router", "app.modules.reviews", "app.modules.tasks")
     tree = ast.parse((BACKEND_DIR / "app/modules/issues/anchor.py").read_text())
     imported = set()
     for node in ast.walk(tree):
@@ -70,7 +67,7 @@ def test_pdf_bbox_dto_boundary():
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module)
-    for forbidden in contract["forbidden_imports"]:
+    for forbidden in forbidden_imports:
         assert not any(name == forbidden or name.startswith(forbidden + ".") for name in imported)
 
 

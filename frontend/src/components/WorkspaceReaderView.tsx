@@ -1,8 +1,11 @@
 import { IssuePanel, type DiscussionProps } from './IssuePanel';
-import { PdfAnnotationCanvas } from './PdfAnnotationCanvas';
 import { SubmissionHistorySection } from './SubmissionPanel';
 import { MaterialButton } from './TaskMaterials';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+
+const PdfAnnotationCanvas = lazy(() =>
+  import('./PdfAnnotationCanvas').then((mod) => ({ default: mod.PdfAnnotationCanvas })),
+);
 import {
   AlertTriangle,
   CheckCircle2,
@@ -892,17 +895,19 @@ export function WorkspaceReaderView({
               </button>
             </div>
           </div>
-          <PdfAnnotationCanvas
-            workspaceId={workspace.id}
-            version={versionDetail}
-            issues={issues}
-            canAnnotate={canAnnotatePdf}
-            activeIssueId={activeIssueId}
-            focusAnchor={issueAnchor}
-            onSelectIssue={onSelectIssue}
-            onIssueCreated={onIssueCreated}
-            onNotify={onNotify}
-          />
+          <Suspense fallback={<div className="empty-state">正在加载原生 PDF 批注视图…</div>}>
+            <PdfAnnotationCanvas
+              workspaceId={workspace.id}
+              version={versionDetail}
+              issues={issues}
+              canAnnotate={canAnnotatePdf}
+              activeIssueId={activeIssueId}
+              focusAnchor={issueAnchor}
+              onSelectIssue={onSelectIssue}
+              onIssueCreated={onIssueCreated}
+              onNotify={onNotify}
+            />
+          </Suspense>
         </>
       ) : hasPolymorphicRender && versionDetail && !isParseFailed ? (
         <>

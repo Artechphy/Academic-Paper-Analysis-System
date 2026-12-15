@@ -1,9 +1,0 @@
----
-name: project-acceptance
-description: Package {{PROJECT_NAME}} verification evidence for human acceptance.
----
-
-1. 日常用 `./script/_run_with_log.sh ./script/<runner>` 记录逐次证据。
-2. 收口时运行 `./script/harness_acceptance.py build --apply`，查阅待补跑项并补足必要证据。
-3. 在 `docs/ACCEPTANCE.md` 维护走查步骤、判据与未验证事项。用 `./script/harness_acceptance.py sync-doc --check` 校验生成区，交人签认。
-4. 跨版本沿用人工签认或准备发布时，按需读取 `harness-acceptance` 对应参考。

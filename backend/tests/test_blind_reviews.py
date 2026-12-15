@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 from datetime import UTC, datetime
 import json
-import os
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -37,7 +36,6 @@ from tests.test_s0_platform_core import (
 from tests.test_s4_polyglot_mongo_render import real_mongo, s4_pg, s4_runtime
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
-ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
 
 
 def _make_mentor(db_sessions, username: str, display_name: str) -> tuple[dict[str, str], UUID]:
@@ -260,8 +258,8 @@ def test_blind_migration_and_v20_compat(s4_pg):
 
 def test_blind_draw_conflict_avoidance(s4_runtime, tmp_path):
     """Verify DTO import boundary, 4 hard-avoidance constraints (incl. guidance_history), determinism, unsolvable 409, recuse & reassign."""
-    # 1. Static DTO forbidden_imports check (ADR-006@v1)
-    contract = json.loads((ROOT / "docs/contracts/dto/blind-review-redaction-v1.json").read_text())["body"]
+    # 1. Static DTO forbidden_imports check
+    forbidden_imports = ("app.modules.issues.router", "app.modules.workspaces.events")
     tree = ast.parse((BACKEND_DIR / "app/modules/reviews/blind.py").read_text())
     imported: set[str] = set()
     for node in ast.walk(tree):
@@ -269,7 +267,7 @@ def test_blind_draw_conflict_avoidance(s4_runtime, tmp_path):
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module)
-    for forbidden in contract["forbidden_imports"]:
+    for forbidden in forbidden_imports:
         assert not any(name == forbidden or name.startswith(forbidden + ".") for name in imported)
 
     client, db_sessions, _ = s4_runtime

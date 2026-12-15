@@ -666,7 +666,7 @@ stateDiagram-v2
 | **D-04** | **指导老师与最终评审老师关系** | **方案 A（已确认·MVP 导师兼任终评 + 预留独立 `reviewer`）**：首期默认由学生所属班级指导老师完成最终评审，数据模型预留独立评审人字段支撑 v2.1 盲审/交叉评审。 | 方案 B（MVP 强制教秘手动分配独立评委，已否决）。 |
 | **D-05** | **规范发布后变更策略** | **方案 A（已确认·不可变快照 + 升版免重传重判）**：任务发布固化不可变规范快照；教秘修订生成新版本号，历史提交保留原依据，未提交工作空间可复用 `parsed_ir` 免重传重判。 | 方案 B（发布后彻底禁止改规范，已否决）。 |
 | **D-06** | **首期认证与师生入驻方式** | **方案 A（已确认·本地账号 + 邀请码/名单导入）**：采用平台本地账号体系与班级邀请码/CSV 名单导入，不依赖校园统一身份认证（CAS/OAuth）与教务系统 API。 | 方案 B（首期对接校园 CAS 与教务系统，已否决）。 |
-| **D-07** | **前端视觉题材与风格方向** | **现代 SaaS 工作台（已确认）**：面向三角色教学事务，采用此前选定的 `saas-editorial-workspace` 桌面三栏设计。详细约束见 [PR-UI-01@v1](docs/DESIGN.md#pr-ui-01-v1)，交互设计见[三角色原型](prototype/index.html)。 | 沿用旧版 v1 主题或学习 WPS 审阅台定位（已排除）。 |
+| **D-07** | **前端视觉题材与风格方向** | **现代 SaaS 工作台（已确认）**：面向三角色教学事务，采用此前选定的 `saas-editorial-workspace` 桌面三栏设计。详细约束见 [PR-UI-01@v1](docs/DESIGN.md#pr-ui-01-v1)。 | 沿用旧版 v1 主题或学习 WPS 审阅台定位（已排除）。 |
 
 ### 17.2 当前推进所采用的非关键设计假设
 
@@ -683,7 +683,6 @@ stateDiagram-v2
 
 <a id="engineering-entry"></a>
 
-- [标准索引](docs/INDEX.md)收录现行需求、流程、固定验收用例、架构分工和设计契约。
-- [执行索引](harness/INDEX.md)提供切片和实建进度入口。[验收追溯](harness/VERIFICATION_MAP.md)关联第 16–17 章、工程用例、原型观测和运行证据。
+- 架构与设计参考见 `docs/` 目录下的静态文档：[ARCHITECTURE.md](docs/ARCHITECTURE.md)、[REQUIREMENT.md](docs/REQUIREMENT.md)、[FLOW.md](docs/FLOW.md)、[DESIGN.md](docs/DESIGN.md)、[CRITERIA.md](docs/CRITERIA.md)。
+- 本地启动、测试与当前实现概览见 [HANDOFF.md](HANDOFF.md)。
 - 分析引擎接收文件或已有 IR 及规范快照，对外返回结构化结论与规则书聚合项，见 [ADR-001@v1](docs/DESIGN.md#adr-001-v1)。快照不可变、学位与校本硬编码解耦见 [PR-01@v1](docs/DESIGN.md#pr-01-v1) 和 [DB-001@v1](docs/DESIGN.md#db-001-v1)，跨版本对账见 [PR-03@v1](docs/DESIGN.md#pr-03-v1)。单篇异步分析和服务端角色、资源鉴权见 [PR-05@v1](docs/DESIGN.md#pr-05-v1) 和 [PR-02@v1](docs/DESIGN.md#pr-02-v1)。
-- 可用 `git show 0def6c0:PRD.md` 查看原第 18 章的初始化方案和当时对 S0 的范围设想。

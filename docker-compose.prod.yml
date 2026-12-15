@@ -4,6 +4,7 @@ services:
   postgres:
     image: postgres:18-alpine
     restart: unless-stopped
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-paper_analyzer}
       POSTGRES_USER: ${POSTGRES_USER:-paper_admin}
@@ -20,6 +21,7 @@ services:
   mongo:
     image: mongo:7.0
     restart: unless-stopped
+    mem_limit: ${MONGO_MEM_LIMIT:-640m}
     command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
     volumes:
       - mongo7_data:/data/db
@@ -36,6 +38,7 @@ services:
       context: ./backend
       target: runtime
     restart: unless-stopped
+    mem_limit: ${BACKEND_MEM_LIMIT:-1536m}
     depends_on:
       postgres:
         condition: service_healthy
@@ -66,6 +69,7 @@ services:
     build:
       context: ./frontend
     restart: unless-stopped
+    mem_limit: ${WEB_MEM_LIMIT:-128m}
     depends_on:
       backend:
         condition: service_healthy
