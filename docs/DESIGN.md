@@ -979,3 +979,248 @@ flowchart LR
   }
 }
 ```
+
+## DB-007@v1 多轮盲审轮次、指派、不可变抽签审计与终评扩展契约（Expand）
+<a id="db-007-v1"></a>
+状态：frozen
+依赖：REQ-012@v1,FLOW-008@v1,MOD-REVIEW@v1,MOD-TASK@v1,MOD-SPACE@v1,DB-002@v1,PR-04@v1
+
+在完全保留 v2.0 既有 `formal_submissions`、`final_reviews` 历史记录及防改删触发器的前提下，通过 `0015_blind_review_rounds` 迁移新增 `review_rounds`、`review_assignments` 与不可变 `review_draw_audit_logs` 三张表，并将 `final_reviews` 平滑扩展为支持同一正式交付的多评委/多轮次终评（历史记录默认 `round_no = 1`、`assignment_id = NULL`，唯一约束演进为 `(submission_id, round_no, reviewer_id)`）。
+
+### 契约 contracts/db/v21-s3-blind-review-rounds.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-007@v1",
+  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1"],
+  "body": {
+    "from": "0014_grace_and_task_audit",
+    "to": "0015_blind_review_rounds",
+    "phase": "expand",
+    "compatible_readers": ["v2-reviews-api", "v2.1-s3-blind-review-api"],
+    "compatible_writers": ["v2-reviews-api", "v2.1-s3-blind-review-api"],
+    "retire_after": "长期保留（mentor_default 单评委历史终评与多轮盲审终评共享 final_reviews 表）",
+    "rollback": "alembic downgrade 0014_grace_and_task_audit（无盲审多评委数据时可无损还原 uq_final_review_submission 并删除新增表与触发器；存在盲审轮次/审计记录或同提交多评委终评时安全拦截防数据损坏）",
+    "operations": [
+      {
+        "op": "create_table",
+        "table": "review_rounds",
+        "columns": [
+          "id UUID PK",
+          "task_id UUID FK paper_tasks.id NOT NULL",
+          "round_no INT NOT NULL CHECK (round_no >= 1)",
+          "mode VARCHAR(24) NOT NULL CHECK (mode IN ('mentor_default','single_blind','double_blind','arbitration'))",
+          "reviewers_per_paper INT NOT NULL DEFAULT 1 CHECK (reviewers_per_paper BETWEEN 1 AND 5)",
+          "consensus_policy JSONB NOT NULL DEFAULT '{}'::jsonb",
+          "reviewer_pool_ids JSONB NOT NULL DEFAULT '[]'::jsonb",
+          "draw_seed VARCHAR(128) NOT NULL",
+          "status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','locked','completed'))",
+          "created_by UUID FK users.id NOT NULL",
+          "locked_at TIMESTAMPTZ NULL",
+          "created_at TIMESTAMPTZ NOT NULL DEFAULT now()",
+          "updated_at TIMESTAMPTZ NOT NULL DEFAULT now()",
+          "UNIQUE(task_id, round_no)"
+        ]
+      },
+      {
+        "op": "create_table",
+        "table": "review_assignments",
+        "columns": [
+          "id UUID PK",
+          "round_id UUID FK review_rounds.id NOT NULL",
+          "task_id UUID FK paper_tasks.id NOT NULL",
+          "workspace_id UUID FK paper_workspaces.id NOT NULL",
+          "submission_id UUID FK formal_submissions.id NOT NULL",
+          "reviewer_id UUID FK users.id NOT NULL",
+          "blind_code VARCHAR(32) NOT NULL",
+          "status VARCHAR(16) NOT NULL DEFAULT 'assigned' CHECK (status IN ('assigned','in_progress','submitted','recused'))",
+          "recused_reason TEXT NULL",
+          "assigned_by UUID FK users.id NOT NULL",
+          "assigned_at TIMESTAMPTZ NOT NULL DEFAULT now()",
+          "updated_at TIMESTAMPTZ NOT NULL DEFAULT now()",
+          "UNIQUE(round_id, blind_code)",
+          "UNIQUE(round_id, submission_id, reviewer_id)"
+        ]
+      },
+      {
+        "op": "create_table_with_immutable_trigger",
+        "table": "review_draw_audit_logs",
+        "trigger": "immutable_review_draw_audit_logs BEFORE UPDATE OR DELETE -> ERRCODE 23514",
+        "columns": [
+          "id UUID PK",
+          "task_id UUID FK paper_tasks.id NOT NULL",
+          "round_id UUID FK review_rounds.id NOT NULL",
+          "assignment_id UUID FK review_assignments.id NULL",
+          "actor_id UUID FK users.id NOT NULL",
+          "action VARCHAR(32) NOT NULL CHECK (action IN ('create_round','preview_draw','lock_draw','recuse','reassign'))",
+          "reason TEXT NOT NULL DEFAULT ''",
+          "details JSONB NOT NULL DEFAULT '{}'::jsonb",
+          "created_at TIMESTAMPTZ NOT NULL DEFAULT now()"
+        ]
+      },
+      {
+        "op": "alter_table_expand",
+        "table": "final_reviews",
+        "columns": [
+          "round_no INT NOT NULL DEFAULT 1 CHECK (round_no >= 1)",
+          "assignment_id UUID NULL REFERENCES review_assignments(id)"
+        ],
+        "constraint_evolution": "DROP CONSTRAINT uq_final_review_submission -> ADD CONSTRAINT uq_final_review_submission_round_reviewer UNIQUE(submission_id, round_no, reviewer_id)"
+      }
+    ]
+  }
+}
+```
+
+## ADR-006@v1 冲突回避确定性抽签与双盲严格脱敏边界（D-09）
+<a id="adr-006-v1"></a>
+状态：frozen
+依赖：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-REVIEW@v1,REQ-012@v1,FLOW-008@v1,DB-007@v1
+
+决策内容：延续单机 `2 vCPU / 4 GiB` 轻量架构与已确认决策 `D-09`，由 `MOD-REVIEW@v1` 统一承担多轮盲审抽签、回避改派审计与双盲脱敏投影职责。抽签算法以纯确定性顺序执行四项硬回避约束（非本人、非现导师、非 `guidance_history` 历史指导导师、非该提交当前/前置轮次已评或重复评委），并在合法候选中按「本轮已分配篇数升序 → 同任务历史总分配篇数升序 → `sha256(draw_seed:submission_id:reviewer_id)` 升序」择优分配；任一提交无法凑齐 `reviewers_per_paper` 位合法评委时立即返回结构化冲突清单并拒绝锁定。双盲模式下，服务端经独立纯函数投影器构造盲审 DTO（彻底移除学生/导师/班级/原文件名字段，仅保留 `blind_code` 与固化交付检测摘要），并复用 PyMuPDF 剥离原件 PDF Document Info 与 XMP 元数据后按 `sha256` 缓存只读脱敏副本、经 `blind_code` 文件名流式分发；同步在学生正式提交预览/确认环节提供「盲审正文脱敏自查清单」，杜绝脆弱的后端正则正文涂改。盲审评委绝不获得原工作空间过程草稿、版本链、私密人工 Issue 或 SSE 实时事件流的访问权限。
+
+决策问题：明确评审模块、工作空间模块与问题模块在冲突回避抽签、双盲响应体脱敏投影、PDF 元数据剥离流与过程协作隔离中的写权与防泄漏边界
+绑定模块路径：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-REVIEW@v1
+关联边界规则：PR-02@v1,PR-04@v1,PR-09@v1
+```mermaid
+flowchart LR
+    SEC["教秘\nMOD-TASK@v1 / MOD-REVIEW@v1"] -->|"1. 预览与锁定确定性抽签"| DRAW["冲突回避抽签器\n4 项硬回避 + 负载均衡"]
+    GH["guidance_history / paper_workspaces"] -->|"只读回避集合"| DRAW
+    DRAW -->|"2. 原子落库"| DB["review_rounds / review_assignments\n+ 不可变 review_draw_audit_logs"]
+    DB -->|"3. 盲审指派鉴权"| PROJ["双盲匿名 DTO 投影器\n+ PDF Info/XMP 元数据剥离缓存"]
+    PROJ -->|"仅 blind_code / 固化摘要 / 脱敏流"| REV["盲审评委\n双盲连续终评队列"]
+    REV -->|"4. 写入多评委终评"| FR["final_reviews\n(submission_id, round_no, reviewer_id)"]
+```
+
+### 契约 contracts/dto/blind-review-redaction-v1.json
+```json
+{
+  "kind": "dto",
+  "owner_ref": "ADR-006@v1",
+  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1"],
+  "body": {
+    "from_mod": "MOD-SPACE@v1",
+    "to_mod": "MOD-REVIEW@v1",
+    "public_entry": "app.modules.reviews.blind.project_blind_assignment_dto",
+    "allowed_fields": [
+      "assignment_id",
+      "round_id",
+      "round_no",
+      "mode",
+      "blind_code",
+      "status",
+      "task_id",
+      "task_title",
+      "submission_id",
+      "submission_sequence",
+      "submitted_at",
+      "is_overdue",
+      "file_ext",
+      "file_size",
+      "spec_version",
+      "spec_name",
+      "auto_verdict",
+      "auto_score",
+      "error_count",
+      "warning_count",
+      "auto_issues",
+      "rubric_config",
+      "review_state",
+      "review",
+      "assigned_at"
+    ],
+    "forbidden_fields": [
+      "student_id",
+      "student_name",
+      "student_no",
+      "class_id",
+      "class_name",
+      "mentor_id",
+      "mentor_name",
+      "file_name",
+      "submitted_by",
+      "manual_issues",
+      "grace_grant",
+      "workspace_id"
+    ],
+    "forbidden_imports": [
+      "app.modules.issues.router",
+      "app.modules.workspaces.events"
+    ],
+    "pdf_metadata_redaction": "剥离 PDF Document Info（author/creator/producer/title/subject/keywords）与 XMP XML 元数据，按 sha256 缓存于 storage/blind-redacted-pdfs/，Content-Disposition 仅输出 <blind_code>.pdf",
+    "authoritative_writer": "MOD-REVIEW@v1 为 review_rounds、review_assignments、review_draw_audit_logs 与盲审 final_reviews 的唯一写者；盲审评委无权读写原工作空间版本链、人工 Issue 或实时事件流",
+    "error_map": {
+      "CONFLICT_UNSOLVABLE": "候选评委满足 4 项硬回避条件的人数不足 reviewers_per_paper 时返回 HTTP 409 并附逐篇冲突明细",
+      "ROUND_ALREADY_LOCKED": "对已锁定轮次重复锁定或修改参数返回 HTTP 409",
+      "BLIND_ISOLATION_DENIED": "盲审评委越权访问工作空间过程草稿/Issue/SSE 或他人指派返回 HTTP 403",
+      "REASSIGN_CONFLICT": "教秘改派目标评委违反任一硬回避约束返回 HTTP 409"
+    }
+  }
+}
+```
+
+## PR-09@v1 多轮盲审迁移兼容、硬回避抽签与双盲零泄漏承诺
+<a id="pr-09-v1"></a>
+状态：frozen
+依赖：REQ-012@v1,FLOW-008@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-006@v1
+承诺：`0014 ↔ 0015` 迁移可往返且 100% 保留 v2.0 历史终评记录，`review_draw_audit_logs` 与已提交 `final_reviews` 不可改删；冲突回避抽签与改派严格执行 4 项硬回避约束（含 `guidance_history` 历史导师）且无解显式 409 拦截；双盲模式下接口响应体、原件下载与分片 PDF 流（含 Info/XMP 元数据）零学生/原导师/班级/原文件名泄漏，盲审评委严禁访问原工作空间过程草稿、人工 Issue 与实时事件流，学生端隐藏盲审评委身份；前端落地教秘轮次抽签、学生脱敏自查清单与双盲连续终评队列且三档视口零横向溢出
+普通反例：非教秘管理轮次/抽签/审计（403）、无解抽签或改派冲突（409）、非法轮次参数或重复锁定（422/409）、非受派评委读写指派（403）、未登录（401）返回明确 4xx 拒绝（退出码 1）
+核心击穿：`0015` 迁移破坏 v2.0 历史终评、抽签或改派将论文分配给学生本人/现导师/历史原导师、双盲队列/详情/PDF 元数据或响应头泄漏学生或导师身份信息、盲审评委成功读取工作空间过程草稿或私密 Issue、或修改/删除不可变抽签审计表成功返回退出码 2
+缺证：PostgreSQL 18 / MongoDB 7.0 服务、PyMuPDF、前端渲染环境或探针配置缺失返回退出码 3
+
+## API-011@v1 多轮盲审轮次抽签、双盲连续终评与脱敏分片流 API
+<a id="api-011-v1"></a>
+状态：frozen
+依赖：REQ-012@v1,FLOW-008@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-006@v1,API-009@v1,PR-02@v1,PR-04@v1,PR-09@v1
+
+新增教秘多轮盲审轮次创建、确定性冲突回避抽签预览/锁定、回避与改派及不可变审计查询接口，以及盲审评委专用双盲连续终评队列、草稿/终评提交与脱敏原件 PDF 分片流接口；同时兼容扩展学生正式提交预览（补充盲审脱敏自查清单）与工作空间终评查询（对学生隐藏盲审评委身份），100% 保持既有 v2.0 导师默认终评与工作空间接口兼容。
+
+### 契约 contracts/api/blind-review-rounds-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-011@v1",
+  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1"],
+  "body": {
+    "operation": "POST /api/v2/tasks/{task_id}/review-rounds | GET /api/v2/tasks/{task_id}/review-rounds | POST /api/v2/tasks/{task_id}/review-rounds/{round_id}/preview-draw | POST /api/v2/tasks/{task_id}/review-rounds/{round_id}/lock | GET /api/v2/tasks/{task_id}/review-rounds/{round_id}/audit-logs | POST /api/v2/review-assignments/{assignment_id}/recuse | POST /api/v2/review-assignments/{assignment_id}/reassign | GET /api/v2/blind-reviews/queue | GET /api/v2/blind-reviews/{assignment_id} | PUT /api/v2/blind-reviews/{assignment_id}/draft | POST /api/v2/blind-reviews/{assignment_id}/submit | HEAD /api/v2/blind-reviews/{assignment_id}/source-pdf | GET /api/v2/blind-reviews/{assignment_id}/source-pdf | GET /api/v2/blind-reviews/{assignment_id}/original",
+    "direction": "provider",
+    "request": {
+      "auth": "Bearer JWT；轮次配置/抽签/改派/审计仅限教秘（secretary）；盲审队列/详情/草稿/提交/脱敏原件仅限当前受派评委（mentor 且 assignment.reviewer_id == actor.id 且 status != recused）",
+      "create_round": {
+        "mode": "mentor_default|single_blind|double_blind|arbitration",
+        "reviewers_per_paper": "int (1..5)",
+        "reviewer_pool_ids": "list[uuid]（可选，默认取任务目标班级或全平台活跃导师）",
+        "draw_seed": "string|null（缺省由服务端生成可复演种子）",
+        "consensus_policy": "object|null（预留 V2.1-S4 仲裁阈值配置）"
+      },
+      "recuse": {"reason": "string (1..1000)"},
+      "reassign": {"new_reviewer_id": "uuid", "reason": "string (1..1000)"},
+      "blind_draft_and_submit": "复用四维评分表与 ReviewDraftInput / ReviewSubmitInput（不含向原工作空间建私密人工 Issue 开关）"
+    },
+    "response": {
+      "preview_draw": {
+        "round_id": "uuid",
+        "draw_seed": "string",
+        "solvable": "bool",
+        "total_submissions": "int",
+        "assignments": "list[{submission_id, blind_code, reviewer_id, reviewer_name}]",
+        "workload": "list[{reviewer_id, reviewer_name, round_assigned, historical_assigned}]",
+        "conflicts": "list[{submission_id, required, eligible_count, excluded_reasons}]"
+      },
+      "blind_queue_and_detail": "double_blind 模式严格遵循 contracts/dto/blind-review-redaction-v1.json 匿名投影，零学生/导师/班级/原文件名字段",
+      "blind_source_pdf": "application/pdf 脱敏字节流（剥离 Info/XMP Metadata），支持 HEAD 与单范围 Range 206，固定响应头 Cache-Control: private, no-store、X-Content-Type-Options: nosniff、Content-Disposition: inline; filename=\"<blind_code>.pdf\"",
+      "submission_preview_extension": "新增 blind_review_mode（null|single_blind|double_blind）与 blind_self_checklist（list[string]）供 D-09 学生自查确认",
+      "workspace_reviews_extension": "学生读取盲审轮次已提交终评时 reviewer_id 为 null、reviewer_name 脱敏为「匿名评审专家 A/B」"
+    },
+    "error_semantics": {
+      "401": "未认证或令牌失效",
+      "403": "角色不匹配、访问非本人受派盲审记录、已回避评委继续读取，或盲审评委越权访问工作空间过程草稿/Issue/SSE",
+      "404": "任务、轮次或盲审指派不存在",
+      "409": "抽签无解（附冲突明细）、轮次已锁定不可重复锁定、改派评委违反硬回避约束、非 PDF 版本请求 source-pdf 或终评已提交不可修改",
+      "416": "盲审 source-pdf 请求 Range 非法或越界",
+      "422": "模式/评委数/评分维度或回避改派理由非法"
+    },
+    "compatible_with": ["v2-reviews", "v2.1-s1", "v2.1-s2"]
+  }
+}
+```
