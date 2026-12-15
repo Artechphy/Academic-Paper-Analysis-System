@@ -396,7 +396,7 @@ def _captioned_ruled_tables(lines, rules):
         lower_limit = groups[index + 1][0].box.y0 if index + 1 < len(groups) else float("inf")
         upper_limit = groups[index - 1][-1].box.y1 if index > 0 else float("-inf")
         below = [rule for rule in rules if below_edge < rule[0] < lower_limit]
-        above = [rule for rule in reversed(rules) if upper_limit < rule[0] <= above_edge]
+        above = [rule for rule in reversed(rules) if upper_limit < rule[0] <= above_edge + 2.0]
         for available, edge in ((below, below_edge), (above, above_edge)):
             available = [(y, x0, x1) for y, x0, x1 in available if not any(
                 box.y0 <= y <= box.y1 and max(abs(x0 - box.x0), abs(x1 - box.x1)) <= 9 for box in used
@@ -910,6 +910,21 @@ def _side_label_gap(line, figure):
     return None
 
 
+def _top_label_gap(line, figure, page_width):
+    if not figure.vector:
+        return None
+    p = line.paragraph
+    box = figure.box
+    vgap = box.y0 - line.box.y1
+    if (0 <= vgap <= 22 and line.box.x0 >= page_width * .22
+            and line.box.x1 >= box.x0 - 12 and line.box.x0 <= box.x1 + 12
+            and p.role == "other" and p.font_size_pt <= 10.0 and line.box.width < 150
+            and len(p.text) <= 24 and not _SENTENCE_END.search(p.text)
+            and not heading_key(p.text) and not caption_parts(p.text, pdf=True)):
+        return vgap
+    return None
+
+
 def _objects(page, lines, image_boxes, paths, clusters, tables, algorithms):
     width, height = page.rect.width, page.rect.height
     page_no = page.number + 1
@@ -958,6 +973,8 @@ def _objects(page, lines, image_boxes, paths, clusters, tables, algorithms):
             candidates = []
             for candidate in figures:
                 gap = _side_label_gap(line, candidate)
+                if gap is None:
+                    gap = _top_label_gap(line, candidate, width)
                 if gap is None:
                     continue
                 key = id(candidate)

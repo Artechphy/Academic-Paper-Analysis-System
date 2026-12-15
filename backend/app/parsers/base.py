@@ -25,7 +25,7 @@ TOC_PAGE = re.compile(r"(?:\t+|[.．…·]{2,}|\s+)([0-9０-９]+|[IVXLCDMivxlcd
 CAPTION = re.compile(r"^(图|表|Figure\b|Fig\.|Table\b)\s*((?:\([^)]*\)|[\w]+(?:[.．—–-][\w]+)*))?(?=\s|[:：、.]|$)", re.I)
 CAPTION_COMPACT = re.compile(r"^([图表])\s*([0-9０-９一二三四五六七八九十]+(?:[.．—–-][0-9０-９一二三四五六七八九十]+)*)")
 CAPTION_MENTION = re.compile(
-    r"^(?:[（(]\s*[a-z]\s*[）)]\s*)?(?:所示|可见[，。,.]|结果显示|表明|可知|如下|如前|显示[了出]|对于|是|为(?!了)|"
+    r"^(?:[（(]\s*[a-z]\s*[）)]\s*)?(?:所示|可见[，。,.]|即可|结果显示|表明|可知|如下|如前|显示[了出]|对于|是|为(?!了)|"
     r"(?:到|至|和|及|与)\s*(?:图|表)\s*\d|as follows\b|above\b|below\b|"
     r"(?:shows?|reveals?|illustrates?|demonstrates?|indicates?|presents?|summari[sz]es?)\b|"
     r"(?:and|to|through)\s+(?:(?:Tables?|Figures?)\b|Fig\.)|\))", re.I,
@@ -172,7 +172,7 @@ def caption_parts(text: str, *, pdf=False) -> tuple[str, str] | None:
         number = match[2] or ""
         if CAPTION_MENTION.match(text[match.end():].lstrip()):
             return None
-        if len(number) > 1 and number.isalpha() and not re.fullmatch(r"[IVXLCDM一二三四五六七八九十]+", number, re.I):
+        if number and number.isalpha() and not re.fullmatch(r"[IVXLCDM一二三四五六七八九十]+|[A-Z]", number, re.I):
             return None
         return kind, number
     return None
