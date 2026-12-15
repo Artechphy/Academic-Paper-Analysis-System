@@ -174,7 +174,10 @@ def _build_dashboard(
             (FormalSubmission.workspace_id == PaperWorkspace.id)
             & (FormalSubmission.sequence == latest_seq_sq.c.max_seq),
         )
-        .outerjoin(FinalReview, FinalReview.submission_id == FormalSubmission.id)
+        .outerjoin(
+            FinalReview,
+            (FinalReview.submission_id == FormalSubmission.id) & FinalReview.assignment_id.is_(None),
+        )
         .where(PaperWorkspace.task_id == task.id)
     ).all()
 

@@ -183,7 +183,10 @@ def _queue_entries(db, actor_id: UUID, task_id: UUID | None = None) -> list[dict
         .join(PaperTask, PaperTask.id == PaperWorkspace.task_id)
         .join(User, User.id == PaperWorkspace.student_id)
         .outerjoin(ClassGroup, ClassGroup.id == PaperWorkspace.class_id)
-        .outerjoin(FinalReview, FinalReview.submission_id == FormalSubmission.id)
+        .outerjoin(
+            FinalReview,
+            (FinalReview.submission_id == FormalSubmission.id) & FinalReview.assignment_id.is_(None),
+        )
         .where(func.coalesce(PaperWorkspace.reviewer_id, PaperWorkspace.mentor_id) == actor_id)
     )
     if task_id is not None:
@@ -284,7 +287,9 @@ def review_queue_detail(submission_id: UUID, actor: Actor, db: Database):
         .order_by(FormalSubmission.sequence.desc())
     ).all()
     is_latest = bool(all_subs and all_subs[0].id == sub.id)
-    current_review = db.scalar(select(FinalReview).where(FinalReview.submission_id == sub.id))
+    current_review = db.scalar(
+        select(FinalReview).where(FinalReview.submission_id == sub.id, FinalReview.assignment_id.is_(None))
+    )
     carried = _carried_draft(db, workspace.id, sub, current_review) if is_latest else None
 
     prev_reviews = [
@@ -364,7 +369,11 @@ def _lock_submission_for_review(db, submission_id: UUID, actor: User):
     )
     if sub.sequence != latest_seq:
         raise HTTPException(409, "学生已提交更新的正式版本，请切换到最新交付版本评审")
-    review = db.scalar(select(FinalReview).where(FinalReview.submission_id == sub.id).with_for_update())
+    review = db.scalar(
+        select(FinalReview)
+        .where(FinalReview.submission_id == sub.id, FinalReview.assignment_id.is_(None))
+        .with_for_update()
+    )
     if review is not None and review.status == "submitted":
         raise HTTPException(409, "该正式交付已完成终评，不可修改")
     task = db.get(PaperTask, workspace.task_id)

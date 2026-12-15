@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.modules.auth.accounts import router as accounts_router
 from app.modules.auth.router import router as auth_router
 from app.modules.issues.router import router as issues_router
+from app.modules.reviews.blind_router import router as blind_reviews_router
 from app.modules.reviews.dashboard import router as dashboard_router
 from app.modules.reviews.queue import router as review_queue_router
 from app.modules.reviews.router import router as reviews_router
@@ -28,5 +29,6 @@ router.include_router(materials_router)
 router.include_router(issues_router)
 router.include_router(reviews_router)
 router.include_router(review_queue_router)
+router.include_router(blind_reviews_router)
 router.include_router(dashboard_router)
 router.include_router(todos_router)

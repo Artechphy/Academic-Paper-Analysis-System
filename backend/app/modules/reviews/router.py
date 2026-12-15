@@ -12,10 +12,11 @@ from sqlalchemy import func, select
 
 from app.config import settings
 from app.db.models import (
-    CheckRun, FinalReview, FormalSubmission, Issue, Paper, PaperTask, PaperVersion, SpecSnapshot,
-    SubmissionGraceGrant, User,
+    CheckRun, FinalReview, FormalSubmission, Issue, Paper, PaperTask, PaperVersion,
+    ReviewAssignment, ReviewRound, SpecSnapshot, SubmissionGraceGrant, User,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
+from app.modules.reviews.blind import BLIND_SELF_CHECKLIST, active_blind_round_mode
 from app.modules.tasks.router import FIXED_RUBRIC, SubmissionPolicy
 from app.modules.workspaces.router import _version_for_actor, _workspace
 from app.services.paper_service import _store
@@ -166,6 +167,7 @@ def _build_preview(
     max_seq = db.scalar(
         select(func.max(FormalSubmission.sequence)).where(FormalSubmission.workspace_id == workspace.id)
     ) or 0
+    blind_mode = active_blind_round_mode(db, task.id)
     return {
         "version_id": version.id,
         "version_no": version.version_no,
@@ -188,6 +190,8 @@ def _build_preview(
         "submit_deadline": task.submit_deadline,
         "is_overdue": is_overdue,
         "grace_grant": grace_info,
+        "blind_review_mode": blind_mode,
+        "blind_self_checklist": list(BLIND_SELF_CHECKLIST) if blind_mode else [],
         "next_sequence": max_seq + 1,
         "confirmation": confirmation,
         "snapshot": snapshot,
@@ -300,21 +304,42 @@ def download_submission_original(workspace_id: UUID, submission_id: UUID, actor:
 def list_workspace_reviews(workspace_id: UUID, actor: Actor, db: Database):
     _workspace(db, workspace_id, actor)
     query = (
-        select(FinalReview, FormalSubmission.sequence, User.display_name)
+        select(FinalReview, FormalSubmission.sequence, User.display_name, ReviewRound.mode)
         .join(FormalSubmission, FormalSubmission.id == FinalReview.submission_id)
         .join(User, User.id == FinalReview.reviewer_id)
+        .outerjoin(ReviewAssignment, ReviewAssignment.id == FinalReview.assignment_id)
+        .outerjoin(ReviewRound, ReviewRound.id == ReviewAssignment.round_id)
         .where(FinalReview.workspace_id == workspace_id)
-        .order_by(FormalSubmission.sequence.desc(), FinalReview.created_at.desc())
+        .order_by(FormalSubmission.sequence.desc(), FinalReview.round_no.asc(), FinalReview.created_at.asc(), FinalReview.id.asc())
     )
     if actor.role == "student":
         query = query.where(FinalReview.status == "submitted")
-    return [
-        {
+    rows = db.execute(query).all()
+    blind_index_by_sub_round: dict[tuple[UUID, int], int] = {}
+    items = []
+    for review, seq, name, round_mode in rows:
+        is_blind = round_mode in {"single_blind", "double_blind", "arbitration"}
+        if actor.role == "student" and is_blind:
+            key = (review.submission_id, review.round_no)
+            idx = blind_index_by_sub_round.get(key, 0)
+            blind_index_by_sub_round[key] = idx + 1
+            if round_mode == "arbitration":
+                display_name = "匿名仲裁专家"
+            else:
+                letter = chr(ord("A") + (idx % 26))
+                display_name = f"匿名评审专家 {letter}"
+            reviewer_id = None
+        else:
+            display_name = name
+            reviewer_id = review.reviewer_id
+        items.append({
             "id": review.id,
             "submission_id": review.submission_id,
             "sequence": seq,
-            "reviewer_id": review.reviewer_id,
-            "reviewer_name": name,
+            "round_no": review.round_no,
+            "review_mode": round_mode or "mentor_default",
+            "reviewer_id": reviewer_id,
+            "reviewer_name": display_name,
             "status": review.status,
             "verdict": review.verdict,
             "scores": review.scores,
@@ -323,6 +348,5 @@ def list_workspace_reviews(workspace_id: UUID, actor: Actor, db: Database):
             "excerpts": review.excerpts,
             "submitted_at": review.submitted_at,
             "updated_at": review.updated_at,
-        }
-        for review, seq, name in db.execute(query)
-    ]
+        })
+    return items
