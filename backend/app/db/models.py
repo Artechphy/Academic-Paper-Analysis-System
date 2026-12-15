@@ -495,8 +495,10 @@ class FinalReview(Base):
             "status = 'draft' OR (verdict IS NOT NULL AND submitted_at IS NOT NULL)",
             name="ck_final_reviews_submitted_verdict",
         ),
-        UniqueConstraint("submission_id", name="uq_final_review_submission"),
+        CheckConstraint("round_no >= 1", name="ck_final_reviews_round_no"),
+        UniqueConstraint("submission_id", "round_no", "reviewer_id", name="uq_final_review_submission_round_reviewer"),
         Index("ix_final_reviews_task_reviewer", "task_id", "reviewer_id"),
+        Index("ix_final_reviews_assignment_id", "assignment_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -504,6 +506,8 @@ class FinalReview(Base):
     task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"), index=True)
     submission_id: Mapped[UUID] = mapped_column(ForeignKey("formal_submissions.id"))
     reviewer_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    round_no: Mapped[int] = mapped_column(Integer, server_default=text("1"), default=1)
+    assignment_id: Mapped[UUID | None] = mapped_column(ForeignKey("review_assignments.id"))
     status: Mapped[str] = mapped_column(String(16), server_default="draft")
     verdict: Mapped[str | None] = mapped_column(String(24))
     scores: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
@@ -513,6 +517,76 @@ class FinalReview(Base):
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ReviewRound(Base):
+    __tablename__ = "review_rounds"
+    __table_args__ = (
+        CheckConstraint("round_no >= 1", name="ck_review_rounds_round_no"),
+        CheckConstraint("mode IN ('mentor_default', 'single_blind', 'double_blind', 'arbitration')",
+                        name="ck_review_rounds_mode"),
+        CheckConstraint("reviewers_per_paper BETWEEN 1 AND 5", name="ck_review_rounds_reviewers_per_paper"),
+        CheckConstraint("status IN ('draft', 'locked', 'completed')", name="ck_review_rounds_status"),
+        UniqueConstraint("task_id", "round_no", name="uq_review_rounds_task_round_no"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"), index=True)
+    round_no: Mapped[int] = mapped_column(Integer)
+    mode: Mapped[str] = mapped_column(String(24))
+    reviewers_per_paper: Mapped[int] = mapped_column(Integer, server_default=text("1"), default=1)
+    consensus_policy: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"), default=dict)
+    reviewer_pool_ids: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"), default=list)
+    draw_seed: Mapped[str] = mapped_column(String(128))
+    status: Mapped[str] = mapped_column(String(16), server_default="draft", default="draft")
+    created_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ReviewAssignment(Base):
+    __tablename__ = "review_assignments"
+    __table_args__ = (
+        CheckConstraint("status IN ('assigned', 'in_progress', 'submitted', 'recused')",
+                        name="ck_review_assignments_status"),
+        UniqueConstraint("round_id", "blind_code", name="uq_review_assignments_round_blind_code"),
+        UniqueConstraint("round_id", "submission_id", "reviewer_id", name="uq_review_assignments_round_sub_reviewer"),
+        Index("ix_review_assignments_task_reviewer", "task_id", "reviewer_id"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    round_id: Mapped[UUID] = mapped_column(ForeignKey("review_rounds.id"), index=True)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"))
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("paper_workspaces.id"))
+    submission_id: Mapped[UUID] = mapped_column(ForeignKey("formal_submissions.id"), index=True)
+    reviewer_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    blind_code: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16), server_default="assigned", default="assigned")
+    recused_reason: Mapped[str | None] = mapped_column(Text)
+    assigned_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class ReviewDrawAuditLog(Base):
+    __tablename__ = "review_draw_audit_logs"
+    __table_args__ = (
+        CheckConstraint(
+            "action IN ('create_round', 'preview_draw', 'lock_draw', 'recuse', 'reassign')",
+            name="ck_review_draw_audit_action",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"))
+    round_id: Mapped[UUID] = mapped_column(ForeignKey("review_rounds.id"), index=True)
+    assignment_id: Mapped[UUID | None] = mapped_column(ForeignKey("review_assignments.id"))
+    actor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    action: Mapped[str] = mapped_column(String(32))
+    reason: Mapped[str] = mapped_column(Text, server_default="", default="")
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"), default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class TaskSpecUpgrade(Base):
