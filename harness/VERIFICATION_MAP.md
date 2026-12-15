@@ -5,7 +5,7 @@
 ## 验收分母
 
 - 产品有 **13 项**必验场景及 7 个易用性观察指标，见 [PRD §16](../PRD.md#product-acceptance)。完整产品流程、三档视口与七项易用性基线已于 2026-12-12 实测落盘（见 [P3 报告](../report/p3/lifecycle.md)、[P4 回归清点](../report/p4/regression-checklist.md) 与 [基线指标](../report/p4/baseline-metrics.json)），并于 2026-12-13 获项目负责人正式签认。
-- 工程固定分母现共 **23 项**判据：v2.0 基线 **19 项**（S0～S6 全部 DONE 并已正式签认）+ v2.1 首片 **4 项**（S7 / `REQ-010@v1` 已闭片 DONE）。用例全键、判据和独立读口以[标准判据](../docs/CRITERIA.md#固定分母)为准。
+- 工程固定分母现共 **27 项**判据：v2.0 基线 **19 项**（S0～S6 全部 DONE 并已正式签认）+ v2.1 **8 项**（S7 / `REQ-010@v1` 与 S8 / `REQ-011@v1` 均已闭片 DONE）。用例全键、判据和独立读口以[标准判据](../docs/CRITERIA.md#固定分母)为准。
 - 蓝图有 **21 项**交互（学生 11、导师 6、教秘 4），历史清单记录 21/21。另有 16 态截图和 21 个视口检查组合（7 页 × 3 视口），各有自己的计数口径。蓝图版本为 `build-552ec7b950d5` / `6dc9d576f293ebe2`。具体操作和截图见[交互清单](../handoff/acceptance-checklist.json)及[截图索引](../report/screenshots-index.md)。
 
 ## 产品场景与工程读口
@@ -67,6 +67,7 @@
 | S3 | DONE。`run-9a742ef3cab44cee897de4e5bfc51dca`（1 项探针成功） | 闭片构建 `build-db3449ff…`（规格 `e2bf201a…`）。 | 已签认（2026-12-13，项目负责人） |
 | S6 | DONE。`run-be8e81e56ac14d4b9e05e1dbd2a7a6a9`（1 项探针成功） | 闭片构建 `build-db3449ff…`（规格 `eb68576c…`）。 | 已签认（2026-12-13，项目负责人） |
 | S7 | DONE（V2.1-S1 / `REQ-010@v1`）。`run-a6cf2660…`、`run-b359d7f2…`、`run-752ac41c…`、`run-9a3b0b14…`（4 项探针成功，含 100 页真实 PDF Chromium E2E） | 闭片构建 `build-25ee02a6…`（规格 `636678a6…`，[V2.1-S1 报告](../report/v2.1-s1/pdf-annotations.md)）。 | 待 v2.1 阶段签认 |
+| S8 | DONE（V2.1-S2 / `REQ-011@v1`）。`run-ccc2841c…`、`run-2dd366f5…`、`run-0c85a7ea…`、`run-a763b98a…`（4 项探针成功，含 2-worker uvicorn 双浏览器会话实时同步与三档视口 E2E） | 闭片构建 `build-e55be366…`（规格 `3dd70502…`，[V2.1-S2 报告](../report/v2.1-s2/realtime-sync.md)）。 | 待 v2.1 阶段签认 |
 
 ### v2.0 正式签认记录
 

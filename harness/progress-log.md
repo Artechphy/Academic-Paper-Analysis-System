@@ -21,6 +21,7 @@ updated_at: "2026-12-10"
 | S3 | 规范升版免重传重判、逾期宽限与三角色统一办事首页收敛 | 1 | 1 | DONE |
 | S6 | S3 关联验收：规范升版发布新快照、展示差异并对未交稿免重传重判 | 1 | 1 | DONE |
 | S7 | V2.1-S1 原生 PDF 分片阅读、归一化 pdf_bbox 双轨批注与虚拟化画布双向联动 | 4 | 4 | DONE |
+| S8 | V2.1-S2 工作空间 SSE 实时事件流、PostgreSQL LISTEN/NOTIFY 跨进程事务广播、Last-Event-ID 断线重连与双浏览器会话无刷新协作同步 | 4 | 4 | DONE |
 
 ## 当前实建 UML
 
@@ -167,5 +168,20 @@ flowchart LR
 <summary>闭片记录</summary>
 
 `{"build_id":"build-25ee02a67fc8b44b3fb9e31fe269bb22b973cc805e52471bbc5ff067cafdcff6","evidence":["run-752ac41ce3b14c6dba46e04f1a5357c2","run-9a3b0b144049446b97a33484e32efad9","run-a6cf2660ee074aad91a734f756003858","run-b359d7f204fb4af99d334d5e768659ee"],"slice":"S7","spec_rev":"636678a68ded4ae6e721e861f7cafb058059ed71df61145a69d9640e45d8528b","untested":[]}`
+
+</details>
+
+<!-- HARNESS:COMPLETE S8 -->
+### S8
+
+- 用户可见能力：V2.1-S2 工作空间 SSE 实时事件流、PostgreSQL LISTEN/NOTIFY 跨进程事务广播、Last-Event-ID 断线重连与双浏览器会话无刷新协作同步
+- 本轮问题与处理：按固定分母核对闭片条件。
+- 证据：run-0c85a7ea11f640a9afc2e74cfb4ed6ae, run-2dd366f53e214d428bae4770210219bd, run-a763b98a6bde49f7b3e857ddf554090c, run-ccc2841c38864b26b69a35d1a82c85fc
+- 下一步：在候选树提交并复核证据。
+
+<details>
+<summary>闭片记录</summary>
+
+`{"build_id":"build-e55be3669a1db0a815c414f8539e9aaa3c67cd3b1f7eb48a6bb84638da87a6b3","evidence":["run-0c85a7ea11f640a9afc2e74cfb4ed6ae","run-2dd366f53e214d428bae4770210219bd","run-a763b98a6bde49f7b3e857ddf554090c","run-ccc2841c38864b26b69a35d1a82c85fc"],"slice":"S8","spec_rev":"3dd7050209e7f4252016be4e0ba023fddbed2a0accb94bdd1d101114aea80136","untested":[]}`
 
 </details>

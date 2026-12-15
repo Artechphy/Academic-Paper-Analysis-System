@@ -1,0 +1,61 @@
+{
+  "status": "passed",
+  "issue_id": "7c8b66ee-347d-4744-b345-a67112887783",
+  "sync_latency_ms": {
+    "create_pdf_bbox_to_student": 148.1,
+    "student_comment_to_mentor": 48.1,
+    "mentor_close_to_student": 114.4
+  },
+  "sse_headers_verified": {
+    "student": {
+      "url": "http://127.0.0.1:5173/api/v2/workspaces/bf6c4e5e-d66c-460b-b72a-e84ba0c69179/events/stream",
+      "status": 200,
+      "content_type": "text/event-stream; charset=utf-8",
+      "cache_control": "no-cache, no-transform",
+      "x_accel_buffering": "no"
+    },
+    "mentor": {
+      "url": "http://127.0.0.1:5173/api/v2/workspaces/bf6c4e5e-d66c-460b-b72a-e84ba0c69179/events/stream",
+      "status": 200,
+      "content_type": "text/event-stream; charset=utf-8",
+      "cache_control": "no-cache, no-transform",
+      "x_accel_buffering": "no"
+    }
+  },
+  "viewports": {
+    "student": [
+      {
+        "viewport": "1440x900",
+        "overflow_px": 0,
+        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/student-realtime-pdf-1440.png"
+      },
+      {
+        "viewport": "768x1024",
+        "overflow_px": 0,
+        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/student-realtime-pdf-768.png"
+      },
+      {
+        "viewport": "390x844",
+        "overflow_px": 0,
+        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/student-realtime-pdf-390.png"
+      }
+    ],
+    "mentor": [
+      {
+        "viewport": "1440x900",
+        "overflow_px": 0,
+        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/mentor-realtime-pdf-1440.png"
+      },
+      {
+        "viewport": "768x1024",
+        "overflow_px": 0,
+        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/mentor-realtime-pdf-768.png"
+      },
+      {
+        "viewport": "390x844",
+        "overflow_px": 0,
+        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/mentor-realtime-pdf-390.png"
+      }
+    ]
+  }
+}

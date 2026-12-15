@@ -14,11 +14,13 @@
       "backend/tests/test_run_history.py",
       "backend/tests/test_s3_lifecycle.py",
       "backend/tests/test_pdf_annotations.py",
+      "backend/tests/test_workspace_events.py",
       "scripts/check_collaboration.py",
       "scripts/check_materials.py",
       "scripts/check_reviews.py",
       "scripts/check_s3_lifecycle.py",
       "scripts/check_v21_s1_pdf_annotator.py",
+      "scripts/check_v21_s2_realtime_sync.py",
       "frontend/src/**",
       "docs/**",
       "harness/checks/**"
@@ -366,6 +368,66 @@
         "{spec_rev}"
       ],
       "case": "ui-pdf-annotator-tokens",
+      "rule": "PR-UI-01@v1",
+      "ref": "PR-UI-01@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s2_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "sse-auth-and-stream-headers",
+      "rule": "PR-08@v1",
+      "ref": "API-010@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s2_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "pg-notify-transactional-and-multiworker",
+      "rule": "PR-08@v1",
+      "ref": "ADR-005@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s2_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "sse-reconnect-last-event-id",
+      "rule": "PR-08@v1",
+      "ref": "PR-08@v1",
+      "tier": "core"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "harness/checks/v21_s2_probe.py",
+        "{root}",
+        "{rule}",
+        "{case}",
+        "{build_id}",
+        "{spec_rev}"
+      ],
+      "case": "ui-dual-session-realtime-sync",
       "rule": "PR-UI-01@v1",
       "ref": "PR-UI-01@v1",
       "tier": "core"
