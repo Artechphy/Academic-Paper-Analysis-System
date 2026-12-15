@@ -875,3 +875,107 @@ flowchart LR
   }
 }
 ```
+
+## ADR-005@v1 零中间件多进程实时广播边界（PostgreSQL LISTEN/NOTIFY + SSE）
+<a id="adr-005-v1"></a>
+状态：frozen
+依赖：MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1,REQ-011@v1,FLOW-007@v1
+
+决策内容：延续单机 `2 vCPU / 4 GiB` 零重型中间件基线（已确认决策 D-08），采用 **PostgreSQL 事务内 `pg_notify('workspace_events', payload)` + 每进程单条专用 `LISTEN workspace_events` 连接 + FastAPI `StreamingResponse`（SSE）** 支撑工作空间实时协作同步，无需新增数据库表迁移或 Redis/RabbitMQ。所有变更写路径（新建人工 Issue、Issue 评论/复核/关闭/重开、上传版本、后台分析完成/失败、免重传重判）均在提交事务内调用 `pg_notify`，由 PostgreSQL 原生保证「提交才广播、回滚零幽灵事件」及多 `uvicorn` worker 跨进程扇出。每个 worker 维护按 `workspace_id` 分桶的有界内存环形缓冲（默认保留最近 128 条轻量信号）与有界订阅队列，支持 `Last-Event-ID` 增量补发与游标过期 `resync_required` 兜底；SSE 鉴权在建流前通过短生命周期 DB 会话完成并立即归还连接池，严禁长连接占用 SQLAlchemy 连接槽位；前端采用 `fetch` + `Authorization: Bearer` 流式解析，杜绝在 URL 查询串暴露 JWT。
+
+决策问题：明确工作空间与问题模块在事务内事件发布、跨进程 LISTEN 扇出、连接池隔离与断线补偿中的职责与写权边界
+绑定模块路径：MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
+关联边界规则：PR-02@v1,PR-03@v1,PR-08@v1
+```mermaid
+flowchart LR
+    W["MOD-ISSUE@v1 / MOD-SPACE@v1\n业务事务提交内 pg_notify"] -->|"事务提交后原子广播"| PG["PostgreSQL 18\nCHANNEL workspace_events"]
+    PG -->|"LISTEN 跨 worker 扇出"| B["Worker 事件代理\n有界环形缓冲 + 订阅队列"]
+    A["MOD-AUTH@v1\n短会话鉴权后即释放 DB 连接"] -->|"仅授权订阅者入队"| B
+    B -->|"SSE: connected / workspace_event / resync_required"| C["前端工作空间\nfetch SSE + Last-Event-ID 断线重连"]
+    C -->|"按需回源 REST 读取权威状态"| W
+```
+
+### 契约 contracts/event/workspace-events-v1.json
+```json
+{
+  "kind": "event",
+  "owner_ref": "ADR-005@v1",
+  "rule_refs": ["PR-02@v1", "PR-08@v1"],
+  "body": {
+    "topic": "workspace_events",
+    "direction": "producer",
+    "payload": {
+      "event_id": "string（单调递增可排序事件标识，作为 SSE id 与 Last-Event-ID 游标）",
+      "workspace_id": "uuid",
+      "kind": "issue_created|issue_event|version_uploaded|analysis_completed|analysis_failed|rejudge_completed",
+      "entity_id": "uuid|string|null",
+      "version_id": "uuid|null",
+      "action": "string|null（issue_event 附带 comment|request_review|close|reopen）",
+      "actor_id": "uuid|null",
+      "ts": "ISO-8601 UTC timestamp"
+    },
+    "error_semantics": {
+      "ROLLBACK_NO_EMIT": "数据库事务回滚时 PostgreSQL 自动丢弃未提交 pg_notify，绝不向订阅者发出幽灵事件",
+      "CURSOR_EXPIRED": "重连携带的 Last-Event-ID 不在有界环形缓冲时立即下发 event: resync_required 提示客户端全量回源",
+      "SUBSCRIBER_OVERFLOW": "慢订阅队列达到上限时停止堆积并发送 event: resync_required，严禁阻塞 LISTEN 线程或其他工作空间",
+      "PG_LISTEN_DROP": "专用 LISTEN 连接异常断开时后台指数退避自动重连并向现存订阅者发出 resync_required"
+    },
+    "compatible_with": ["v2-issues", "v2.1-s1"]
+  }
+}
+```
+
+## PR-08@v1 实时事件事务一致性、多进程广播、断线不漏与权限隔离承诺
+<a id="pr-08-v1"></a>
+状态：frozen
+依赖：REQ-011@v1,FLOW-007@v1,CON-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
+承诺：工作空间 SSE 实时流入口在建流前严格执行角色与教学归属鉴权（禁止 URL 传 Token）并立即释放数据库连接池会话；所有变更通知在 PostgreSQL 事务内经 `pg_notify('workspace_events', ...)` 发出，保证事务回滚零幽灵事件、跨进程/多 worker 稳定扇出；断线重连携带 `Last-Event-ID` 在缓冲窗口内按序补发遗漏事件，超出窗口或队列溢出时显式下发 `resync_required` 触发全量回源；双浏览器会话无需手动刷新即可秒级同步批注与状态变更，前端界面保持语义 Token 与三档视口零溢出底线
+普通反例：未登录（401）、跨学生/非负责导师/教秘越权订阅（403）或工作空间不存在（404）在建流前直接拒绝（退出码 1）
+核心击穿：越权用户成功订阅工作空间事件流、事务回滚仍广播幽灵事件、多 worker 隔离实例漏收 PG `NOTIFY`、`Last-Event-ID` 断线丢事件且无 `resync_required`、或长连接泄漏占满数据库连接池返回退出码 2
+缺证：PostgreSQL 18 / MongoDB 7.0 服务、前端渲染环境或实时探针配置缺失返回退出码 3
+
+## API-010@v1 工作空间受鉴权 SSE 实时事件流接口
+<a id="api-010-v1"></a>
+状态：frozen
+依赖：REQ-011@v1,FLOW-007@v1,CON-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,API-009@v1,ADR-005@v1,PR-02@v1,PR-08@v1
+
+新增面向已鉴权师生工作空间的只读 SSE 实时事件流端点 `GET /api/v2/workspaces/{workspace_id}/events/stream`，零破坏兼容全部既有 REST 读写接口；鉴权通过后立即释放关系数据库连接，以标准 `text/event-stream` 帧持续推送 `connected`、`workspace_event`、`resync_required` 与保活心跳注释。
+
+### 契约 contracts/api/workspaces-events-stream-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-010@v1",
+  "rule_refs": ["PR-02@v1", "PR-08@v1"],
+  "body": {
+    "operation": "GET /api/v2/workspaces/{workspace_id}/events/stream",
+    "direction": "provider",
+    "request": {
+      "auth": "Authorization: Bearer <JWT>（禁止 URL query 传 token；仅限工作空间本人学生、所带导师或分配评审人，禁止跨学生、非负责导师与教秘访问未提交草稿工作空间）",
+      "headers": {
+        "Accept": "text/event-stream（可选）",
+        "Last-Event-ID": "string|null（可选，断线重连时传入上次收到的事件 ID）"
+      }
+    },
+    "response": {
+      "headers": {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no"
+      },
+      "sse_events": {
+        "connected": {"workspace_id": "uuid", "heartbeat_seconds": "int", "ts": "ISO-8601"},
+        "workspace_event": "id: <event_id> + data: contracts/event/workspace-events-v1.json payload（仅含轻量变更元数据，不含论文正文与敏感信息）",
+        "resync_required": {"workspace_id": "uuid", "reason": "cursor_expired|subscriber_overflow|listener_reconnected", "ts": "ISO-8601"},
+        "heartbeat": "SSE 注释行 : heartbeat <ISO-8601>"
+      }
+    },
+    "error_semantics": {
+      "401": "未认证、令牌失效或会话已吊销（建流前直接返回 JSON 错误）",
+      "403": "跨学生、非负责导师或教秘越权订阅未正式提交工作空间（建流前直接返回 JSON 错误）",
+      "404": "工作空间不存在（建流前直接返回 JSON 错误）"
+    },
+    "compatible_with": ["v2-issues", "v2.1-s1"]
+  }
+}
+```
