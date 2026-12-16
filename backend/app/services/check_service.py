@@ -164,7 +164,7 @@ def get_run(db: Session, run_id: UUID) -> CheckRunDetail | None:
         _run_summary_query()
         .add_columns(Paper.parsed_ir, RuleSet.manual_checklist)
         .join(RuleSet, RuleSet.id == CheckRun.rule_set_id)
-        .where(CheckRun.id == run_id)
+        .where(CheckRun.id == run_id, CheckRun.workspace_version_id.is_(None))
     ).mappings().one_or_none()
     if row is None:
         return None
@@ -224,13 +224,17 @@ def get_overview(db: Session) -> StatsOverview:
                    COUNT(*) FILTER (WHERE verdict = 'fail'),
                    COUNT(*) FILTER (WHERE verdict = 'error')
             FROM check_runs
-            WHERE batch_id IS NULL
+            WHERE batch_id IS NULL AND workspace_version_id IS NULL
         ) AS counts
         """)).mappings().one()
     top_violations = db.execute(text("""
-        SELECT rule_code, rule_name, category, violation_count, affected_paper_count,
-               violation_ratio, violation_rank
-        FROM v_rule_violation_stats
+        SELECT v.rule_code, MIN(v.rule_name) AS rule_name, MIN(v.category) AS category,
+               COUNT(*) AS violation_count, COUNT(DISTINCT r.paper_id) AS affected_paper_count,
+               1.0 * COUNT(*) / SUM(COUNT(*)) OVER () AS violation_ratio,
+               DENSE_RANK() OVER (ORDER BY COUNT(*) DESC) AS violation_rank
+        FROM check_violations v JOIN check_runs r ON r.id = v.check_run_id
+        WHERE r.workspace_version_id IS NULL
+        GROUP BY v.rule_code
         ORDER BY violation_rank, rule_code
         LIMIT 10
         """)).mappings().all()

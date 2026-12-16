@@ -7,7 +7,7 @@ updated_at: "2026-12-06"
 
 # CRITERIA — 校园论文分析与协作平台 验收口径与固定分母
 
-> 行动前确立**不可私自删减的固定分母**与独立观察读口，承接 `PRD.md` 第 16 章 `AC-01`~`AC-13`。每个 `(范围, 条款, case)` 唯一；按切片增量冻结。
+> 在行动前确立**不可私自删减的固定分母**与独立观察读口。分母涵盖 PRD 第 16 章的业务目标及工程回归。每个 `(范围, 条款, case)` 唯一，按切片增量冻结。
 
 ## 固定分母
 
@@ -21,6 +21,10 @@ updated_at: "2026-12-06"
 | REQ-005@v1 | PR-02@v1 | role-isolation | 学生 A 不可访问学生 B 工作空间与版本；导师 A 不可访问非所带学生记录；教秘不可直接查阅未正式提交学生草稿；未登录请求返回 401 | 三角色交叉越权请求 HTTP 状态与响应体核验 |
 | REQ-005@v1 | ADR-001@v1 | analyzer-subsystem-boundary | 分析子系统仅经公开契约接收文件/IR 与规范快照，不反向依赖业务模块或福师大规则硬编码，既有 204 项 v1 回归全绿 | 静态导入检查、pytest 回归与数据库迁移结构检查 |
 | REQ-005@v1 | PR-UI-01@v1 | ui-s0-workbench-tokens | S0 正式前端（登录/班级/任务发现认领/论文上传与分析工作台）严格消费 `frontend/src/styles/tokens.css` 语义 Token、遵守三栏层次、预筛零硬错/Slop 且三档视口零横向溢出 | `standard_cli.py prescreen` 与 Playwright 三档视口/交互探针独立核验 |
+| REQ-009@v1 | PR-06@v1 | polyglot-worm-and-nul-lossless | 含 `\u0000` 的真实论文经 v2 链路无损写入 MongoDB Split（`paper_ir_headers`/`paper_ir_paragraphs`）与 `analysis_artifacts`，同 `sha256` 二次上传幂等复用 `ir_doc_id`，PG 事务回滚零脏指针且孤儿文档可被清理 | 关系指针表、MongoDB 集合独立查询与回滚/GC 探针核验 |
+| REQ-009@v1 | API-004@v1 | polymorphic-blocks-and-asset-auth | 上传富图表 DOCX（合并单元格表+内嵌图）与 PDF（图表+三线表）生成多态 `paper_render_blocks` 与内容寻址裁剪图；按页/按节查询返回完整多态块与受鉴权图片流，跨学生/非负责导师/教秘访问返回 403、未登录返回 401 | `/blocks` 与 `/assets/{sha256}` 接口响应、二进制校验与三角色越权矩阵核验 |
+| REQ-009@v1 | ADR-003@v1 | mongo-rejudge-and-aggregation | 基于 MongoDB Split 重建 IR 执行免重解析重判结果与原引擎 100% 等价，MongoDB 聚合管道违规统计与关系表一致，且既有 204 项 v1 回归与 8 项 S0 探针零退化 | 重判对比脚本、聚合管道核对、pytest 回归与 S0 探针独立核验 |
+| REQ-009@v1 | PR-UI-01@v1 | ui-reader-multimodal-blocks | 正式前端阅读画布按页渲染多态块（宋体正文 + HTML 合并单元格三线表 + 鉴权加载的高清插图/降级表裁剪图 + 违规高亮联动），无 260 段硬截断，预筛零硬错/Slop 且三档视口零横向溢出 | `standard_cli.py prescreen` 与 Playwright 真实后端多态渲染/三档视口探针核验 |
 | REQ-004@v1 | REQ-004@v1 | unified-materials | 学生在任务空间「任务」视图一站式获取规范、模板、导师选题建议、双截止时间与终评标准 | 任务空间资料聚合接口与页面独立核验 |
 | REQ-006@v1 | PR-03@v1 | auto-issue-dedup-and-reopen | 重复上传不重复生成自动 Issue；修复复检归零自动关闭并记版本号；后续版本复现自动 Reopen；不确定点位显式标待确认 | Issue 主表唯一性与状态变更历史独立查询 |
 | REQ-006@v1 | REQ-006@v1 | manual-issue-parallel | 未清零自动 Issue 时导师可创建人工评审 Issue；等待导师回复期间学生可正常上传新版本并推进其他 Issue；仅导师可关闭人工 Issue | 并发操作链路状态与 Issue 权限拒绝响应核验 |
@@ -28,3 +32,19 @@ updated_at: "2026-12-06"
 | REQ-007@v1 | PR-04@v1 | continuous-review-queue | 导师在终评队列完成 1 篇评审后单次点击保存进入下一篇，刷新恢复暂存草稿与队列位置；自动检测 `pass` 不自动置终评通过 | 评审草稿/终评记录查询与前端队列交互核验 |
 | REQ-008@v1 | PR-04@v1 | secretary-realtime-export | 导师提交终评后教秘任务看板实时重算认领/提交/终评统计，导出 CSV/Excel 字段与看板一致 | 聚合查询结果与导出文件逐行核对 |
 | REQ-002@v1 | PR-01@v1 | spec-upgrade-rejudge | 规范升版发布新快照后，历史正式交付保留旧依据，未提交工作空间可基于既有解析快照免重传重判 | 历史提交快照与重判新运行记录对照查询 |
+| REQ-010@v1 | API-009@v1 | pdf-range-stream-and-auth | `.pdf` 版本支持 `HEAD`/`GET` 完整与单范围 `Range` 分片流（`206 Partial Content`、`Content-Range`、`Accept-Ranges: bytes`、`Cache-Control: private`、`X-Content-Type-Options: nosniff`）且内容与原件字节一致；未登录返回 401，跨学生/非负责导师/教秘访问未提交草稿返回 403，`.docx` 请求返回 409，非法 `Range` 返回 416，磁盘缺失/摘要失配返回 409 | `/source-pdf` 响应头、分片字节摘要与三角色越权/异常矩阵核验 |
+| REQ-010@v1 | ADR-004@v1 | pdf-bbox-anchor-and-compat | 导师可对 `.pdf` 版本创建 `anchor_kind = "pdf_bbox"` 人工 Issue（支持 `quads` 与可选 `paragraph_index`），既有 `paragraph` 锚点创建与历史读取 100% 兼容；自动违规 PDF 锚点与渲染块透传合法 `[0, 1]` `normalized_bbox`；越界/倒置坐标、非法页码、超长摘录、不存在段落返回 422，学生建人工 Issue 返回 403，`.docx` 提交 `pdf_bbox` 返回 409 | `issues`/`issue_events` 实库查询、`/blocks` 归一化坐标与异常校验矩阵核验 |
+| REQ-010@v1 | PR-07@v1 | pdf-virtual-annotation-canvas | 前端对 `.pdf` 版本提供「结构化阅读」↔「原生 PDF」双视图切换（`.docx` 保持结构化阅读），基于 `pdfjs-dist` 虚拟化按页渲染（100 页真实 PDF 仅挂载视口窗口附近页 Canvas 并记录首屏与翻页内存基线），支持页内框选/划词建人工 Issue、自动违规（靛蓝）与人工指导（黛青）页内高亮、批注框与右栏检查器双向联动，跨版本浏览不伪造旧版本 `bbox` 几何对齐 | Playwright 真实双库与 100 页真实 PDF 端到端交互、挂载页数与内存/耗时基线核验 |
+| REQ-010@v1 | PR-UI-01@v1 | ui-pdf-annotator-tokens | 原生 PDF 批注视图工具栏、双轨叠加层语义色与原生 `<dialog>` 建 Issue 表单严格消费 `frontend/src/styles/tokens.css` 语义 Token、遵守三栏桌面层次与单行 `44px` 顶栏，预筛零硬错/Slop/Advisory 且 `390x844` / `768x1024` / `1440x900` 三档视口零横向溢出 | `standard_cli.py prescreen` 与 Playwright 三档视口/交互探针独立核验 |
+| REQ-011@v1 | API-010@v1 | sse-auth-and-stream-headers | `GET /api/v2/workspaces/{workspace_id}/events/stream` 严格执行三角色鉴权（未登录 401、跨学生/非负责导师/教秘 403、不存在 404），不接受 URL 查询串 Token，建流返回 `text/event-stream`、`Cache-Control: no-cache, no-transform`、`X-Accel-Buffering: no` 与 `connected` 首帧，且鉴权完成后立即归还数据库连接池槽位 | SSE 端点响应头、三角色越权矩阵与连接池占用计数独立核验 |
+| REQ-011@v1 | ADR-005@v1 | pg-notify-transactional-and-multiworker | 在真实 PostgreSQL 18 下挂载两个独立 `WorkspaceEventBroker` 实例（模拟多 worker），写入建 Issue（含 `pdf_bbox`）、评论、关闭/重开、上传与分析完成均经 `LISTEN/NOTIFY` 向双实例实时扇出轻量事件；模拟事务回滚时双实例均零幽灵事件 | 真实 PostgreSQL 18 双监听实例、事务提交/回滚对照与事件负载核验 |
+| REQ-011@v1 | PR-08@v1 | sse-reconnect-last-event-id | 客户端断线期间工作空间发生多条变更，携带 `Last-Event-ID` 重连后按序无遗漏补发缓冲内全部增量事件；携带过期/未知游标重连或慢订阅溢出时收到 `resync_required` 事件 | SSE 断线重连序列表、过期游标回源信号与溢出保护探针独立核验 |
+| REQ-011@v1 | PR-UI-01@v1 | ui-dual-session-realtime-sync | 真实 Chromium 双浏览器会话（导师 + 学生）同时打开同一 PDF 工作空间原生 PDF 视图，导师框选新建 `pdf_bbox` 批注、学生回复评论与导师关闭问题均无需手动刷新秒级同步至对方画布与检查器；`standard_cli.py prescreen` 零硬错/Slop/Advisory 且三档视口零横向溢出 | Playwright 双会话实时同步实测、`standard_cli.py prescreen` 与三档视口探针独立核验 |
+| REQ-012@v1 | DB-007@v1 | blind-migration-and-v20-compat | `0014_grace_and_task_audit ↔ 0015_blind_review_rounds` 迁移往返且 100% 保留既有 v2.0 历史终评记录（`round_no = 1, assignment_id = NULL`）；支持同一正式交付写入多评委/多轮次 `final_reviews`；`review_draw_audit_logs` 与已提交 `final_reviews` 的 `UPDATE`/`DELETE` 均被 PostgreSQL 触发器以 `23514` 拦截；既有 v2.0 回归零退化 | Alembic 往返迁移实库验证、约束与触发器负向用例及隔离双库回归核验 |
+| REQ-012@v1 | ADR-006@v1 | blind-draw-conflict-avoidance | 确定性冲突回避抽签严格执行 4 项硬回避（非本人、非现任导师、非 `guidance_history` 历史原导师、同提交不重复评审）与负载均衡排序，同种子预览 100% 可复演；无解时明确返回冲突清单并 409 拒绝锁定；评委回避与教秘改派同样强制全部硬回避并写入不可变审计日志 | 真实 PostgreSQL 18 抽签预览/锁定/无解/回避改派与审计表实库查询核验 |
+| REQ-012@v1 | API-011@v1 | double-blind-redaction-and-isolation | 双盲轮次下盲审队列/详情响应体递归零学生/原导师/班级/原文件名身份字段与实名泄漏；盲审原件 PDF 分片流（`206`）与下载均剥离 PDF Info/XMP 元数据且响应头仅含 `blind_code`；盲审评委访问工作空间过程草稿、版本链、私密人工 Issue 与 SSE 实时流一律返回 403；学生端终评结果隐藏盲审评委身份与实名 | 双盲响应体递归防泄漏断言、PyMuPDF 元数据剥离检测与越权隔离矩阵核验 |
+| REQ-012@v1 | PR-UI-01@v1 | ui-blind-review-queue-and-checklist | 正式前端落地教秘盲审轮次配置/预览锁定、学生盲审提交前脱敏自查清单（D-09）与盲审评委双盲连续终评队列（刷新恢复草稿、一键提交进入下一篇、界面零学生/原导师身份泄漏）；`standard_cli.py prescreen` 零硬错/Slop/Advisory 且 `390x844` / `768x1024` / `1440x900` 三档视口零横向溢出 | Playwright 真实双库全流程双盲界面实测、`standard_cli.py prescreen` 与三档视口探针独立核验 |
+| REQ-013@v1 | ADR-007@v1 | consensus-dispute-and-arbitration | 多评委盲审全员提交后按 `consensus_policy` 确定性判定一致定稿（`agreed` → 工作空间流转且发 SSE `NOTIFY`）或分歧挂起（结论不一致或分差超 `max_score_spread` → `disputed` 且工作空间保持 `submitted` 不提前定稿）；仲裁轮次仅针对分歧提交抽签并严格硬回避本人/现导师/历史导师/前置轮次全部评委，仲裁提交后最终定稿；无分歧提交或候选不足返回 409，自定义总权重 100% 评分表生效且非法权重返回 422 | 真实 PostgreSQL 18 多评委一致/分歧/分差阈值/仲裁与自定义评分权重实库核验 |
+| REQ-013@v1 | API-012@v1 | multiround-dashboard-and-export-parity | 教秘实时看板在单导师（v2.0 兼容）、多评委盲审、分歧待仲裁与已仲裁混合场景下准确展示多轮汇总计数与 `stage=disputed / arbitrated` 筛选；看板 API、CSV 导出（UTF-8 BOM 与公式注入中和）与 XLSX 导出逐行逐列口径 100% 一致；非教秘访问返回 403 | 真实 PostgreSQL 18 看板 API、CSV 与 XLSX 逐行解析对照与权限矩阵核验 |
+| REQ-013@v1 | PR-10@v1 | pdf-parser-echarts-and-edge-cases | 真实 PDF 解析准确消除 4 类边角缺陷：`刘紫玲.pdf` p.55 正文续行 `图5-7 即可创建站点。` 不再误认图题且全部真实图实现 100% 图题配对、`谢琳璇.pdf` p.32 `表现、领导力和团队参与等多个方面。` 不再误认表题、`陈诚.pdf` p.33 下置表题三线表完整囊括最末行 `激励长效机制探讨`、`吴立钊.pdf` p.10 流程图顶行短标签 `模型聚合阶段：` 归入 `in_figure=True`；全部 9 份真实样本与隔离双库全量回归零退化 | 4 份真实 PDF 定点断言与隔离 PG 18 + MongoDB 7.0 全量 pytest 核验 |
+| REQ-013@v1 | PR-UI-01@v1 | ui-arbitration-dashboard-and-rubric | 正式前端落地教秘多轮汇总看板（分歧/仲裁指标卡、`disputed`/`arbitrated` 筛选、一键发起仲裁轮次、多轮 CSV/XLSX 导出）、盲审轮次分差阈值与仲裁抽签弹窗、任务创建自定义总权重 100% 评分表编辑器；`standard_cli.py prescreen` 零硬错/Slop/Advisory 且 `390x844` / `768x1024` / `1440x900` 三档视口零横向溢出 | Playwright 真实双库全流程仲裁看板与自定义评分表实测、`standard_cli.py prescreen` 与三档视口探针独立核验 |

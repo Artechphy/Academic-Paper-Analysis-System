@@ -162,6 +162,8 @@ def update_paragraph_ir(previous, document, element, index, *, restored=None):
         element, _Styles(document), index, old.section_index, old.page_no,
     )
     revised.in_table = old.in_table
+    if revised.docx and old.docx:
+        revised.docx.table_index = old.docx.table_index
     revised.section_index, revised.page_no = old.section_index, old.page_no
     current = previous.model_copy(update={"paragraphs": [p.model_copy() for p in previous.paragraphs]})
     current.paragraphs[index] = revised

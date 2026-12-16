@@ -7,11 +7,11 @@ updated_at: "2026-12-06"
 
 # DESIGN — 校园论文分析与协作平台 设计基线、SDD 契约与边界承诺
 
-> 本文件归属 **标准层（`docs/`）**，定义边界承诺（`PR-*`）、关键架构决策（`ADR-*`）、三行锚头基线 UML 及后续切片冻结的 SDD 契约（`API/DB/UI` 契约将在软件设计阶段按切片补齐）。
+> 本文件定义边界承诺（`PR-*`）、架构决策（`ADR-*`）与核心模块交互设计。
 
-## 前端主导设计哲学与任务工学契约（S0 定调草案）
+## 前端主导设计哲学与任务工学
 
-> 遵循 `agent-engineering` 的 `L0–L3` 主导设计哲学协议：本项目不直接命中 5 份内置预设（禁止混拼预设），按真实教学协作场景推导自定义 `directed` 宪章。所有条款与衍生 UI 契约当前保持 `draft`，待 S0 原型视觉基线收敛后与 S0 后端契约一并冻结。
+> 按 `agent-engineering` 的 `L0–L3` 协议从教学协作场景推导自定义 `directed` 宪章，避免混拼 5 份内置预设。正式 UI 承诺见 [PR-UI-01@v1](#pr-ui-01-v1) 与 [UI 契约](contracts/ui/frontend-v1.json)。
 
 - **选定风格与模式**：`style_id: saas-editorial-workspace`（Notion 桌面工作台气质 · 温润石膏三栏层次 × 墨黑唯一主控 × 图标优先） · `mode: directed`
 
@@ -160,7 +160,7 @@ flowchart LR
 
 ## PR-03@v1 自动纠错 Issue 去重与诚实跨版本验证承诺
 <a id="pr-03-v1"></a>
-状态：draft
+状态：frozen
 依赖：REQ-005@v1,REQ-006@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
 承诺：重复检测不生成重复自动 Issue；解析失败不破坏既有版本与 Issue；跨版本定位不确定时如实标记待确认而不伪造关闭
 普通反例：损坏文件或非法格式触发可读解析失败状态（退出码 1）
@@ -169,7 +169,7 @@ flowchart LR
 
 ## PR-04@v1 正式交付快照不可篡改与连续终评一致承诺
 <a id="pr-04-v1"></a>
-状态：draft
+状态：frozen
 依赖：REQ-007@v1,REQ-008@v1,BR-001@v1,MOD-REVIEW@v1
 承诺：正式提交固化不可变交付快照且不受后续草稿污染；导师提交终评后教秘看板与导出结果实时一致，且自动检测永不替代人工终评
 普通反例：无宽限授权的逾期提交或缺失必填评语提交被明确拒绝（退出码 1）
@@ -409,6 +409,944 @@ flowchart LR
       "422": "非 .docx/.pdf 文件扩展名、空文件或超出大小限制"
     },
     "compatible_with": ["v2-s0"]
+  }
+}
+```
+
+## ADR-003@v1 关系型 + 文档型多模持久化与多态图表渲染边界
+<a id="adr-003-v1"></a>
+状态：frozen
+依赖：MOD-SPACE@v1,MOD-ANALYZER@v1,REQ-009@v1
+
+决策内容：采用「关系主库（PostgreSQL）+ 文档存储（MongoDB Split 模型）+ 本地内容寻址静态资产」多模持久化架构。关系主库专注账号、班级、任务、不可变规范快照、工作空间、版本链与文档指针；MongoDB 承载不可变解析 IR（头文档 + 段落子集合，消除 16 MiB 单文档上限、消除关系库超大 JSONB+GIN 膨胀与 `\u0000` 拒写、支撑亚毫秒按页/按节查询与免重解析重判）、不可变分析产物（违规流与规则书聚合，支撑聚合管道统计）及多态渲染块集合（`paragraph`/`table`/`figure`/`formula`）；裁剪后的插图、降级无竖线三线表图与 DOCX 原图以 SHA-256 内容寻址落盘本地静态资产目录并经工作空间鉴权读口提供，避免 GridFS 小文件写放大。PDF 图表识别沿用确定性解析与裁剪图保真兜底（路线 A），不引入重型 OCR 替换样式解析。
+
+决策问题：明确关系主库、文档存储与内容寻址静态资产在论文版本写入、多态渲染与免重解析重判中的写权边界
+绑定模块路径：MOD-SPACE@v1,MOD-ANALYZER@v1
+关联边界规则：PR-05@v1,PR-06@v1
+```mermaid
+flowchart LR
+    S["MOD-SPACE@v1\n关系主库事务与版本指针"] -->|"提交文件或按指针取回 IR"| A["MOD-ANALYZER@v1\n解析、规则检测与多态块提取"]
+    A -->|"1. WORM 幂等写入 IR/产物/渲染块"| M["文档存储（MongoDB Split）\nheaders / paragraphs / artifacts / render_blocks"]
+    A -->|"2. SHA-256 原子落盘裁剪图与原图"| F["内容寻址静态渲染资产\nrender_assets"]
+    M -->|"返回不可变文档键"| S
+    F -->|"返回资产哈希"| S
+```
+
+## PR-06@v1 多模存储 WORM 一致性、无损 IR 与渲染资产隔离承诺
+<a id="pr-06-v1"></a>
+状态：frozen
+依赖：REQ-009@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v1
+承诺：v2 论文版本分析采用「先幂等写入不可变文档与内容寻址资产，再在关系事务提交版本指针」顺序写；含 `\u0000` 的真实论文 IR 必须无损落盘且支持免重解析等价重判；多态渲染块与裁剪图片资产读口强制受工作空间角色归属鉴权隔离；关系事务回滚不得产生脏指针，未引用孤儿文档可被安全清理
+普通反例：非法页码/块类型筛选、不存在的资产哈希或未认证请求返回明确 4xx 拒绝（退出码 1）
+核心击穿：含 `\u0000` 论文写入崩溃、跨角色越权读取他人裁剪图或渲染块、关系回滚留下脏指针、重判结果与基线不一致或破坏既有 v1/S0 回归返回退出码 2
+缺证：文档存储服务未就绪、迁移未应用或真实样本文件缺失返回退出码 3
+
+## DB-002@v1 多模文档指针扩展与 MongoDB Split 集合契约（Expand）
+<a id="db-002-v1"></a>
+状态：frozen
+依赖：REQ-009@v1,MOD-SPACE@v1,MOD-ANALYZER@v1,DB-001@v1,ADR-003@v1,PR-06@v1
+
+采用 `expand → backfill → contract` 兼容迁移策略：在关系库仅新增可空文档指针列（保留既有 `papers.parsed_ir` 列 100% 兼容 v1 接口与 204 项回归），同步在文档库建立 4 个不可变/多态集合及复合索引，v2 新版本分析写入文档库并回填指针，读取端支持无指针历史版本自动回退关系库。
+
+### 契约 contracts/db/s0-5-polyglot-expand.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-002@v1",
+  "rule_refs": ["PR-05@v1", "PR-06@v1"],
+  "body": {
+    "from": "0004_s0_platform_core",
+    "to": "0005_polyglot_mongo_render",
+    "phase": "expand",
+    "compatible_readers": ["v1-api", "v2-s0-api", "v2-s0.5-polyglot-api"],
+    "compatible_writers": ["v1-api", "v2-s0.5-polyglot-api"],
+    "retire_after": "全量版本完成回填且 v1 批次入口下线后进入 contract 阶段（可移除关系库 parsed_ir GIN 索引与冗余列）",
+    "rollback": "alembic downgrade 0004_s0_platform_core（仅涉及新增可空指针列，可无损回退）",
+    "operations": [
+      {
+        "op": "add_nullable_columns",
+        "table": "papers",
+        "columns": ["ir_doc_id VARCHAR(96) NULL"]
+      },
+      {
+        "op": "add_nullable_columns",
+        "table": "paper_versions",
+        "columns": ["artifact_doc_id VARCHAR(96) NULL", "render_doc_id VARCHAR(96) NULL"]
+      }
+    ],
+    "document_collections": [
+      {
+        "collection": "paper_ir_headers",
+        "primary_key": "_id = ir:{sha256}:{schema_ver}",
+        "immutability": "WORM 幂等去重",
+        "indexes": [["sha256"]]
+      },
+      {
+        "collection": "paper_ir_paragraphs",
+        "primary_key": "ObjectId / deterministic composite",
+        "immutability": "WORM",
+        "indexes": [["ir_doc_id", "index"], ["ir_doc_id", "page_no", "index"], ["ir_doc_id", "section_key", "index"]]
+      },
+      {
+        "collection": "analysis_artifacts",
+        "primary_key": "_id = artifact:{version_id}",
+        "immutability": "WORM",
+        "indexes": [["workspace_id", "version_no"], ["ir_doc_id", "spec_snapshot_sha256"], ["violations.rule_code"]]
+      },
+      {
+        "collection": "paper_render_blocks",
+        "primary_key": "deterministic block key",
+        "immutability": "WORM",
+        "indexes": [["render_doc_id", "page_no", "order"], ["render_doc_id", "kind", "page_no"], ["render_doc_id", "section_key", "order"]]
+      }
+    ],
+    "binary_asset_store": "本地 SHA-256 内容寻址只读静态目录（render_assets/{sha256}.png），不走 GridFS，由应用层工作空间权限守卫鉴权分发"
+  }
+}
+```
+
+## API-004@v1 工作空间多态渲染块、受鉴权资产与文档聚合扩展 API
+<a id="api-004-v1"></a>
+状态：frozen
+依赖：REQ-009@v1,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v1,DB-002@v1,API-003@v1,PR-06@v1
+
+在 100% 向后兼容 `API-003@v1` 全部端点与字段的基础上，新增按页/按节/按类型读取多态渲染块接口、受工作空间权限隔离的渲染图片资产读口，并在版本详情补充渲染分页与块统计摘要，支撑前端无截断还原正文、二维表格与高清插图。
+
+### 契约 contracts/api/workspaces-render-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-004@v1",
+  "rule_refs": ["PR-02@v1", "PR-05@v1", "PR-06@v1"],
+  "body": {
+    "operation": "GET /api/v2/workspaces/{workspace_id}/versions/{version_id} (extended) | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/blocks | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/assets/{sha256}",
+    "direction": "provider",
+    "request": {
+      "auth": "Bearer JWT（严格执行学生本人 / 所带导师或评审人工作空间归属校验，禁止教秘直接访问未正式提交草稿）",
+      "list_blocks_query": {"page": "int|null (>=1)", "section": "string|null", "kind": "paragraph|table|figure|formula|null", "limit": "int (default 100, max 500)", "offset": "int (default 0)"},
+      "get_asset_path": {"sha256": "64-hex string belonging to the target version's render blocks"}
+    },
+    "response": {
+      "version_detail_extension": {"render_summary": {"render_doc_id": "string|null", "page_count": "int", "pages": ["int"], "block_counts": {"paragraph": "int", "table": "int", "figure": "int", "formula": "int"}}},
+      "blocks_page": {"version_id": "uuid", "render_doc_id": "string|null", "page": "int|null", "total": "int", "page_count": "int", "pages": ["int"], "items": [{"block_id": "string", "kind": "paragraph|table|figure|formula", "page_no": "int|null", "order": "int", "section_key": "string|null", "paragraph_index": "int|null", "text": "string|null", "is_heading": "bool|null", "heading_level": "int|null", "caption": "string|null", "bbox": "list|null", "table": "object|null", "figure": "object|null", "formula": "object|null"}]},
+      "asset_binary": "image/png binary stream with Cache-Control: private, max-age=3600"
+    },
+    "error_semantics": {
+      "401": "未认证或令牌失效",
+      "403": "跨学生、跨导师或教秘越权访问未正式提交工作空间的渲染块或图片资产",
+      "404": "工作空间、版本、资产哈希不存在或该资产不属于目标版本",
+      "422": "非法页码、未知块类型或非法 SHA-256 哈希格式"
+    },
+    "compatible_with": ["v2-s0", "v2-s0.5"]
+  }
+}
+```
+
+## DB-003@v1 本地账号激活与历史指导归属
+<a id="db-003-v1"></a>
+状态：draft
+依赖：DB-002@v1,MOD-AUTH@v1,MOD-SPACE@v1,PR-02@v1
+
+已有账号的会话修订号初始为零。办理密码成功时递增修订号并清空设置码摘要和有效期。移出成员时先保留原归属，当前授权仅查询工作空间的现行关系。旧应用无法执行新会话吊销逻辑，切换期间不得混跑身份服务。
+
+### 契约 contracts/db/account-guidance-expand.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-003@v1",
+  "rule_refs": ["PR-02@v1"],
+  "body": {
+    "from": "0005_polyglot_mongo_render", "to": "0007_guidance_history", "phase": "expand",
+    "compatible_readers": ["v2-account-guidance"], "compatible_writers": ["v2-account-guidance"],
+    "retire_after": "当前授权和历史审计依赖这些字段，暂不移除",
+    "rollback": "有归属历史时拒绝降级。空库可退至 0005，已有用户须先使全部旧会话失效，未使用的设置码须重新办理。",
+    "operations": [
+      {"op":"add_columns","table":"users","columns":["setup_digest VARCHAR(64) NULL","setup_expires_at TIMESTAMPTZ NULL","auth_revision INTEGER NOT NULL DEFAULT 0"]},
+      {"op":"create_table","table":"guidance_history","columns":["id","workspace_id","class_id","mentor_id","reviewer_id","removed_by","ended_at"]}
+    ]
+  }
+}
+```
+
+## API-005@v1 账号开通、成员管理与待分配指导班级
+<a id="api-005-v1"></a>
+状态：draft
+依赖：API-001@v1,API-003@v1,DB-003@v1,PR-02@v1
+
+已导入账号按已有账号办理。教秘核验学生或导师身份，教秘账号仅通过本机管理员交互终端办理。设置码只显示一次，30 分钟内可用，重新签发使旧码失效。移出成员保留版本，撤销该班指导与默认评审，独立评审人不被覆盖。唯一适用且无独立评审人的未分配在写草稿可自动挂接，多班级由教秘指定，不提供草稿读取权限。
+
+### 契约 contracts/api/account-guidance.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-005@v1",
+  "rule_refs": ["PR-02@v1"],
+  "body": {
+    "operation": "POST /api/v2/auth/setup-codes | POST /api/v2/auth/set-password | POST /api/v2/classes/{class_id}/reset-invite | DELETE /api/v2/classes/{class_id}/members/{student_id} | GET /api/v2/guidance | PUT /api/v2/guidance/{workspace_id}",
+    "direction": "provider",
+    "compatible_with": ["v2-s0"],
+    "request": {
+      "setup-codes": {"action":"create|reset","role":"student|mentor","username":"string","display_name":"string","student_no":"student only"},
+      "set-password": {"username":"string","code":"secret","password":"secret 12..256"},
+      "assign": {"class_id":"uuid"},
+      "auth":"除设置密码外须登录。重置邀请码和移出仅限本班导师，签发设置码和分配仅限教秘。"
+    },
+    "response": {
+      "setup-codes":{"code":"secret","expires_at":"datetime"},
+      "set-password":{"updated":"true"},
+      "reset-invite":"class_group，新码 7 天有效",
+      "remove":{"removed":"true"},
+      "guidance":[{"workspace_id":"uuid","student_name":"string","student_no":"string|null","task_title":"string","candidates":[{"id":"uuid","name":"string","mentor_name":"string"}]}],
+      "assign":{"workspace_id":"uuid","class_id":"uuid"}
+    },
+    "error_semantics":{"400":"设置码不可用","401":"未登录或会话失效","403":"权限不足","404":"记录不存在","409":"账号冲突或分配已变化","422":"输入非法、班级已归档或不适用"}
+  }
+}
+```
+
+## DB-004@v1 工作空间分析运行历史
+<a id="db-004-v1"></a>
+状态：draft
+依赖：DB-003@v1,MOD-SPACE@v1,PR-05@v1,PR-06@v1
+
+PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定。每个 CheckRun 保存判定使用的规范快照、规则聚合、违规明细和产物引用。初次上传兼容原有产物编号，重判产物以运行 UUID 区分。回收时扫描全部运行。按版本聚合会累计历史运行，当前判定统计须限定运行编号。
+
+### 契约 contracts/db/workspace-run-history.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-004@v1",
+  "rule_refs": ["PR-05@v1", "PR-06@v1"],
+  "body": {
+    "from": "0007_guidance_history", "to": "0009_run_protection", "phase": "expand",
+    "compatible_readers": ["v2-run-history"], "compatible_writers": ["v2-run-history"],
+    "retire_after": "历史运行及交付依据需要长期保存",
+    "rollback": "有历史重判记录或判定规范不同于原稿时拒绝退至 0007。0009 降级只撤销新增的明细和删除保护。",
+    "operations": [
+      {"op":"add_columns","table":"check_runs","columns":["artifact_doc_id VARCHAR(96) NULL","rulebook_summary JSONB NULL"]},
+      {"op":"backfill","table":"check_runs","source":"paper_versions.check_run_id"},
+      {"op":"unique","table":"check_runs","columns":["workspace_version_id","spec_snapshot_id"]},
+      {"op":"create_table","table":"sealed_workspace_runs","columns":["run_id UUID PRIMARY KEY REFERENCES check_runs"]},
+      {"op":"guard","table":"check_runs","detail":"保护工作空间运行及其明细"}
+    ]
+  }
+}
+```
+
+## API-006@v1 运行历史与免重传重判
+<a id="api-006-v1"></a>
+状态：draft
+依赖：API-004@v1,DB-004@v1,PR-02@v1,PR-05@v1
+
+### 契约 contracts/api/workspace-run-history.json
+```json
+{
+  "kind":"api","owner_ref":"API-006@v1","rule_refs":["PR-02@v1","PR-05@v1"],
+  "body":{
+    "operation":"GET /api/v2/workspaces/{workspace_id}/versions/{version_id} | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs/{run_id} | POST /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs",
+    "direction":"provider","compatible_with":["v2-s0.5-polyglot-api"],
+    "request":{"auth":"学生本人或当前负责导师可读，只有学生本人可发起重判","version_query":{"run_id":"可选 UUID，默认当前运行"},"post":"空请求体，仅当前未提交有效版本，规范由服务端选取"},
+    "response":{"version":["upload_snapshot_id","spec_snapshot_id","current_run_id","run_id","runs","rulebook_summary","violations"],"runs":"运行摘要列表，按检测时间降序","detail":["spec_snapshot","rulebook_summary","artifact","violations"],"post":"幂等返回版本与规范对应的运行摘要"},
+    "error_semantics":{"401":"未登录","403":"无工作空间权限或操作越权","404":"版本或运行不匹配","409":"草稿、规范或可用解析快照不满足重判条件","503":"产物不可读或存储异常"}
+  }
+}
+```
+
+## DB-005@v1 任务附件与班级建议历史
+<a id="db-005-v1"></a>
+状态：draft
+依赖：DB-004@v1,MOD-TASK@v1,PR-02@v1
+
+### 契约 contracts/db/task-materials.json
+```json
+{
+  "kind":"db","owner_ref":"DB-005@v1","rule_refs":["PR-02@v1"],
+  "body":{
+    "from":"0009_run_protection","to":"0010_task_materials","phase":"expand",
+    "compatible_readers":["v2-materials"],"compatible_writers":["v2-materials"],
+    "retire_after":"交付与教学记录仍依赖历史附件时保留","rollback":"资料表非空时阻止降级",
+    "operations":[{"op":"create_table","table":"task_materials","columns":["id","task_id","author_id","class_id","kind","body","file_name","sha256","media_type","created_at"]},{"op":"guard","table":"task_materials","detail":"追加历史，禁止原位修改与删除。文件按内容摘要存放并在下载时校验。"}]
+  }
+}
+```
+
+## API-007@v1 任务资料聚合、选题建议与下载
+<a id="api-007-v1"></a>
+状态：draft
+依赖：API-002@v1,DB-005@v1,REQ-004@v1,PR-02@v1
+
+### 契约 contracts/api/task-materials.json
+```json
+{
+  "kind":"api","owner_ref":"API-007@v1","rule_refs":["PR-02@v1"],
+  "body":{
+    "operation":"GET /api/v2/tasks/{task_id}/materials | POST /api/v2/tasks/{task_id}/materials/templates | POST /api/v2/tasks/{task_id}/materials/advice | GET /api/v2/tasks/{task_id}/materials/{material_id}/file",
+    "direction":"provider","compatible_with":["v2-s0"],
+    "request":{"auth":"按任务可见性校验。建议和配图同时校验当前班级。","template":"任务创建教秘上传 DOCX 或 PDF 文件 file","advice":"导师向自己的适用班级 class_id 发布 body，可附 PNG 或 JPEG 文件 image","create_task":"提交与评审截止，缺省评审期 7 天。submission_policy 支持 formats 和 allow_resubmit，软约束，使用固定 25/30/30/15 评分表。模板通过独立上传接口添加。"},
+    "response":{"materials":["task","snapshot","templates","advice"],"file":"摘要校验后的二进制内容，禁止共享缓存","published":"追加的资料元数据，列表按新到旧排列"},
+    "error_semantics":{"401":"未登录","403":"角色、班级或任务不匹配","404":"任务或文件不存在","409":"任务已结束","422":"格式、日期或内容非法","503":"附件缺失或摘要不符"}
+  }
+}
+```
+
+## DB-006@v1 工作空间问题与追加事件
+<a id="db-006-v1"></a>
+状态：draft
+依赖：DB-005@v1,MOD-ISSUE@v1,PR-03@v1
+
+### 契约 contracts/db/issues.json
+```json
+{
+  "kind":"db","owner_ref":"DB-006@v1","rule_refs":["PR-03@v1"],
+  "body":{
+    "from":"0010_task_materials","to":"0011_issues","phase":"expand",
+    "compatible_readers":["v2-issues"],"compatible_writers":["v2-issues"],
+    "retire_after":"交付、评审与复核仍引用问题时保留","rollback":"含问题历史的数据拒绝降级",
+    "operations":[
+      {"op":"create_table","table":"issues","columns":["id","workspace_id","source","automatic_key","rule_code","title","body","category","status","remaining","anchor","created_at"]},
+      {"op":"create_table","table":"issue_events","columns":["id","issue_id","version_id","run_id","automatic_run_id","actor_id","action","status","message","remaining","anchor","created_at"]},
+      {"op":"guard","table":"issues","detail":"只导入当前有效稿的规则摘要。工作空间内自动键唯一。工作空间行锁串行化讨论和复检。"},
+      {"op":"guard","table":"issue_events","detail":"仅追加，自动验证按问题及运行唯一。早到的高版本不受迟到的低版本影响。"}
+    ]
+  }
+}
+```
+
+## API-008@v1 工作空间问题、评论及复核
+<a id="api-008-v1"></a>
+状态：draft
+依赖：DB-006@v1,REQ-006@v1,PR-03@v1
+
+### 契约 contracts/api/issues.json
+```json
+{
+  "kind":"api","owner_ref":"API-008@v1","rule_refs":["PR-03@v1"],
+  "body":{
+    "operation":"GET /api/v2/workspaces/{workspace_id}/issues | POST /api/v2/workspaces/{workspace_id}/issues | POST /api/v2/workspaces/{workspace_id}/issues/{issue_id}/events",
+    "direction":"provider","compatible_with":["v2-materials"],
+    "request":{"auth":"本人及工作空间负责导师或评审人","create":"导师提交 version_id、run_id、paragraph_index、category、title、body","event":"version_id、run_id、action 和可选 message。双方评论，学生以新版申请复核，导师关闭或重开人工问题。"},
+    "response":{"issue":["id","source","rule_code","title","body","category","status","remaining","anchor","events"],"history":"事件包含实际版本、运行、作者、时间、动作、状态、备注和定位。列表按创建时间倒序，事件按写入顺序。"},
+    "error_semantics":{"401":"未登录","403":"角色或工作空间不匹配","404":"版本、问题或空间不存在","409":"状态冲突或缺少新稿","422":"段落不存在或输入无效","503":"解析记录不可用"}
+  }
+}
+```
+
+## ADR-004@v1 双模定位协议（paragraph / pdf_bbox）与原生 PDF 虚拟化渲染边界
+<a id="adr-004-v1"></a>
+状态：frozen
+依赖：MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1,REQ-010@v1,ADR-003@v1
+
+决策内容：采用零数据库迁移的双模 `Issue.anchor` 协议与受鉴权分片 PDF 流架构。`issues.anchor` 与 `issue_events.anchor` 保持现有 JSONB 结构不变：缺省 `anchor_kind` 的全部历史与段落批注统一视为 `"paragraph"`；新增 `"pdf_bbox"` 模式采用以 PDF 旋转后视觉页左上角为原点的归一化坐标（`{x0, y0, x1, y1}`，全部满足 `0 <= x0 < x1 <= 1`、`0 <= y0 < y1 <= 1`），支持可选多行划词矩形数组 `quads`（上限 64 条）与可选 `paragraph_index`（图表/空白区允许为 `null`），消除不同缩放倍数与 DPI 下的定位漂移。`MOD-ANALYZER@v1` 保持 PDF IR 契约（`ir:{sha256}:v1`）与既有 pt 单位 `bbox` 字段不变，结合视觉页宽高同步输出归一化 `normalized_bbox: {x0, y0, x1, y1}` 至 PDF 渲染块与自动 Issue 锚点，兼顾 v1/S4 零破坏与历史已提交版本回退归一化。原版 PDF 仅由 `MOD-SPACE@v1` 提供支持单范围 `Range`（`206 Partial Content`）与私有缓存头的受鉴权流接口，配合前端 `pdfjs-dist` 与 `IntersectionObserver` 视口 ±2 页窗口虚拟化渲染及 Canvas 及时回收，确保 100 页真实 PDF 在单机 `2 vCPU / 4 GiB` 环境下首屏快启与内存可控。
+
+决策问题：明确工作空间模块、分析子系统与问题模块在原版 PDF 分片流、归一化坐标透传与双模锚点校验中的写权与向后兼容边界
+绑定模块路径：MOD-SPACE@v1,MOD-ANALYZER@v1,MOD-ISSUE@v1
+关联边界规则：PR-02@v1,PR-03@v1,PR-07@v1
+```mermaid
+flowchart LR
+    S["MOD-SPACE@v1\n鉴权分片 PDF 流与版本守卫"] -->|"Range 206 原版 PDF 流"| U["前端原生 PDF 批注画布\n视口窗口虚拟化渲染"]
+    A["MOD-ANALYZER@v1\n视觉页 bbox 归一化透传"] -->|"normalized_bbox 只读投影"| S
+    A -->|"自动违规归一化坐标"| I["MOD-ISSUE@v1\n双模锚点校验与持久写者"]
+    U -->|"框选或划词 pdf_bbox 建 Issue"| I
+    I -->|"paragraph / pdf_bbox 双轨叠加"| U
+```
+
+### 契约 contracts/dto/pdf-bbox-anchor-v1.json
+```json
+{
+  "kind": "dto",
+  "owner_ref": "ADR-004@v1",
+  "rule_refs": ["PR-03@v1", "PR-07@v1"],
+  "body": {
+    "from_mod": "MOD-ANALYZER@v1",
+    "to_mod": "MOD-ISSUE@v1",
+    "public_entry": "app.modules.issues.anchor.validate_and_normalize_anchor",
+    "allowed_fields": [
+      "anchor_kind",
+      "version_id",
+      "run_id",
+      "page",
+      "bbox",
+      "normalized_bbox",
+      "quads",
+      "excerpt",
+      "paragraph_index",
+      "section",
+      "scope",
+      "fingerprint"
+    ],
+    "forbidden_imports": [
+      "app.modules.auth.router",
+      "app.modules.reviews",
+      "app.modules.tasks"
+    ],
+    "authoritative_writer": "MOD-ISSUE@v1 为 issues.anchor 与 issue_events.anchor 的唯一校验与写入者；MOD-ANALYZER@v1 仅输出只读视觉页坐标与 normalized_bbox 投影，不直接修改人工或自动 Issue 关系记录",
+    "error_map": {
+      "INVALID_ANCHOR_KIND": "anchor_kind 非 paragraph/pdf_bbox 时返回 HTTP 422",
+      "NON_PDF_BBOX": "对非 .pdf 版本提交 anchor_kind=pdf_bbox 时返回 HTTP 409",
+      "INVALID_PAGE_RANGE": "page 非正整数或超过 paper.page_count 时返回 HTTP 422",
+      "INVALID_BBOX_COORDS": "bbox 或 quads 含非有限数、越出 [0,1]、x0>=x1、y0>=y1 或 quads 超过 64 条时返回 HTTP 422",
+      "INVALID_EXCERPT": "excerpt 超过 120 字符或含 NUL 空字符时返回 HTTP 422",
+      "PARAGRAPH_NOT_FOUND": "显式提供 paragraph_index 但不存在于目标版本 IR 时返回 HTTP 422"
+    }
+  }
+}
+```
+
+## PR-07@v1 原生 PDF 鉴权分片流与归一化坐标批注边界承诺
+<a id="pr-07-v1"></a>
+状态：frozen
+依赖：REQ-010@v1,FLOW-006@v1,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
+承诺：原版 PDF 流读口强制执行工作空间角色归属鉴权、文件完整性校验与私有防嗅探响应头（`Cache-Control: private, max-age=3600`、`X-Content-Type-Options: nosniff`、`Accept-Ranges: bytes`），完整支持 `HEAD` 与单范围 `Range` 分片传输（`206 Partial Content`）；双模 `Issue.anchor` 100% 兼容既有 `paragraph` 锚点并严格校验 `pdf_bbox` 页码、归一化区间 `[0, 1]`、`quads` 与摘录边界，同时向前端透传自动违规 PDF 归一化坐标；前端以视口窗口虚拟化渲染大页数 PDF，严格隔离跨版本几何坐标，并在三档视口保持零横向溢出
+普通反例：未登录（401）、非 `.pdf` 版本（409）、非法或越界 `Range`（416）、非法 `pdf_bbox` 坐标/页码/摘录/段落索引（422）或过期 `run_id`（409）返回明确 4xx 拒绝（退出码 1）
+核心击穿：跨学生/非负责导师/教秘越权下载未提交草稿 PDF、学生创建人工批注成功、非法 `pdf_bbox` 入库、破坏既有 `paragraph` 锚点或 v2.0 回归、或跨版本伪造旧 `bbox` 对齐返回退出码 2
+缺证：双库服务、PDF 样本、前端渲染环境或探针配置缺失返回退出码 3
+
+## API-009@v1 原版 PDF 分片鉴权流与双模 pdf_bbox 批注扩展 API
+<a id="api-009-v1"></a>
+状态：frozen
+依赖：REQ-010@v1,FLOW-006@v1,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1,API-004@v1,ADR-004@v1,PR-02@v1,PR-03@v1,PR-07@v1
+
+在 100% 向后兼容既有 `API-003@v1`、`API-004@v1` 与工作空间问题接口的前提下，新增受鉴权原版 PDF 分片流读口（`GET`/`HEAD /source-pdf`），扩展人工创建 Issue 接口以支持 `anchor_kind = "pdf_bbox"`，并在自动 Issue 锚点与 PDF 渲染块读口补充归一化坐标 `normalized_bbox: {x0, y0, x1, y1}`，支撑前端原生 PDF 虚拟化阅读与双轨批注叠加。
+
+### 契约 contracts/api/workspaces-pdf-annotations-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-009@v1",
+  "rule_refs": ["PR-02@v1", "PR-03@v1", "PR-07@v1"],
+  "body": {
+    "operation": "GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/source-pdf | HEAD /api/v2/workspaces/{workspace_id}/versions/{version_id}/source-pdf | POST /api/v2/workspaces/{workspace_id}/issues (extended: anchor_kind=paragraph|pdf_bbox) | GET /api/v2/workspaces/{workspace_id}/issues (extended: normalized_bbox) | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/blocks (extended: normalized_bbox)",
+    "direction": "provider",
+    "request": {
+      "auth": "Bearer JWT（复用工作空间角色与教学归属鉴权：仅本人学生、所带导师或分配评审人可读；禁止跨学生、非负责导师与教秘读取未提交草稿；创建人工 Issue 仅限负责导师/评审人）",
+      "source_pdf_headers": {
+        "Range": "可选单段字节范围 bytes=<start>-<end> / bytes=<start>- / bytes=-<suffix>"
+      },
+      "create_manual_issue_paragraph": {
+        "anchor_kind": "paragraph（缺省默认，向后兼容 v2.0）",
+        "version_id": "uuid",
+        "run_id": "uuid",
+        "paragraph_index": "int",
+        "category": "内容|方法|逻辑|其他",
+        "title": "string (1..100)",
+        "body": "string (1..3000)"
+      },
+      "create_manual_issue_pdf_bbox": {
+        "anchor_kind": "pdf_bbox（仅限 .pdf 且已解析完成版本）",
+        "version_id": "uuid",
+        "run_id": "uuid",
+        "page": "int (1..page_count)",
+        "bbox": {"x0": "float [0,1)", "y0": "float [0,1)", "x1": "float (x0,1]", "y1": "float (y0,1]"},
+        "quads": "list[[x0,y0,x1,y1]]|null (最多 64 项，每项满足 0<=x0<x1<=1 且 0<=y0<y1<=1)",
+        "excerpt": "string|null (最多 120 字符，不含 NUL)",
+        "paragraph_index": "int|null（非空时须存在于目标版本 IR，可由图表/空白区留空）",
+        "category": "内容|方法|逻辑|其他",
+        "title": "string (1..100)",
+        "body": "string (1..3000)"
+      }
+    },
+    "response": {
+      "source_pdf_200": "application/pdf 完整字节流，固定响应头 Accept-Ranges: bytes、Content-Length、Cache-Control: private, max-age=3600、X-Content-Type-Options: nosniff、Content-Disposition: inline; filename*=UTF-8''...",
+      "source_pdf_206": "application/pdf 分片字节流，附精确 Content-Range: bytes <start>-<end>/<total>、Content-Length 与上述安全/私有缓存响应头",
+      "source_pdf_head": "200 OK 空响应体，携带完整 Content-Length 与 Accept-Ranges: bytes 等响应头供 pdfjs-dist 初始化分片范围",
+      "issue_anchor_pdf_bbox": {
+        "anchor_kind": "pdf_bbox",
+        "version_id": "uuid",
+        "run_id": "uuid",
+        "page": "int",
+        "bbox": {"x0": "float", "y0": "float", "x1": "float", "y1": "float"},
+        "quads": "list[[x0,y0,x1,y1]]",
+        "excerpt": "string",
+        "paragraph_index": "int|null",
+        "section": "string|null"
+      },
+      "issue_anchor_auto_extension": "保留全部既有字段，PDF 违规含有效坐标时补充 normalized_bbox: {x0, y0, x1, y1} | null",
+      "blocks_item_extension": "保留既有 bbox（pt 数组），PDF 渲染块补充 normalized_bbox: {x0, y0, x1, y1} | null"
+    },
+    "error_semantics": {
+      "401": "未认证或令牌失效",
+      "403": "跨学生、非负责导师、教秘越权访问未提交草稿 PDF 或学生尝试创建人工批注 Issue",
+      "404": "工作空间或有效版本不存在",
+      "409": "非 .pdf 版本请求 source-pdf 或提交 pdf_bbox、版本未解析完成、run_id 过期，或原件 PDF 磁盘缺失/SHA-256 校验失败",
+      "416": "Range 头语法非法或字节区间越界（附 Content-Range: bytes */<total>）",
+      "422": "anchor_kind 非法、页码越界、bbox/quads 越界或倒置或含非有限数、excerpt 超 120 字或含 NUL、paragraph_index 不存在于所选版本"
+    },
+    "compatible_with": ["v2-s0.5", "v2-issues"]
+  }
+}
+```
+
+## ADR-005@v1 零中间件多进程实时广播边界（PostgreSQL LISTEN/NOTIFY + SSE）
+<a id="adr-005-v1"></a>
+状态：frozen
+依赖：MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1,REQ-011@v1,FLOW-007@v1
+
+决策内容：延续单机 `2 vCPU / 4 GiB` 零重型中间件基线（已确认决策 D-08），采用 **PostgreSQL 事务内 `pg_notify('workspace_events', payload)` + 每进程单条专用 `LISTEN workspace_events` 连接 + FastAPI `StreamingResponse`（SSE）** 支撑工作空间实时协作同步，无需新增数据库表迁移或 Redis/RabbitMQ。所有变更写路径（新建人工 Issue、Issue 评论/复核/关闭/重开、上传版本、后台分析完成/失败、免重传重判）均在提交事务内调用 `pg_notify`，由 PostgreSQL 原生保证「提交才广播、回滚零幽灵事件」及多 `uvicorn` worker 跨进程扇出。每个 worker 维护按 `workspace_id` 分桶的有界内存环形缓冲（默认保留最近 128 条轻量信号）与有界订阅队列，支持 `Last-Event-ID` 增量补发与游标过期 `resync_required` 兜底；SSE 鉴权在建流前通过短生命周期 DB 会话完成并立即归还连接池，严禁长连接占用 SQLAlchemy 连接槽位；前端采用 `fetch` + `Authorization: Bearer` 流式解析，杜绝在 URL 查询串暴露 JWT。
+
+决策问题：明确工作空间与问题模块在事务内事件发布、跨进程 LISTEN 扇出、连接池隔离与断线补偿中的职责与写权边界
+绑定模块路径：MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
+关联边界规则：PR-02@v1,PR-03@v1,PR-08@v1
+```mermaid
+flowchart LR
+    W["MOD-ISSUE@v1 / MOD-SPACE@v1\n业务事务提交内 pg_notify"] -->|"事务提交后原子广播"| PG["PostgreSQL 18\nCHANNEL workspace_events"]
+    PG -->|"LISTEN 跨 worker 扇出"| B["Worker 事件代理\n有界环形缓冲 + 订阅队列"]
+    A["MOD-AUTH@v1\n短会话鉴权后即释放 DB 连接"] -->|"仅授权订阅者入队"| B
+    B -->|"SSE: connected / workspace_event / resync_required"| C["前端工作空间\nfetch SSE + Last-Event-ID 断线重连"]
+    C -->|"按需回源 REST 读取权威状态"| W
+```
+
+### 契约 contracts/event/workspace-events-v1.json
+```json
+{
+  "kind": "event",
+  "owner_ref": "ADR-005@v1",
+  "rule_refs": ["PR-02@v1", "PR-08@v1"],
+  "body": {
+    "topic": "workspace_events",
+    "direction": "producer",
+    "payload": {
+      "event_id": "string（单调递增可排序事件标识，作为 SSE id 与 Last-Event-ID 游标）",
+      "workspace_id": "uuid",
+      "kind": "issue_created|issue_event|version_uploaded|analysis_completed|analysis_failed|rejudge_completed",
+      "entity_id": "uuid|string|null",
+      "version_id": "uuid|null",
+      "action": "string|null（issue_event 附带 comment|request_review|close|reopen）",
+      "actor_id": "uuid|null",
+      "ts": "ISO-8601 UTC timestamp"
+    },
+    "error_semantics": {
+      "ROLLBACK_NO_EMIT": "数据库事务回滚时 PostgreSQL 自动丢弃未提交 pg_notify，绝不向订阅者发出幽灵事件",
+      "CURSOR_EXPIRED": "重连携带的 Last-Event-ID 不在有界环形缓冲时立即下发 event: resync_required 提示客户端全量回源",
+      "SUBSCRIBER_OVERFLOW": "慢订阅队列达到上限时停止堆积并发送 event: resync_required，严禁阻塞 LISTEN 线程或其他工作空间",
+      "PG_LISTEN_DROP": "专用 LISTEN 连接异常断开时后台指数退避自动重连并向现存订阅者发出 resync_required"
+    },
+    "compatible_with": ["v2-issues", "v2.1-s1"]
+  }
+}
+```
+
+## PR-08@v1 实时事件事务一致性、多进程广播、断线不漏与权限隔离承诺
+<a id="pr-08-v1"></a>
+状态：frozen
+依赖：REQ-011@v1,FLOW-007@v1,CON-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
+承诺：工作空间 SSE 实时流入口在建流前严格执行角色与教学归属鉴权（禁止 URL 传 Token）并立即释放数据库连接池会话；所有变更通知在 PostgreSQL 事务内经 `pg_notify('workspace_events', ...)` 发出，保证事务回滚零幽灵事件、跨进程/多 worker 稳定扇出；断线重连携带 `Last-Event-ID` 在缓冲窗口内按序补发遗漏事件，超出窗口或队列溢出时显式下发 `resync_required` 触发全量回源；双浏览器会话无需手动刷新即可秒级同步批注与状态变更，前端界面保持语义 Token 与三档视口零溢出底线
+普通反例：未登录（401）、跨学生/非负责导师/教秘越权订阅（403）或工作空间不存在（404）在建流前直接拒绝（退出码 1）
+核心击穿：越权用户成功订阅工作空间事件流、事务回滚仍广播幽灵事件、多 worker 隔离实例漏收 PG `NOTIFY`、`Last-Event-ID` 断线丢事件且无 `resync_required`、或长连接泄漏占满数据库连接池返回退出码 2
+缺证：PostgreSQL 18 / MongoDB 7.0 服务、前端渲染环境或实时探针配置缺失返回退出码 3
+
+## API-010@v1 工作空间受鉴权 SSE 实时事件流接口
+<a id="api-010-v1"></a>
+状态：frozen
+依赖：REQ-011@v1,FLOW-007@v1,CON-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,API-009@v1,ADR-005@v1,PR-02@v1,PR-08@v1
+
+新增面向已鉴权师生工作空间的只读 SSE 实时事件流端点 `GET /api/v2/workspaces/{workspace_id}/events/stream`，零破坏兼容全部既有 REST 读写接口；鉴权通过后立即释放关系数据库连接，以标准 `text/event-stream` 帧持续推送 `connected`、`workspace_event`、`resync_required` 与保活心跳注释。
+
+### 契约 contracts/api/workspaces-events-stream-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-010@v1",
+  "rule_refs": ["PR-02@v1", "PR-08@v1"],
+  "body": {
+    "operation": "GET /api/v2/workspaces/{workspace_id}/events/stream",
+    "direction": "provider",
+    "request": {
+      "auth": "Authorization: Bearer <JWT>（禁止 URL query 传 token；仅限工作空间本人学生、所带导师或分配评审人，禁止跨学生、非负责导师与教秘访问未提交草稿工作空间）",
+      "headers": {
+        "Accept": "text/event-stream（可选）",
+        "Last-Event-ID": "string|null（可选，断线重连时传入上次收到的事件 ID）"
+      }
+    },
+    "response": {
+      "headers": {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no"
+      },
+      "sse_events": {
+        "connected": {"workspace_id": "uuid", "heartbeat_seconds": "int", "ts": "ISO-8601"},
+        "workspace_event": "id: <event_id> + data: contracts/event/workspace-events-v1.json payload（仅含轻量变更元数据，不含论文正文与敏感信息）",
+        "resync_required": {"workspace_id": "uuid", "reason": "cursor_expired|subscriber_overflow|listener_reconnected", "ts": "ISO-8601"},
+        "heartbeat": "SSE 注释行 : heartbeat <ISO-8601>"
+      }
+    },
+    "error_semantics": {
+      "401": "未认证、令牌失效或会话已吊销（建流前直接返回 JSON 错误）",
+      "403": "跨学生、非负责导师或教秘越权订阅未正式提交工作空间（建流前直接返回 JSON 错误）",
+      "404": "工作空间不存在（建流前直接返回 JSON 错误）"
+    },
+    "compatible_with": ["v2-issues", "v2.1-s1"]
+  }
+}
+```
+
+## DB-007@v1 多轮盲审轮次、指派、不可变抽签审计与终评扩展契约（Expand）
+<a id="db-007-v1"></a>
+状态：frozen
+依赖：REQ-012@v1,FLOW-008@v1,MOD-REVIEW@v1,MOD-TASK@v1,MOD-SPACE@v1,DB-002@v1,PR-04@v1
+
+在完全保留 v2.0 既有 `formal_submissions`、`final_reviews` 历史记录及防改删触发器的前提下，通过 `0015_blind_review_rounds` 迁移新增 `review_rounds`、`review_assignments` 与不可变 `review_draw_audit_logs` 三张表，并将 `final_reviews` 平滑扩展为支持同一正式交付的多评委/多轮次终评（历史记录默认 `round_no = 1`、`assignment_id = NULL`，唯一约束演进为 `(submission_id, round_no, reviewer_id)`）。
+
+### 契约 contracts/db/v21-s3-blind-review-rounds.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-007@v1",
+  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1"],
+  "body": {
+    "from": "0014_grace_and_task_audit",
+    "to": "0015_blind_review_rounds",
+    "phase": "expand",
+    "compatible_readers": ["v2-reviews-api", "v2.1-s3-blind-review-api"],
+    "compatible_writers": ["v2-reviews-api", "v2.1-s3-blind-review-api"],
+    "retire_after": "长期保留（mentor_default 单评委历史终评与多轮盲审终评共享 final_reviews 表）",
+    "rollback": "alembic downgrade 0014_grace_and_task_audit（无盲审多评委数据时可无损还原 uq_final_review_submission 并删除新增表与触发器；存在盲审轮次/审计记录或同提交多评委终评时安全拦截防数据损坏）",
+    "operations": [
+      {
+        "op": "create_table",
+        "table": "review_rounds",
+        "columns": [
+          "id UUID PK",
+          "task_id UUID FK paper_tasks.id NOT NULL",
+          "round_no INT NOT NULL CHECK (round_no >= 1)",
+          "mode VARCHAR(24) NOT NULL CHECK (mode IN ('mentor_default','single_blind','double_blind','arbitration'))",
+          "reviewers_per_paper INT NOT NULL DEFAULT 1 CHECK (reviewers_per_paper BETWEEN 1 AND 5)",
+          "consensus_policy JSONB NOT NULL DEFAULT '{}'::jsonb",
+          "reviewer_pool_ids JSONB NOT NULL DEFAULT '[]'::jsonb",
+          "draw_seed VARCHAR(128) NOT NULL",
+          "status VARCHAR(16) NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','locked','completed'))",
+          "created_by UUID FK users.id NOT NULL",
+          "locked_at TIMESTAMPTZ NULL",
+          "created_at TIMESTAMPTZ NOT NULL DEFAULT now()",
+          "updated_at TIMESTAMPTZ NOT NULL DEFAULT now()",
+          "UNIQUE(task_id, round_no)"
+        ]
+      },
+      {
+        "op": "create_table",
+        "table": "review_assignments",
+        "columns": [
+          "id UUID PK",
+          "round_id UUID FK review_rounds.id NOT NULL",
+          "task_id UUID FK paper_tasks.id NOT NULL",
+          "workspace_id UUID FK paper_workspaces.id NOT NULL",
+          "submission_id UUID FK formal_submissions.id NOT NULL",
+          "reviewer_id UUID FK users.id NOT NULL",
+          "blind_code VARCHAR(32) NOT NULL",
+          "status VARCHAR(16) NOT NULL DEFAULT 'assigned' CHECK (status IN ('assigned','in_progress','submitted','recused'))",
+          "recused_reason TEXT NULL",
+          "assigned_by UUID FK users.id NOT NULL",
+          "assigned_at TIMESTAMPTZ NOT NULL DEFAULT now()",
+          "updated_at TIMESTAMPTZ NOT NULL DEFAULT now()",
+          "UNIQUE(round_id, blind_code)",
+          "UNIQUE(round_id, submission_id, reviewer_id)"
+        ]
+      },
+      {
+        "op": "create_table_with_immutable_trigger",
+        "table": "review_draw_audit_logs",
+        "trigger": "immutable_review_draw_audit_logs BEFORE UPDATE OR DELETE -> ERRCODE 23514",
+        "columns": [
+          "id UUID PK",
+          "task_id UUID FK paper_tasks.id NOT NULL",
+          "round_id UUID FK review_rounds.id NOT NULL",
+          "assignment_id UUID FK review_assignments.id NULL",
+          "actor_id UUID FK users.id NOT NULL",
+          "action VARCHAR(32) NOT NULL CHECK (action IN ('create_round','preview_draw','lock_draw','recuse','reassign'))",
+          "reason TEXT NOT NULL DEFAULT ''",
+          "details JSONB NOT NULL DEFAULT '{}'::jsonb",
+          "created_at TIMESTAMPTZ NOT NULL DEFAULT now()"
+        ]
+      },
+      {
+        "op": "alter_table_expand",
+        "table": "final_reviews",
+        "columns": [
+          "round_no INT NOT NULL DEFAULT 1 CHECK (round_no >= 1)",
+          "assignment_id UUID NULL REFERENCES review_assignments(id)"
+        ],
+        "constraint_evolution": "DROP CONSTRAINT uq_final_review_submission -> ADD CONSTRAINT uq_final_review_submission_round_reviewer UNIQUE(submission_id, round_no, reviewer_id)"
+      }
+    ]
+  }
+}
+```
+
+## ADR-006@v1 冲突回避确定性抽签与双盲严格脱敏边界（D-09）
+<a id="adr-006-v1"></a>
+状态：frozen
+依赖：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-REVIEW@v1,REQ-012@v1,FLOW-008@v1,DB-007@v1
+
+决策内容：延续单机 `2 vCPU / 4 GiB` 轻量架构与已确认决策 `D-09`，由 `MOD-REVIEW@v1` 统一承担多轮盲审抽签、回避改派审计与双盲脱敏投影职责。抽签算法以纯确定性顺序执行四项硬回避约束（非本人、非现导师、非 `guidance_history` 历史指导导师、非该提交当前/前置轮次已评或重复评委），并在合法候选中按「本轮已分配篇数升序 → 同任务历史总分配篇数升序 → `sha256(draw_seed:submission_id:reviewer_id)` 升序」择优分配；任一提交无法凑齐 `reviewers_per_paper` 位合法评委时立即返回结构化冲突清单并拒绝锁定。双盲模式下，服务端经独立纯函数投影器构造盲审 DTO（彻底移除学生/导师/班级/原文件名字段，仅保留 `blind_code` 与固化交付检测摘要），并复用 PyMuPDF 剥离原件 PDF Document Info 与 XMP 元数据后按 `sha256` 缓存只读脱敏副本、经 `blind_code` 文件名流式分发；同步在学生正式提交预览/确认环节提供「盲审正文脱敏自查清单」，杜绝脆弱的后端正则正文涂改。盲审评委绝不获得原工作空间过程草稿、版本链、私密人工 Issue 或 SSE 实时事件流的访问权限。
+
+决策问题：明确评审模块、工作空间模块与问题模块在冲突回避抽签、双盲响应体脱敏投影、PDF 元数据剥离流与过程协作隔离中的写权与防泄漏边界
+绑定模块路径：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-REVIEW@v1
+关联边界规则：PR-02@v1,PR-04@v1,PR-09@v1
+```mermaid
+flowchart LR
+    SEC["教秘\nMOD-TASK@v1 / MOD-REVIEW@v1"] -->|"1. 预览与锁定确定性抽签"| DRAW["冲突回避抽签器\n4 项硬回避 + 负载均衡"]
+    GH["guidance_history / paper_workspaces"] -->|"只读回避集合"| DRAW
+    DRAW -->|"2. 原子落库"| DB["review_rounds / review_assignments\n+ 不可变 review_draw_audit_logs"]
+    DB -->|"3. 盲审指派鉴权"| PROJ["双盲匿名 DTO 投影器\n+ PDF Info/XMP 元数据剥离缓存"]
+    PROJ -->|"仅 blind_code / 固化摘要 / 脱敏流"| REV["盲审评委\n双盲连续终评队列"]
+    REV -->|"4. 写入多评委终评"| FR["final_reviews\n(submission_id, round_no, reviewer_id)"]
+```
+
+### 契约 contracts/dto/blind-review-redaction-v1.json
+```json
+{
+  "kind": "dto",
+  "owner_ref": "ADR-006@v1",
+  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1"],
+  "body": {
+    "from_mod": "MOD-SPACE@v1",
+    "to_mod": "MOD-REVIEW@v1",
+    "public_entry": "app.modules.reviews.blind.project_blind_assignment_dto",
+    "allowed_fields": [
+      "assignment_id",
+      "round_id",
+      "round_no",
+      "mode",
+      "blind_code",
+      "status",
+      "task_id",
+      "task_title",
+      "submission_id",
+      "submission_sequence",
+      "submitted_at",
+      "is_overdue",
+      "file_ext",
+      "file_size",
+      "spec_version",
+      "spec_name",
+      "auto_verdict",
+      "auto_score",
+      "error_count",
+      "warning_count",
+      "auto_issues",
+      "rubric_config",
+      "review_state",
+      "review",
+      "assigned_at"
+    ],
+    "forbidden_fields": [
+      "student_id",
+      "student_name",
+      "student_no",
+      "class_id",
+      "class_name",
+      "mentor_id",
+      "mentor_name",
+      "file_name",
+      "submitted_by",
+      "manual_issues",
+      "grace_grant",
+      "workspace_id"
+    ],
+    "forbidden_imports": [
+      "app.modules.issues.router",
+      "app.modules.workspaces.events"
+    ],
+    "pdf_metadata_redaction": "剥离 PDF Document Info（author/creator/producer/title/subject/keywords）与 XMP XML 元数据，按 sha256 缓存于 storage/blind-redacted-pdfs/，Content-Disposition 仅输出 <blind_code>.pdf",
+    "authoritative_writer": "MOD-REVIEW@v1 为 review_rounds、review_assignments、review_draw_audit_logs 与盲审 final_reviews 的唯一写者；盲审评委无权读写原工作空间版本链、人工 Issue 或实时事件流",
+    "error_map": {
+      "CONFLICT_UNSOLVABLE": "候选评委满足 4 项硬回避条件的人数不足 reviewers_per_paper 时返回 HTTP 409 并附逐篇冲突明细",
+      "ROUND_ALREADY_LOCKED": "对已锁定轮次重复锁定或修改参数返回 HTTP 409",
+      "BLIND_ISOLATION_DENIED": "盲审评委越权访问工作空间过程草稿/Issue/SSE 或他人指派返回 HTTP 403",
+      "REASSIGN_CONFLICT": "教秘改派目标评委违反任一硬回避约束返回 HTTP 409"
+    }
+  }
+}
+```
+
+## PR-09@v1 多轮盲审迁移兼容、硬回避抽签与双盲零泄漏承诺
+<a id="pr-09-v1"></a>
+状态：frozen
+依赖：REQ-012@v1,FLOW-008@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-006@v1
+承诺：`0014 ↔ 0015` 迁移可往返且 100% 保留 v2.0 历史终评记录，`review_draw_audit_logs` 与已提交 `final_reviews` 不可改删；冲突回避抽签与改派严格执行 4 项硬回避约束（含 `guidance_history` 历史导师）且无解显式 409 拦截；双盲模式下接口响应体、原件下载与分片 PDF 流（含 Info/XMP 元数据）零学生/原导师/班级/原文件名泄漏，盲审评委严禁访问原工作空间过程草稿、人工 Issue 与实时事件流，学生端隐藏盲审评委身份；前端落地教秘轮次抽签、学生脱敏自查清单与双盲连续终评队列且三档视口零横向溢出
+普通反例：非教秘管理轮次/抽签/审计（403）、无解抽签或改派冲突（409）、非法轮次参数或重复锁定（422/409）、非受派评委读写指派（403）、未登录（401）返回明确 4xx 拒绝（退出码 1）
+核心击穿：`0015` 迁移破坏 v2.0 历史终评、抽签或改派将论文分配给学生本人/现导师/历史原导师、双盲队列/详情/PDF 元数据或响应头泄漏学生或导师身份信息、盲审评委成功读取工作空间过程草稿或私密 Issue、或修改/删除不可变抽签审计表成功返回退出码 2
+缺证：PostgreSQL 18 / MongoDB 7.0 服务、PyMuPDF、前端渲染环境或探针配置缺失返回退出码 3
+
+## API-011@v1 多轮盲审轮次抽签、双盲连续终评与脱敏分片流 API
+<a id="api-011-v1"></a>
+状态：frozen
+依赖：REQ-012@v1,FLOW-008@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-006@v1,API-009@v1,PR-02@v1,PR-04@v1,PR-09@v1
+
+新增教秘多轮盲审轮次创建、确定性冲突回避抽签预览/锁定、回避与改派及不可变审计查询接口，以及盲审评委专用双盲连续终评队列、草稿/终评提交与脱敏原件 PDF 分片流接口；同时兼容扩展学生正式提交预览（补充盲审脱敏自查清单）与工作空间终评查询（对学生隐藏盲审评委身份），100% 保持既有 v2.0 导师默认终评与工作空间接口兼容。
+
+### 契约 contracts/api/blind-review-rounds-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-011@v1",
+  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1"],
+  "body": {
+    "operation": "POST /api/v2/tasks/{task_id}/review-rounds | GET /api/v2/tasks/{task_id}/review-rounds | POST /api/v2/tasks/{task_id}/review-rounds/{round_id}/preview-draw | POST /api/v2/tasks/{task_id}/review-rounds/{round_id}/lock | GET /api/v2/tasks/{task_id}/review-rounds/{round_id}/audit-logs | POST /api/v2/review-assignments/{assignment_id}/recuse | POST /api/v2/review-assignments/{assignment_id}/reassign | GET /api/v2/blind-reviews/queue | GET /api/v2/blind-reviews/{assignment_id} | PUT /api/v2/blind-reviews/{assignment_id}/draft | POST /api/v2/blind-reviews/{assignment_id}/submit | HEAD /api/v2/blind-reviews/{assignment_id}/source-pdf | GET /api/v2/blind-reviews/{assignment_id}/source-pdf | GET /api/v2/blind-reviews/{assignment_id}/original",
+    "direction": "provider",
+    "request": {
+      "auth": "Bearer JWT；轮次配置/抽签/改派/审计仅限教秘（secretary）；盲审队列/详情/草稿/提交/脱敏原件仅限当前受派评委（mentor 且 assignment.reviewer_id == actor.id 且 status != recused）",
+      "create_round": {
+        "mode": "mentor_default|single_blind|double_blind|arbitration",
+        "reviewers_per_paper": "int (1..5)",
+        "reviewer_pool_ids": "list[uuid]（可选，默认取任务目标班级或全平台活跃导师）",
+        "draw_seed": "string|null（缺省由服务端生成可复演种子）",
+        "consensus_policy": "object|null（预留 V2.1-S4 仲裁阈值配置）"
+      },
+      "recuse": {"reason": "string (1..1000)"},
+      "reassign": {"new_reviewer_id": "uuid", "reason": "string (1..1000)"},
+      "blind_draft_and_submit": "复用四维评分表与 ReviewDraftInput / ReviewSubmitInput（不含向原工作空间建私密人工 Issue 开关）"
+    },
+    "response": {
+      "preview_draw": {
+        "round_id": "uuid",
+        "draw_seed": "string",
+        "solvable": "bool",
+        "total_submissions": "int",
+        "assignments": "list[{submission_id, blind_code, reviewer_id, reviewer_name}]",
+        "workload": "list[{reviewer_id, reviewer_name, round_assigned, historical_assigned}]",
+        "conflicts": "list[{submission_id, required, eligible_count, excluded_reasons}]"
+      },
+      "blind_queue_and_detail": "double_blind 模式严格遵循 contracts/dto/blind-review-redaction-v1.json 匿名投影，零学生/导师/班级/原文件名字段",
+      "blind_source_pdf": "application/pdf 脱敏字节流（剥离 Info/XMP Metadata），支持 HEAD 与单范围 Range 206，固定响应头 Cache-Control: private, no-store、X-Content-Type-Options: nosniff、Content-Disposition: inline; filename=\"<blind_code>.pdf\"",
+      "submission_preview_extension": "新增 blind_review_mode（null|single_blind|double_blind）与 blind_self_checklist（list[string]）供 D-09 学生自查确认",
+      "workspace_reviews_extension": "学生读取盲审轮次已提交终评时 reviewer_id 为 null、reviewer_name 脱敏为「匿名评审专家 A/B」"
+    },
+    "error_semantics": {
+      "401": "未认证或令牌失效",
+      "403": "角色不匹配、访问非本人受派盲审记录、已回避评委继续读取，或盲审评委越权访问工作空间过程草稿/Issue/SSE",
+      "404": "任务、轮次或盲审指派不存在",
+      "409": "抽签无解（附冲突明细）、轮次已锁定不可重复锁定、改派评委违反硬回避约束、非 PDF 版本请求 source-pdf 或终评已提交不可修改",
+      "416": "盲审 source-pdf 请求 Range 非法或越界",
+      "422": "模式/评委数/评分维度或回避改派理由非法"
+    },
+    "compatible_with": ["v2-reviews", "v2.1-s1", "v2.1-s2"]
+  }
+}
+```
+
+## ADR-007@v1 零迁移多评委分歧仲裁引擎、多轮看板导出与 PDF 边角解析增强边界
+<a id="adr-007-v1"></a>
+状态：frozen
+依赖：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v1,REQ-013@v1,DB-007@v1,ADR-003@v1,ADR-005@v1,ADR-006@v1
+
+决策内容：在维持 `0015_blind_review_rounds` 零新增关系表迁移的前提下，由 `MOD-REVIEW@v1` 新增纯确定性共识聚合与仲裁判定模块 `app.modules.reviews.consensus`（唯一权威口径），直接依据 `review_rounds`、`review_assignments` 与 `final_reviews` 计算每篇正式交付的聚合状态（`not_applicable | pending | agreed | disputed | arbitrated`）、最终结论、均值/仲裁加权分、分歧原因与分差，消除冗余状态列漂移风险。工作空间状态约束 `ck_paper_workspaces_status` 保持向后兼容不变：多评委轮次未完成或处于 `disputed` 分歧待仲裁时，`paper_workspaces.status` 维持 `submitted` 不提前定稿；仅当达成一致共识（`agreed`）或仲裁提交完成（`arbitrated`）时，才在提交同一事务内推进 `paper_workspaces.status` 并经 `MOD-SPACE@v1` 的 `publish_workspace_event` 发送实时通知。教秘汇总看板与 CSV/XLSX 导出（`dashboard.py`）消费同一聚合结果，在既有 18 列之后追加多轮与仲裁列以保持向后兼容与三端（页面/CSV/XLSX）逐行一致。`MOD-TASK@v1` 放开既有 `paper_tasks.rubric_config` JSONB 字段的自定义权重校验（1–8 维度、唯一键、正权重且总和严格等于 100，缺省 `FIXED_RUBRIC`）。`MOD-ANALYZER@v1` 在 `app/parsers/base.py` 与 `app/parsers/pdf_parser.py` 中对 4 类真实 PDF 边角（非编号汉字词首 `^表` 正文误认、左对齐正文续行误认图题、下置表题三线表底线 2pt 贴合容差、矢量流程图顶部短标签归入 `in_figure`）实施确定性几何/词法消歧，不修改 `DocumentIR` 结构定义。
+
+决策问题：明确评审聚合与仲裁定稿的单一事实源边界、工作空间状态机兼容策略、多轮看板导出一致性与 PDF 解析边角修复的模块写权
+绑定模块路径：MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v1
+关联边界规则：PR-01@v1,PR-02@v1,PR-04@v1,PR-08@v1,PR-09@v1,PR-10@v1
+```mermaid
+flowchart LR
+    FR["final_reviews + review_assignments\n(0015_blind_review_rounds)"] -->|"1. 单一事实源读取"| CONS["MOD-REVIEW@v1\nconsensus.evaluate_submission_consensus"]
+    CONS -->|"agreed / arbitrated"| WS["MOD-SPACE@v1\npaper_workspaces.status 定稿 + PG NOTIFY"]
+    CONS -->|"disputed"| ARB["教秘发起 arbitration 仲裁轮次\n4 项硬回避含前置评委"]
+    ARB -->|"仲裁指派与提交"| FR
+    CONS -->|"统一聚合投影"| DASH["教秘实时汇总看板\nAPI / CSV / XLSX 同源输出"]
+```
+
+### 契约 contracts/dto/review-consensus-v1.json
+```json
+{
+  "kind": "dto",
+  "owner_ref": "ADR-007@v1",
+  "rule_refs": ["PR-04@v1", "PR-09@v1", "PR-10@v1"],
+  "body": {
+    "from_mod": "MOD-REVIEW@v1",
+    "to_mod": "MOD-SPACE@v1",
+    "public_entry": "app.modules.reviews.consensus.evaluate_submission_consensus",
+    "allowed_fields": [
+      "submission_id",
+      "workspace_id",
+      "round_no",
+      "round_mode",
+      "effective_reviewer_count",
+      "submitted_review_count",
+      "consensus_status",
+      "dispute_reason",
+      "score_spread",
+      "arbitration_triggered",
+      "arbitration_round_no",
+      "final_verdict",
+      "final_weighted_score",
+      "finalized_at",
+      "reviewer_breakdown"
+    ],
+    "forbidden_imports": [
+      "app.parsers.pdf_parser",
+      "app.engine.render_blocks"
+    ],
+    "consensus_rules": {
+      "unanimous_within_spread": "全部有效评委结论相同且（若配置 max_score_spread）最高分与最低分之差 <= max_score_spread -> agreed，均值定稿",
+      "disputed": "全部有效评委已提交但存在不同结论或分差 > max_score_spread 且尚未完成仲裁 -> disputed，工作空间保持 submitted",
+      "arbitrated": "针对分歧提交创建的 arbitration 轮次有效评委完成提交 -> arbitrated，以仲裁结论与仲裁加权分最终定稿"
+    },
+    "authoritative_writer": "MOD-REVIEW@v1 负责聚合判定、仲裁轮次派发与终评提交事务内同步推进 paper_workspaces.status；教秘看板与导出只读消费同一聚合函数",
+    "error_map": {
+      "NO_DISPUTED_SUBMISSIONS": "任务无待仲裁分歧提交或指定 target_submission_ids 包含非分歧提交时返回 HTTP 409",
+      "ARBITRATION_POOL_EXHAUSTED": "剔除本人/现导师/历史导师/前置轮次评委后候选不足时返回 HTTP 409 与冲突明细",
+      "INVALID_RUBRIC_CONFIG": "自定义评分表维度重复、非正权重或总权重不等于 100 时返回 HTTP 422",
+      "INVALID_CONSENSUS_POLICY": "max_score_spread 非正数或大于 100 或 mode 非法时返回 HTTP 422"
+    }
+  }
+}
+```
+
+## PR-10@v1 多评委聚合仲裁、多轮看板同源导出与 PDF 边角解析承诺
+<a id="pr-10-v1"></a>
+状态：frozen
+依赖：REQ-013@v1,FLOW-009@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v1,DB-007@v1,ADR-007@v1
+承诺：多评委盲审全员提交后确定性触发一致定稿或分歧挂起（`disputed`），分歧稿件在仲裁完成前绝不提前定稿；仲裁抽签严格硬回避学生本人、现导师、`guidance_history` 历史原导师及前置轮次全部已评/已指派评委，仲裁提交后自动最终定稿并经 `workspace_events` 实时通知；教秘实时汇总看板与 CSV/XLSX 导出在多轮盲审与仲裁场景下保持逐行口径 100% 一致且中和 CSV 公式注入；任务创建支持总权重 100% 的自定义评分表且缺省向后兼容；PDF 解析引擎在 4 份真实边角样本（`刘紫玲` p.55、`谢琳璇` p.32、`陈诚` p.33、`吴立钊` p.10）上准确消歧且既有全量回归零退化；前端落地仲裁触发、多轮看板筛选导出与自定义评分权重编辑且 `prescreen` 零硬错/Slop/Advisory、三档视口零横向溢出
+普通反例：非教秘访问仲裁聚合或导出（403）、无分歧提交时创建仲裁轮次（409）、仲裁候选池剔除前置评委后不足（409）、非法 `consensus_policy` 或总和不等于 100 的自定义评分表（422）、未登录（401）返回明确 4xx 拒绝（退出码 1）
+核心击穿：分歧稿件未仲裁即提前定稿、仲裁抽签指派给前置盲审评委或指导教师、看板与 CSV/XLSX 聚合数据不一致、CSV 未防公式注入、自定义非法评分表入库、或 PDF 修复破坏既有 Golden/真实样本解析断言返回退出码 2
+缺证：PostgreSQL 18 / MongoDB 7.0 服务、真实 PDF 样本目录、前端渲染环境或探针配置缺失返回退出码 3
+
+## API-012@v1 多评委聚合仲裁、多轮看板导出与自定义评分权重扩展 API
+<a id="api-012-v1"></a>
+状态：frozen
+依赖：REQ-013@v1,FLOW-009@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-007@v1,API-011@v1,PR-02@v1,PR-04@v1,PR-09@v1,PR-10@v1
+
+在 100% 向后兼容既有 `API-011@v1`、教秘汇总看板（`/dashboard` 与 `/dashboard/export`）及任务创建接口的前提下，新增任务级多评委聚合与分歧查询读口，扩展仲裁轮次创建/预览/锁定（按分歧提交定向抽签并硬回避前置评委）、盲审终评提交自动聚合定稿与 SSE 同步、教秘看板/CSV/XLSX 多轮字段与 `disputed`/`arbitrated` 筛选，以及任务自定义 `rubric_config` 权重校验。
+
+### 契约 contracts/api/review-consensus-dashboard-v1.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-012@v1",
+  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1", "PR-10@v1"],
+  "body": {
+    "operation": "GET /api/v2/tasks/{task_id}/review-rounds/consensus | POST /api/v2/tasks/{task_id}/review-rounds (extended: mode=arbitration, target_submission_ids, consensus_policy) | POST /api/v2/blind-reviews/{assignment_id}/submit (extended: consensus & auto-finalize) | GET /api/v2/tasks/{task_id}/dashboard (extended: stage=disputed|arbitrated & multi-round fields) | GET /api/v2/tasks/{task_id}/dashboard/export (extended: multi-round CSV/XLSX columns) | POST /api/v2/tasks (extended: custom rubric_config sum=100)",
+    "direction": "provider",
+    "request": {
+      "auth": "Bearer JWT；聚合查询、仲裁轮次配置、看板与导出、创建任务仅限教秘（secretary）；盲审与仲裁终评提交仅限当前受派评委（mentor）",
+      "consensus_policy": {
+        "mode": "unanimous（默认）",
+        "max_score_spread": "number|null（可选，(0, 100]，超出即触发分歧）"
+      },
+      "arbitration_round": {
+        "mode": "arbitration",
+        "reviewers_per_paper": "int (默认 1，1..3)",
+        "target_submission_ids": "list[uuid]|null（缺省自动纳入本任务全部当前 disputed 提交；若显式传入则须全部为当前 disputed 提交）",
+        "reviewer_pool_ids": "list[uuid]（可选，自动硬回避学生/现导师/历史导师/前置轮次全部评委）"
+      },
+      "custom_rubric_config": "list[{id: slug, label: 1..40 chars, weight: positive number}]（1..8 项，id 唯一且权重总和严格等于 100；缺省采用四维 25/30/30/15）"
+    },
+    "response": {
+      "consensus_summary": {
+        "task_id": "uuid",
+        "counts": "{total_submissions, pending, agreed, disputed, arbitrated}",
+        "items": "list[contracts/dto/review-consensus-v1.json]"
+      },
+      "dashboard_extension": "summary.review_progress 新增 disputed，summary 新增 multi_round；每行新增 round_no、round_mode、effective_reviewer_count、submitted_review_count、consensus_status、dispute_reason、score_spread、arbitration_triggered、arbitration_round_no、reviewer_summary；支持 stage=disputed|arbitrated 筛选",
+      "export_extension": "在既有 18 列之后追加 7 个多轮/仲裁列，CSV 维持 UTF-8 BOM 与公式注入中和，XLSX 与 CSV 及页面 rows 逐行值一致"
+    },
+    "error_semantics": {
+      "401": "未认证或令牌失效",
+      "403": "非教秘访问多轮聚合、仲裁派发或看板导出，或非受派评委提交仲裁终评",
+      "404": "任务、轮次或提交不存在",
+      "409": "任务无待仲裁分歧提交、指定目标非分歧态、或仲裁抽签剔除前置评委与导师后无可用候选",
+      "422": "consensus_policy 参数非法、或自定义 rubric_config 维度重复/非正数/总权重不等于 100"
+    },
+    "compatible_with": ["v2-reviews", "v2.1-s3"]
   }
 }
 ```

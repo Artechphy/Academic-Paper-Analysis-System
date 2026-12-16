@@ -31,6 +31,7 @@ class EvaluationResult(BaseModel):
     passed_rules_count: int = 0
     skipped_rules_count: int = 0
     duration_ms: int = 0
+    evaluated_codes: set[str] = Field(default_factory=set, exclude=True)
     violations: list[Violation] = Field(default_factory=list)
 
 
@@ -104,6 +105,7 @@ def evaluate(
     if not isinstance(document, DocumentIR):
         document = DocumentIR.model_validate(document)
     passed = skipped = applicable = 0
+    evaluated_codes = set()
     violations = []
     for item in rules:
         rule = _RuleConfig.from_item(item)
@@ -117,6 +119,7 @@ def evaluate(
         if findings is None:
             skipped += 1
             continue
+        evaluated_codes.add(rule.rule_code)
         applicable += 1
         if not findings:
             passed += 1
@@ -132,5 +135,5 @@ def evaluate(
     return EvaluationResult(
         verdict="fail" if errors else "pass", score=round(100 * passed / applicable, 2) if applicable else 100,
         error_count=errors, warning_count=len(violations) - errors, passed_rules_count=passed, skipped_rules_count=skipped,
-        duration_ms=round((perf_counter() - start) * 1000), violations=violations,
+        duration_ms=round((perf_counter() - start) * 1000), violations=violations, evaluated_codes=evaluated_codes,
     )

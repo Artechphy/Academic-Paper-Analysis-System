@@ -4,6 +4,7 @@ services:
   postgres:
     image: postgres:18-alpine
     restart: unless-stopped
+    mem_limit: ${POSTGRES_MEM_LIMIT:-512m}
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-paper_analyzer}
       POSTGRES_USER: ${POSTGRES_USER:-paper_admin}
@@ -17,22 +18,44 @@ services:
       retries: 12
       start_period: 10s
 
+  mongo:
+    image: mongo:7.0
+    restart: unless-stopped
+    mem_limit: ${MONGO_MEM_LIMIT:-640m}
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25"]
+    volumes:
+      - mongo7_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping: 1}).ok ? 0 : 1)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
   backend:
     image: ${IMAGE_PREFIX:-ghcr.io/artechphy/academic-paper-analysis-system}/backend:${IMAGE_TAG:-latest}
     build:
       context: ./backend
       target: runtime
     restart: unless-stopped
+    mem_limit: ${BACKEND_MEM_LIMIT:-1536m}
     depends_on:
       postgres:
         condition: service_healthy
+      mongo:
+        condition: service_healthy
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-paper_admin}:${POSTGRES_PASSWORD:-paper_admin_change_me}@postgres:5432/${POSTGRES_DB:-paper_analyzer}
+      MONGO_URL: ${MONGO_URL:-mongodb://mongo:27017}
+      MONGO_DB: ${MONGO_DB:-paper_analyzer}
       STORAGE_DIR: /app/storage
       REVISIONS_DIR: /app/storage/revisions
+      RENDER_ASSETS_DIR: /app/storage/render_assets
       XELATEX_BIN: /usr/bin/xelatex
       SOFFICE_BIN: /usr/bin/soffice
       UVICORN_WORKERS: ${UVICORN_WORKERS:-2}
+      APP_ENV: production
+      AUTH_JWT_SECRET: ${AUTH_JWT_SECRET:?AUTH_JWT_SECRET must be set}
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost"]}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://api.deepseek.com/v1}
       LLM_API_KEY: ${LLM_API_KEY:-}
@@ -46,6 +69,7 @@ services:
     build:
       context: ./frontend
     restart: unless-stopped
+    mem_limit: ${WEB_MEM_LIMIT:-128m}
     depends_on:
       backend:
         condition: service_healthy
@@ -54,4 +78,5 @@ services:
 
 volumes:
   pg18_data:
+  mongo7_data:
   paper_storage:

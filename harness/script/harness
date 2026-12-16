@@ -1,5 +1,0 @@
-#!/usr/bin/env sh
-set -eu
-SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)"
-WORKSPACE="$(CDPATH='' cd -- "$SCRIPT_DIR/../.." && pwd -P)"
-exec /usr/bin/python3 -I -B "$SCRIPT_DIR/harness_cli.py" --workspace "$WORKSPACE" "$@"

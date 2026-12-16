@@ -1,0 +1,46 @@
+{
+  "health": {
+    "status": "ok",
+    "database": "connected",
+    "mongodb": "connected"
+  },
+  "concurrency_30_users": {
+    "requests": 30,
+    "failures": 0,
+    "p50_ms": 599.3,
+    "p95_ms": 880.6,
+    "max_ms": 913.1
+  },
+  "large_pdf_and_fault_isolation": {
+    "available": true,
+    "file_name": "数据异质与设备异构下的可信联邦学习方法研究_吴立钊.pdf",
+    "size_mb": 5.97,
+    "analysis_status": "completed",
+    "page_count": 100,
+    "block_counts": {
+      "paragraph": 925,
+      "table": 12,
+      "figure": 32,
+      "formula": 320
+    },
+    "total_ms": 4759.1,
+    "corrupted_pdf_status": "failed",
+    "corrupted_pdf_verdict": "error"
+  },
+  "usability_scenarios_16_2": {
+    "student_materials_lookup_ms": 5.2,
+    "mentor_continuous_5_papers_ms": 114.7,
+    "mentor_draft_restore_ms": 8.9,
+    "secretary_publish_to_export_ms": 2062.4,
+    "duplicate_data_entry_count": 0,
+    "unnecessary_blocking_count": 0,
+    "manual_cross_role_transfer_count": 0,
+    "student_core_steps_claim_to_submit": 5,
+    "mentor_clicks_per_paper_save_next": 1,
+    "context_switches_mentor_5_papers": 0
+  },
+  "resource_snapshot": {
+    "max_python_rss_mb": 470.8,
+    "total_postgres_rss_mb": 96.1
+  }
+}

@@ -43,7 +43,7 @@ updated_at: "2026-12-06"
 
 ## MOD-ISSUE@v1 统一 Issue 协作模块
 <a id="mod-issue-v1"></a>
-状态：draft
+状态：frozen
 依赖：MOD-AUTH@v1,MOD-SPACE@v1,MOD-ANALYZER@v1
 权威写者：自动纠错与人工评审 Issue 状态机主存储（唯一问题生命周期与评论写者）
 
@@ -51,7 +51,7 @@ updated_at: "2026-12-06"
 
 ## MOD-REVIEW@v1 正式交付与连续最终评审模块
 <a id="mod-review-v1"></a>
-状态：draft
+状态：frozen
 依赖：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v1
 权威写者：正式交付快照与最终评审结论主存储（唯一终评结果写者，自动同步汇总读口）
 

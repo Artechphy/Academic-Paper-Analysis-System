@@ -15,6 +15,7 @@ from app.parsers.base import (
     BaseParser, CAPABILITIES, DocumentSource, ParseError, TOC_PAGE, analyze_document,
     dominant_run, read_source,
 )
+from app.parsers.docx_visuals import paragraph_meta
 from app.schemas.ir import DocumentIR, HeaderItemIR, PageNumberIR, PageSetupIR, ParagraphIR, TextRunIR, TextStyleIR
 
 FIELD_PAGE = re.compile(r"^\s*PAGE(?:\s|$)", re.I)
@@ -205,10 +206,11 @@ def _paragraph(element, styles, index, section_index, page_no):
         spacing = (int(line) / 240 if line is not None else 1) * max(sizes) if sizes else None
         spacing_rule = "multiple" if spacing is not None else None
 
-    has_image = any(next(element.iter(qn(tag)), None) is not None for tag in ("w:drawing", "w:pict"))
+    meta = paragraph_meta(element, index, _fields(element))
+    has_image = bool(meta and meta.visuals)
     has_formula = next(element.iter(qn("m:oMath")), None) is not None
     result = ParagraphIR(
-        index=index, section_index=section_index, page_no=page_no, text=text, style_name=style_name,
+        index=index, section_index=section_index, page_no=page_no, text=text, style_name=style_name, docx=meta,
         font_name=main.font_name if main else None,
         font_name_latin=latin.font_name_latin if latin else None,
         font_size_pt=main.font_size_pt if main else None, bold=main.bold if main else None,
@@ -347,9 +349,12 @@ def _body(document, styles):
             paragraphs.append(ParagraphIR(
                 index=len(paragraphs), section_index=current_section, page_no=page_no, text="", object_kind="table",
             ))
+            table_index = len(paragraphs) - 1
             for cell_paragraph in element.iter(qn("w:p")):
                 paragraph = _paragraph(cell_paragraph, styles, len(paragraphs), current_section, page_no)
                 paragraph.in_table = True
+                if paragraph.docx:
+                    paragraph.docx.table_index = table_index
                 paragraphs.append(paragraph)
             continue
         _, properties, _ = styles.paragraph(element)

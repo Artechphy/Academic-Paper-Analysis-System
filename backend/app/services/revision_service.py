@@ -155,7 +155,8 @@ def _serialize(document):
 
 
 def create(db, run_id, *, force_new=False):
-    run = db.scalar(select(CheckRun).where(CheckRun.id == run_id).with_for_update())
+    run = db.scalar(select(CheckRun).where(CheckRun.id == run_id, CheckRun.workspace_version_id.is_(None))
+                    .with_for_update())
     if run is None:
         raise RevisionNotFound("检测记录不存在。")
     paper = db.get(Paper, run.paper_id, with_for_update=True)

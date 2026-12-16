@@ -654,3 +654,35 @@ def test_saved_word_page_break_remains_during_text_edit():
     revised = parse_docx(_word_bytes(original))
     assert revised.paragraphs[0].text == "新文字"
     assert revised.paragraphs[1].page_no == before.paragraphs[1].page_no
+
+
+def test_docx_fixer_even_header_decoupled_from_school_hardcoding():
+    from app.revisions import docx_fixer
+
+    source = Path(docx_fixer.__file__).read_text(encoding="utf-8")
+    assert "福建师范大学" not in source
+
+    empty_story = Document().sections[0].even_page_header
+    cover = {"major": ("计算机科学", None), "title_cn": ("分布式存储研究", None)}
+
+    assert (
+        docx_fixer._even_title(empty_story, {"even_pattern": r"厦门大学.+本科毕业论文"}, cover, "bachelor")
+        == "厦门大学计算机科学本科毕业论文"
+    )
+    assert (
+        docx_fixer._even_title(
+            empty_story,
+            {"even_template": "通用高校{major}{degree}论文", "even_pattern": r"通用高校.+课程论文"},
+            cover,
+            "course",
+        )
+        == "通用高校计算机科学课程论文"
+    )
+    assert (
+        docx_fixer._even_title(empty_story, {"even_pattern": r"福建师范大学.+硕士学位论文"}, cover, "master")
+        == "福建师范大学计算机科学硕士学位论文"
+    )
+    assert (
+        docx_fixer._even_title(empty_story, {"even_pattern": r"福建师范大学.+博士学位论文"}, {}, "doctor")
+        == "福建师范大学学术博士学位论文"
+    )

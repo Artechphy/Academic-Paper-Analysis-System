@@ -16,4 +16,6 @@ dependencies = [
     "pymupdf",
     "pytest",
     "httpx",
+    "pymongo>=4.6,<5",
+    "pillow>=12",
 ]
