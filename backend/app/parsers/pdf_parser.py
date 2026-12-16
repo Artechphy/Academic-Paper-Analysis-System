@@ -44,7 +44,7 @@ _MAIN_SECTIONS = {"introduction", "body", "conclusion"}
 _REFERENCE_START = re.compile(r"^\s*(?:[\[［]\s*\d+\s*[\]］]|\d{1,4}[)）、]|\d{1,3}\.\s+)")
 _AUTHOR_START = re.compile(r"^(?:[A-Z][A-Za-z'-]+,\s+[A-Z]|[\u3400-\u9fff]{2,5}[.,．，、].*(?:\d{4}|\[[A-Z]))")
 _TYPE_MARKER = re.compile(r"\[[A-Z]+(?:/[A-Z]+)?\]")
-_TOC_LEADERS = re.compile(r"[.．…·]{3,}\s*(?:\d+|[IVXLCDMⅠ-ⅿ]+)?\s*$", re.I)
+_TOC_LEADERS = re.compile(r"(?:[.．…·]\s*){3,}(?:\d+|[IVXLCDMⅠ-ⅿ]+)?\s*$", re.I)
 _SCRIPT_MARK = re.compile(r"(?:\[\s*\d+(?:\s*[-–,，]\s*\d+)*\s*\]|[①-⑳])")
 _UNDERLINE = re.compile(r"[_＿]{2,}")
 _FORM_SECTIONS = {"declaration", "defense_signature"}
@@ -1133,8 +1133,15 @@ def _mark_footnotes(page, lines, drawings):
 
 
 def _mark_math_fragments(lines):
+    # TOC pages use dot leaders (often in Symbol/math fonts) next to section/page numbers; never mark as equations.
+    if sum(1 for line in lines if _TOC_LEADERS.search(line.paragraph.text)) >= 2:
+        return
     math_lines = [
-        line for line in lines if not line.paragraph.in_table and any(_math_font(run.font_name) for run in line.paragraph.runs)
+        line for line in lines
+        if not line.paragraph.in_table
+        and not _TOC_LEADERS.search(line.paragraph.text)
+        and not re.fullmatch(r"[.．…·•\s]+", line.paragraph.text)
+        and any(_math_font(run.font_name) for run in line.paragraph.runs)
     ]
     for line in lines:
         p = line.paragraph
