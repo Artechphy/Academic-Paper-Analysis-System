@@ -958,6 +958,23 @@ def _objects(page, lines, image_boxes, paths, clusters, tables, algorithms):
         or caption_parts(line.paragraph.text, pdf=True)
     )]
     figures = _combine_subfigures(figures, lines, width)
+    # Exclusive detection: any formula/inline-formula inside a figure or table belongs to that container, not as a standalone formula.
+    def _contained_in_object(box):
+        area = box.get_area()
+        if area <= 0:
+            return False
+        for fig in figures:
+            padded = pymupdf.Rect(fig.box.x0 - 6, fig.box.y0 - 6, fig.box.x1 + 6, fig.box.y1 + 6)
+            if (padded & box).get_area() >= area * 0.4:
+                return True
+        for tbl in tables:
+            padded = pymupdf.Rect(tbl.box.x0 - 3, tbl.box.y0 - 3, tbl.box.x1 + 3, tbl.box.y1 + 3)
+            if (padded & box).get_area() >= area * 0.4:
+                return True
+        return False
+
+    lines = [line for line in lines if not (line.paragraph.object_kind == "formula" and _contained_in_object(line.box))]
+    inline = [line for line in inline if not _contained_in_object(line.box)]
     prose_nearby = {}
     for line in possible_inner_text:
         area = line.box.get_area()
