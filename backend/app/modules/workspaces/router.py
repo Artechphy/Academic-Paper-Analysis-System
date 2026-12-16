@@ -410,10 +410,13 @@ def version_blocks(workspace_id: UUID, version_id: UUID, request: Request, actor
                    limit: Annotated[int, Query(ge=1, le=500)] = 100,
                    offset: Annotated[int, Query(ge=0)] = 0):
     version, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
-    if version.render_doc_id is not None:
+    render_doc_id = version.render_doc_id
+    if render_doc_id is not None:
+        # Release the PG connection before querying MongoDB.
+        db.close()
         with _document_store(request) as store:
             try:
-                payload = store.list_render_blocks(version.render_doc_id, page=page, section=section, kind=kind,
+                payload = store.list_render_blocks(render_doc_id, page=page, section=section, kind=kind,
                                                    limit=limit, offset=offset)
             except DocumentStoreError:
                 raise
@@ -439,10 +442,13 @@ def version_blocks(workspace_id: UUID, version_id: UUID, request: Request, actor
 def version_asset(workspace_id: UUID, version_id: UUID, sha256: Annotated[str, PathParam(pattern=r"^[0-9a-f]{64}$")],
                   request: Request, actor: Actor, db: Database):
     version, _, _ = _version_for_actor(workspace_id, version_id, actor, db)
-    if version.render_doc_id is None:
+    render_doc_id = version.render_doc_id
+    # Release the PG connection before querying MongoDB and reading asset bytes from disk.
+    db.close()
+    if render_doc_id is None:
         raise HTTPException(404, "渲染资产不存在")
     with _document_store(request) as store:
-        if not store.asset_belongs_to_render(version.render_doc_id, sha256):
+        if not store.asset_belongs_to_render(render_doc_id, sha256):
             raise HTTPException(404, "渲染资产不存在")
     asset = read_render_asset(sha256)
     if asset is None:

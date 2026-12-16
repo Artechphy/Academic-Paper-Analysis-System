@@ -73,6 +73,72 @@ const VERDICT_LABEL: Record<string, string> = {
   error: '文档解析失败',
 };
 
+const ASSET_BLOB_CACHE = new Map<string, Blob>();
+const MAX_ASSET_CACHE = 200;
+const MAX_ASSET_CONCURRENCY = 6;
+let activeAssetFetches = 0;
+const assetWaitQueue: Array<() => void> = [];
+
+function scheduleAssetFetch(
+  workspaceId: string,
+  versionId: string,
+  sha256: string,
+  signal: AbortSignal,
+): Promise<Blob> {
+  const key = `${workspaceId}:${versionId}:${sha256}`;
+  const cached = ASSET_BLOB_CACHE.get(key);
+  if (cached) {
+    // Refresh LRU position
+    ASSET_BLOB_CACHE.delete(key);
+    ASSET_BLOB_CACHE.set(key, cached);
+    return Promise.resolve(cached);
+  }
+  return new Promise<Blob>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const run = () => {
+      if (signal.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+      activeAssetFetches += 1;
+      apiV2
+        .fetchVersionAsset(workspaceId, versionId, sha256, signal)
+        .then((blob) => {
+          if (ASSET_BLOB_CACHE.size >= MAX_ASSET_CACHE) {
+            const oldest = ASSET_BLOB_CACHE.keys().next().value;
+            if (oldest !== undefined) ASSET_BLOB_CACHE.delete(oldest);
+          }
+          ASSET_BLOB_CACHE.set(key, blob);
+          resolve(blob);
+        })
+        .catch(reject)
+        .finally(() => {
+          activeAssetFetches = Math.max(0, activeAssetFetches - 1);
+          const next = assetWaitQueue.shift();
+          if (next) next();
+        });
+    };
+    if (activeAssetFetches < MAX_ASSET_CONCURRENCY) {
+      run();
+    } else {
+      const queuedTask = () => {
+        signal.removeEventListener('abort', onAbort);
+        run();
+      };
+      const onAbort = () => {
+        const idx = assetWaitQueue.indexOf(queuedTask);
+        if (idx >= 0) assetWaitQueue.splice(idx, 1);
+        reject(new DOMException('Aborted', 'AbortError'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      assetWaitQueue.push(queuedTask);
+    }
+  });
+}
+
 function AuthenticatedAssetImage({
   workspaceId,
   versionId,
@@ -92,16 +158,42 @@ function AuthenticatedAssetImage({
 }) {
   const [src, setSrc] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [nearViewport, setNearViewport] = useState(priority);
+  const holderRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
+    if (priority || nearViewport) return;
+    const node = holderRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '300px 0px' },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [priority, nearViewport, workspaceId, versionId, sha256]);
+
+  useEffect(() => {
+    setSrc(null);
+    setFailed(false);
+    setNearViewport(priority);
+  }, [workspaceId, versionId, sha256, priority]);
+
+  useEffect(() => {
+    if (!nearViewport) return;
     let active = true;
     let objectUrl: string | null = null;
     const controller = new AbortController();
-    setSrc(null);
-    setFailed(false);
 
-    apiV2
-      .fetchVersionAsset(workspaceId, versionId, sha256, controller.signal)
+    scheduleAssetFetch(workspaceId, versionId, sha256, controller.signal)
       .then((blob) => {
         if (!active) return;
         objectUrl = URL.createObjectURL(blob);
@@ -119,7 +211,7 @@ function AuthenticatedAssetImage({
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [workspaceId, versionId, sha256]);
+  }, [nearViewport, workspaceId, versionId, sha256]);
 
   if (failed) {
     return <div className="doc-asset-fallback">图表资产暂无法加载</div>;
@@ -128,6 +220,7 @@ function AuthenticatedAssetImage({
   if (!src) {
     return (
       <div
+        ref={holderRef}
         className="doc-asset-skeleton"
         style={width && height ? { aspectRatio: `${width} / ${height}` } : undefined}
         aria-busy="true"
