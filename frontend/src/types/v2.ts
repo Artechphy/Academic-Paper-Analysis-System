@@ -94,6 +94,7 @@ export interface PaperTask {
   target_class_ids: string[];
   submit_deadline: string;
   review_deadline: string | null;
+  submission_policy?: SubmissionPolicy | null;
   claimed_workspace_id: string | null;
   published_at: string | null;
 }
@@ -165,9 +166,13 @@ export interface DocumentParagraph {
   index: number;
   section: string | null;
   page_no: number | null;
+  role?: string | null;
+  object_kind?: string | null;
   text: string;
   is_heading: boolean;
   heading_level: number | null;
+  normalized_bbox?: NormalizedBbox | null;
+  annotatable?: boolean;
 }
 
 export type RenderBlockKind = 'paragraph' | 'table' | 'figure' | 'formula';
@@ -321,6 +326,7 @@ export interface TaskMaterials {
 
 export interface IssueAnchor {
   anchor_kind?: 'paragraph' | 'pdf_bbox';
+  authored_by_role?: 'student' | 'mentor';
   version_id: string;
   run_id: string;
   paragraph_index?: number | null;
@@ -403,6 +409,7 @@ export interface WorkspaceIssue {
     action: IssueAction | 'create' | 'update' | 'uncertain';
     message: string;
     author: string;
+    role?: string;
     created_at: string;
     remaining: number | null;
     anchor: IssueAnchor;

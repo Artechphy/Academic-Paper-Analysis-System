@@ -99,24 +99,39 @@ class PdfAnnotation:
     anchor: AnchorLocation
 
 
-def select_pdf_annotations(rulebook: list[RulebookEntry]) -> list[PdfAnnotation]:
+_HUMAN_CATEGORIES = frozenset({"manual_issue", "student_question", "discussion_comment"})
+
+
+def select_pdf_annotations(
+    rulebook: list[RulebookEntry],
+    *,
+    max_per_page: int = 4,
+    max_total: int | None = 25,
+) -> list[PdfAnnotation]:
     grouped = defaultdict(list)
     for entry in rulebook:
         if entry.status != "ignored":
-            grouped[entry.rule_code, entry.severity].extend(
+            grouped[entry.rule_code, entry.severity, entry.category].extend(
                 PdfAnnotation(entry, anchor) for anchor in entry.representative_anchors if anchor.page is not None
             )
+
     def priority(item):
-        return item.entry.status == "fixed", item.entry.severity != "error", item.anchor.bbox is None
+        is_human = item.entry.category in _HUMAN_CATEGORIES
+        return (
+            not is_human,
+            item.entry.status == "fixed",
+            item.entry.severity != "error",
+            item.anchor.bbox is None,
+        )
 
     groups = [sorted(items, key=priority) for items in grouped.values()]
     per_page = Counter()
     selected = []
     for batch in zip_longest(*groups):
         for item in sorted((a for a in batch if a is not None), key=priority):
-            if per_page[item.anchor.page] < 4:
+            if per_page[item.anchor.page] < max_per_page:
                 selected.append(item)
                 per_page[item.anchor.page] += 1
-                if len(selected) == 25:
+                if max_total is not None and len(selected) >= max_total:
                     return selected
     return selected

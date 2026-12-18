@@ -5,6 +5,7 @@ import { GuidanceQueue } from './GuidanceQueue';
 import { useState, type FormEvent } from 'react';
 import {
   ArrowRight,
+  CalendarClock,
   Copy,
   FileCheck2,
   FolderPlus,
@@ -59,6 +60,31 @@ function fmtDate(iso: string | null): string {
   return d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
 }
 
+function fmtDeadline(iso: string | null): {
+  text: string;
+  badge: string;
+  tone: 'danger' | 'warn' | 'accent';
+} {
+  if (!iso) return { text: '—', badge: '', tone: 'accent' };
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { text: iso, badge: '', tone: 'accent' };
+  const text = d.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const diffMs = d.getTime() - Date.now();
+  if (diffMs <= 0) return { text, badge: '已截止', tone: 'danger' };
+  const hours = Math.ceil(diffMs / 3600000);
+  if (hours <= 24) return { text, badge: `剩 ${hours} 小时`, tone: 'danger' };
+  const days = Math.ceil(diffMs / 86400000);
+  if (days <= 7) return { text, badge: `剩 ${days} 天`, tone: 'warn' };
+  return { text, badge: `剩 ${days} 天`, tone: 'accent' };
+}
+
 interface StudentTasksViewProps {
   classes: ClassGroup[];
   tasks: PaperTask[];
@@ -111,14 +137,28 @@ export function StudentTasksView({
           {tasks.map((task) => {
             const ws = wsByTask.get(task.id);
             const claimedId = ws?.id ?? task.claimed_workspace_id;
+            const deadline = fmtDeadline(task.submit_deadline);
+            const formats = (task.submission_policy?.formats ?? ['docx', 'pdf'])
+              .map((f) => f.toUpperCase())
+              .join(' / ');
             return (
               <div key={task.id} className="action-row">
                 <div className="action-row-main">
                   <div className="action-row-title">{task.title}</div>
+                  <div className="task-card-deadline-row">
+                    <span className="deadline-pill" data-tone={deadline.tone}>
+                      <CalendarClock size={12} strokeWidth={1.85} aria-hidden="true" />
+                      <span className="mono">提交截止 {deadline.text}</span>
+                      {deadline.badge && <strong>· {deadline.badge}</strong>}
+                    </span>
+                    <span className="task-req-chip mono">格式要求：{formats}</span>
+                  </div>
+                  {task.description?.trim() && (
+                    <div className="task-card-desc">提交要求：{task.description.trim()}</div>
+                  )}
                   <div className="action-row-meta">
                     <span>{DEGREE_LABEL[task.degree_level] || task.degree_level}</span>
                     {task.academic_term && <span>{task.academic_term}</span>}
-                    <span className="mono">截止 {fmtDate(task.submit_deadline)}</span>
                     {task.active_spec_version && (
                       <span className="mono">规范 v{task.active_spec_version}</span>
                     )}

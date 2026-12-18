@@ -42,6 +42,8 @@ export function IssuePanel({
   const [messages, setMessages] = useState<Record<string, string>>({});
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
   const editable = version.analysis_status === 'completed' && version.run_id === version.current_run_id;
+  const annotatableParagraphs = version.paragraphs.filter((p) => p.annotatable !== false);
+  const selectableParagraphs = annotatableParagraphs.length > 0 ? annotatableParagraphs : version.paragraphs;
   const paragraph = version.paragraphs.find(p => p.index === draftIndex);
   const items = externalIssues ?? localItems;
   const filtered = items.filter(i => (!source || i.source === source) && (!status || status === i.status)
@@ -96,32 +98,38 @@ export function IssuePanel({
 
   return <section className="discussion" aria-label="问题协作">
     <div className="issue-buttons">
-      {mentor && editable && version.paragraphs.length > 0 &&
-        <button className="btn-subtle" onClick={() => onDraft(paragraph ? null : version.paragraphs[0].index)}>
-          {paragraph ? '取消提问' : '新建人工问题'}
+      {editable && selectableParagraphs.length > 0 &&
+        <button type="button" className="btn-subtle" onClick={() => onDraft(paragraph ? null : selectableParagraphs[0].index)}>
+          {paragraph ? (mentor ? '取消批注' : '取消提问') : (mentor ? '新建导师批注' : '向导师提问')}
         </button>}
-      <button className="btn-subtle" onClick={triggerRefresh}>刷新讨论</button>
+      <button type="button" className="btn-subtle" onClick={triggerRefresh}>刷新讨论</button>
     </div>
+    <p className="issue-sync-hint">导师批注、学生提问与回复均会自动渲染进「批注版预览」PDF 边缘。</p>
     {!editable && <p>请选择解析完成的版本及其当前运行后参与讨论。</p>}
     {error && <p role="alert">{error}</p>}
-    {mentor && editable && paragraph && <form className="issue-card" onSubmit={e => {
+    {editable && paragraph && <form className="issue-card" onSubmit={e => {
       e.preventDefault();
       const fields = new FormData(e.currentTarget);
-      void save(apiV2.createIssue(workspace.id, {
+      const payload = {
         version_id: version.id, run_id: version.run_id!, paragraph_index: paragraph.index,
         title: String(fields.get('title')), body: String(fields.get('body')), category: String(fields.get('category')),
-      }), true);
+      };
+      void save(mentor ? apiV2.createIssue(workspace.id, payload) : apiV2.createQuestion(workspace.id, payload), true);
     }}>
-      <label>v{version.version_no} 原文定位
+      <label>v{version.version_no} 段落定位（已过滤目录与页码）
         <select value={paragraph.index} onChange={e => onDraft(Number(e.target.value))}>
-          {version.paragraphs.map(p => <option key={p.index} value={p.index}>¶{p.index + 1} {p.text.slice(0, 35)}</option>)}
+          {selectableParagraphs.map(p => (
+            <option key={p.index} value={p.index}>
+              {p.page_no ? `P${p.page_no} · ` : ''}{p.text.slice(0, 36)}
+            </option>
+          ))}
         </select>
       </label>
       <blockquote>{paragraph.text.slice(0, 120)}</blockquote>
-      <select name="category" aria-label="人工问题类别">{['内容', '方法', '逻辑', '其他'].map(k => <option key={k}>{k}</option>)}</select>
-      <input name="title" aria-label="问题标题" placeholder="问题标题" maxLength={100} required />
-      <textarea name="body" aria-label="修改建议" placeholder="说明问题和修改建议" maxLength={3000} required />
-      <button className="btn-subtle" disabled={busy}>发布问题</button>
+      <select name="category" aria-label={mentor ? '批注类别' : '提问类别'}>{['内容', '方法', '逻辑', '其他'].map(k => <option key={k}>{k}</option>)}</select>
+      <input name="title" aria-label={mentor ? '批注标题' : '提问标题'} placeholder={mentor ? '批注标题' : '简明描述你的疑问'} maxLength={100} required />
+      <textarea name="body" aria-label={mentor ? '修改建议' : '提问详情'} placeholder={mentor ? '说明问题和修改建议' : '详细说明遇到的问题或需要导师确认的地方'} maxLength={3000} required />
+      <button type="submit" className="cta-primary" disabled={busy}>{mentor ? '发布批注' : '提交提问'}</button>
     </form>}
     <div className="issue-filters">
       <select aria-label="问题来源" value={source} onChange={e => setSource(e.target.value)}>
@@ -139,6 +147,8 @@ export function IssuePanel({
     {!filtered.length && !error && <p>当前条件下暂无问题。</p>}
     {filtered.map(i => {
       const manual = i.source === 'manual';
+      const isStudentQuestion =
+        manual && (i.anchor?.authored_by_role === 'student' || i.events[0]?.role === 'student');
       const open = expanded === i.id;
       const message = messages[i.id] ?? '';
       const act = (action: IssueAction) => save(apiV2.issueEvent(workspace.id, i.id, version.id, version.run_id!, action, message));
@@ -156,7 +166,9 @@ export function IssuePanel({
       >
         <button className="issue-toggle" aria-expanded={open} onClick={() => setExpanded(open ? '' : i.id)}>
           <span className="issue-card-top">
-            <span className="issue-source">{manual ? '人工' : '自动'} · {i.category}</span>
+            <span className="issue-source">
+              {isStudentQuestion ? '学生提问' : manual ? '导师批注' : '自动检测'} · {i.category}
+            </span>
             <span>{statuses[i.status]} {i.remaining !== null && `· ${i.remaining} 项`}</span>
           </span>
           <span className="issue-title">{i.title}</span>

@@ -19,7 +19,7 @@ IR_PARAGRAPHS = "paper_ir_paragraphs"
 ARTIFACTS = "analysis_artifacts"
 RENDER_BLOCKS = "paper_render_blocks"
 IR_SUMMARY_FIELDS = ("page_count", "stats", "sections", "capabilities", "is_image_only_pdf")
-PREVIEW_FIELDS = ("index", "page_no", "section_key", "role", "text")
+PREVIEW_FIELDS = ("index", "page_no", "section_key", "role", "object_kind", "bbox", "text")
 BLOCK_KINDS = ("paragraph", "table", "figure", "formula")
 _HASH = re.compile(r"[0-9a-f]{64}")
 
@@ -121,6 +121,14 @@ class DocumentStore:
     def load_ir_summary(self, ir_doc_id):
         record = self._one(IR_HEADERS, {"_id": ir_doc_id}, tuple(f"header.{key}" for key in IR_SUMMARY_FIELDS))
         return record["header"] if record is not None else None
+
+    def load_page_setups(self, ir_doc_id):
+        if not ir_doc_id:
+            return []
+        record = self._one(IR_HEADERS, {"_id": ir_doc_id}, ("header.page_setups",))
+        if record is None:
+            return []
+        return list((record.get("header") or {}).get("page_setups") or [])
 
     def save_artifact(self, version_id, workspace_id, version_no, ir_doc_id, spec_snapshot_sha256, result, *, run_id=None):
         artifact_id = f"artifact:{version_id}" + (":v2" if ir_doc_id.endswith(":v2") else "")

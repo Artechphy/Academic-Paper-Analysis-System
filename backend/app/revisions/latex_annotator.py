@@ -167,6 +167,14 @@ def _page_overlay(annotations, layout):
     if not annotations:
         return ""
     scale, left, top, width, height = layout
+    count = len(annotations)
+    if count <= 4:
+        gap, min_h, font_cmd, title_limit, note_limit, inner_sep = _CARD_GAP, 19, r"\small", 32, 60, "2mm"
+    elif count <= 6:
+        gap, min_h, font_cmd, title_limit, note_limit, inner_sep = 38, 14, r"\footnotesize", 26, 52, "1.6mm"
+    else:
+        gap, min_h, font_cmd, title_limit, note_limit, inner_sep = 30, 11, r"\scriptsize", 24, 46, "1.3mm"
+
     targets = []
     for slot, item in enumerate(annotations):
         bbox = item.anchor.bbox
@@ -174,27 +182,34 @@ def _page_overlay(annotations, layout):
             x = left + min(width, max(0, pt_to_mm(bbox[2] * scale)))
             y = top + min(height, max(0, pt_to_mm((bbox[1] + bbox[3]) / 2 * scale)))
         else:
-            x, y = left + width - 1, 40 + slot * _CARD_GAP
+            x, y = left + width - 1, 22 + slot * gap
         targets.append((y, x, item))
     targets.sort(key=lambda target: target[0])
     cards, leaders = [], []
-    last = 12 - _CARD_GAP
+    last = 10 - gap
     for i, (y, x, item) in enumerate(targets):
-        upper = _PAPER_MM - 18 - (len(targets) - 1 - i) * _CARD_GAP
-        center = min(upper, max(last + _CARD_GAP, y))
+        upper = _PAPER_MM - 14 - (count - 1 - i) * gap
+        center = min(upper, max(last + gap, y))
         last = center
         entry = item.entry
-        label, color = ("FIXED", "green!55!black") if entry.status == "fixed" else (
-            ("WARN", "orange!90!black") if entry.severity == "warning" else ("ERROR", "red!70!black")
-        )
+        if entry.category == "student_question":
+            label, color = ("已解答", "green!55!black") if entry.status == "fixed" else ("学生提问", "violet!80!black")
+        elif entry.category == "manual_issue":
+            label, color = ("已处理", "green!55!black") if entry.status == "fixed" else ("导师批注", "teal!80!black")
+        elif entry.category == "discussion_comment":
+            label, color = ("协作讨论", "blue!75!black")
+        else:
+            label, color = ("FIXED", "green!55!black") if entry.status == "fixed" else (
+                ("WARN", "orange!90!black") if entry.severity == "warning" else ("ERROR", "red!70!black")
+            )
         cards.append(
-            rf"\node[anchor=west,align=left,text width=71mm,minimum height=19mm,inner sep=2mm,"
-            rf"rounded corners=2mm,draw={color},fill=white,text=black,font=\small] "
+            rf"\node[anchor=west,align=left,text width=71mm,minimum height={min_h}mm,inner sep={inner_sep},"
+            rf"rounded corners=1.8mm,draw={color},fill=white,text=black,font={font_cmd}] "
             rf"at ({_CARD_LEFT},{center:.2f}) {{\textcolor{{{color}}}{{\textbf{{{label}}}}} "
-            + latex_escape(entry.rule_name[:32]) + r"\\ " + latex_escape(entry.bubble_note[:60]) + "};"
+            + latex_escape(entry.rule_name[:title_limit]) + r"\\ " + latex_escape(entry.bubble_note[:note_limit]) + "};"
         )
         leaders.append(
-            rf"\draw[-{{Stealth[length=2mm]}},semithick,{color}] "
+            rf"\draw[-{{Stealth[length=1.8mm]}},semithick,{color}] "
             rf"({_CARD_LEFT},{center:.2f}) -- (212,{center:.2f}) -- ({x:.2f},{y:.2f});"
         )
     return (r"\begin{tikzpicture}[remember picture,overlay,x=1mm,y=-1mm]"
@@ -207,8 +222,23 @@ def _tex(pdf, rulebook, annotations, file_name, page_mode):
     for item in annotations:
         by_page[item.anchor.page].append(item)
     source_pages = sorted(by_page) if page_mode == "issues_only" else range(1, pdf.page_count + 1)
-    open_count = sum(entry.total_count for entry in rulebook if entry.status == "open")
-    fixed_count = sum(entry.original_count for entry in rulebook if entry.status == "fixed")
+    human_categories = {"manual_issue", "student_question", "discussion_comment"}
+    auto_entries = [entry for entry in rulebook if entry.category not in human_categories]
+    mentor_entries = [entry for entry in rulebook if entry.category == "manual_issue"]
+    student_entries = [entry for entry in rulebook if entry.category == "student_question"]
+    comment_entries = [entry for entry in rulebook if entry.category == "discussion_comment"]
+
+    open_count = sum(entry.total_count for entry in auto_entries if entry.status == "open")
+    fixed_count = sum(entry.original_count for entry in auto_entries if entry.status == "fixed")
+    summary_line = (
+        f"原文 {pdf.page_count} 页，附录 {len(source_pages)} 页，标注 {len(annotations)} 处。"
+        f"自动检测待处理 {open_count} 条，已修复 {fixed_count} 条。"
+    )
+    if mentor_entries or student_entries or comment_entries:
+        summary_line += (
+            f" 导师批注 {len(mentor_entries)} 条，学生提问 {len(student_entries)} 条"
+            + (f"，协作讨论 {len(comment_entries)} 条。" if comment_entries else "。")
+        )
     text = [
         r"\documentclass[11pt]{article}",
         r"\usepackage[paperwidth=297mm,paperheight=297mm,margin=18mm]{geometry}",
@@ -221,18 +251,28 @@ def _tex(pdf, rulebook, annotations, file_name, page_mode):
         r"\begin{document}",
         r"{\Huge 论文修订批注}\par\vspace{8mm}",
         r"{\Large " + latex_escape(file_name[:190]) + r"}\par\vspace{4mm}",
-        f"原文 {pdf.page_count} 页，附录 {len(source_pages)} 页，标注 {len(annotations)} 处。"
-        f"当前待处理 {open_count} 条，已修复 {fixed_count} 条。"
-        + r"\par\vspace{7mm}",
+        summary_line + r"\par\vspace{6mm}",
     ]
+    if mentor_entries or student_entries or comment_entries:
+        text.append(r"{\large\textbf{人工批注与师生问答摘要}}\par\vspace{2mm}")
+        for entry in (mentor_entries + student_entries + comment_entries)[:12]:
+            tag = "导师批注" if entry.category == "manual_issue" else (
+                "学生提问" if entry.category == "student_question" else "协作讨论"
+            )
+            page_hint = f"（P{entry.affected_pages[0]}）" if entry.affected_pages else ""
+            text.append(
+                r"\textbf{[" + tag + "] " + latex_escape(entry.rule_name[:42]) + page_hint + r"}："
+                + latex_escape(entry.bubble_note[:70]) + r"\par"
+            )
+        text.append(r"\vspace{4mm}")
     grouped = defaultdict(lambda: [0, 0])
-    for entry in rulebook:
+    for entry in auto_entries:
         stats = grouped[entry.rule_name]
         stats[0] += entry.total_count
         stats[1] += entry.original_count
     for name, (current, before) in list(grouped.items())[:22]:
         text.append(r"\textbf{" + latex_escape(name[:60]) + rf"}}\quad 原 {before} 条，现 {current} 条。\par")
-    if not grouped:
+    if not grouped and not (mentor_entries or student_entries or comment_entries):
         text.append(r"当前检测没有违规记录。\par")
     text.append(r"\clearpage")
     for page in source_pages:
@@ -250,7 +290,7 @@ def _tex(pdf, rulebook, annotations, file_name, page_mode):
 
 
 def compile_annotated_pdf(source_pdf, output_path, rulebook, *, file_name,
-                          page_mode="issues_only", paragraphs=()):
+                          page_mode="issues_only", paragraphs=(), dense=False):
     if page_mode not in {"issues_only", "full"}:
         raise ValueError("不支持的 PDF 导出模式。")
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -266,7 +306,11 @@ def compile_annotated_pdf(source_pdf, output_path, rulebook, *, file_name,
             if blank:
                 pdf.saveIncr()
             located = _locate(rulebook, pdf, paragraphs)
-            annotations = select_pdf_annotations(located)
+            annotations = (
+                select_pdf_annotations(located, max_per_page=8, max_total=240)
+                if dense
+                else select_pdf_annotations(located)
+            )
             template, expected = _tex(pdf, located, annotations, file_name, page_mode)
         (working / "annotation.tex").write_text(template, encoding="utf-8")
         command = [settings.xelatex_bin, "-interaction=nonstopmode", "-halt-on-error",

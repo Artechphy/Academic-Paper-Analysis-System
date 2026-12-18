@@ -4,9 +4,11 @@ import {
   BookOpen,
   ClipboardCheck,
   ClipboardList,
+  Download,
   FileText,
   Home,
   KeyRound,
+  Loader2,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -21,6 +23,7 @@ import {
 } from 'lucide-react';
 import { ApiError, apiV2, getStoredToken, setStoredToken } from './api/v2';
 import { subscribeWorkspaceEvents } from './api/workspaceStream';
+import { AnnotatedPreviewView } from './components/AnnotatedPreviewView';
 import { BlindRoundsDialog } from './components/BlindRoundsDialog';
 import { DocxAssistantDialog } from './components/DocxAssistantDialog';
 import { LoginView } from './components/LoginView';
@@ -85,6 +88,8 @@ export default function App() {
   const [authChecking, setAuthChecking] = useState(true);
 
   const [view, setView] = useState<ActiveView>('student-home');
+  const [workspaceModule, setWorkspaceModule] = useState<'report' | 'annotated'>('report');
+  const [annotatedSubMode, setAnnotatedSubMode] = useState<'annotated_pdf' | 'interactive'>('interactive');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
 
@@ -141,6 +146,8 @@ export default function App() {
     setActiveViolationId(null);
     setActiveIssueId(issueId ?? null);
     setIssueAnchor({ ...anchor });
+    setAnnotatedSubMode('interactive');
+    setWorkspaceModule('annotated');
     if (window.matchMedia('(max-width: 759px)').matches) setInspectorCollapsed(true);
   }
 
@@ -166,6 +173,7 @@ export default function App() {
     setIssueAnchor(null);
     setActiveIssueId(null);
     setActiveViolationId(id);
+    if (id !== null) setWorkspaceModule('report');
   }
 
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -205,12 +213,43 @@ export default function App() {
   const [dashboardRefreshTick, setDashboardRefreshTick] = useState(0);
   const [specDiffOpen, setSpecDiffOpen] = useState(false);
   const [docxAssistantOpen, setDocxAssistantOpen] = useState(false);
+  const [annotatedPageMode, setAnnotatedPageMode] = useState<'issues_only' | 'full'>('issues_only');
+  const [downloadingAnnotatedVersionId, setDownloadingAnnotatedVersionId] = useState<string | null>(null);
 
   const drawerRef = useRef<HTMLDialogElement>(null);
 
   const notify = useCallback((message: string) => {
     setToast(message);
   }, []);
+
+  const handleDownloadAnnotatedPdf = useCallback(
+    async (target: { id: string; version_no: number; file_name: string; run_id?: string | null }) => {
+      if (!activeWorkspaceId || downloadingAnnotatedVersionId !== null) return;
+      setDownloadingAnnotatedVersionId(target.id);
+      try {
+        const { blob, filename } = await apiV2.exportVersionAnnotatedPdf(activeWorkspaceId, target.id, {
+          pageMode: annotatedPageMode,
+          runId: target.run_id ?? undefined,
+        });
+        const stem = target.file_name.replace(/\.(docx|pdf)$/i, '');
+        const resolvedName = filename || `${stem}_v${target.version_no}_批注版.pdf`;
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = resolvedName;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        notify(`已下载 v${target.version_no} 批注版 PDF`);
+      } catch (err) {
+        notify(err instanceof ApiError ? err.message : `导出 v${target.version_no} 批注版 PDF 失败`);
+      } finally {
+        setDownloadingAnnotatedVersionId(null);
+      }
+    },
+    [activeWorkspaceId, annotatedPageMode, downloadingAnnotatedVersionId, notify],
+  );
 
   useEffect(() => {
     if (!toast) return;
@@ -942,23 +981,48 @@ export default function App() {
                     : v.verdict === 'fail'
                       ? 'warn'
                       : 'muted';
+              const isDownloadingThis = downloadingAnnotatedVersionId === v.id;
               return (
-                <button
-                  key={v.id}
-                  type="button"
-                  className="nav-item"
-                  data-active={selectedVersionId === v.id ? 'true' : undefined}
-                  onClick={() => {
-                    setSelectedVersionId(v.id);
-                    setActiveViolationId(null);
-                    drawerRef.current?.close();
-                  }}
-                >
-                  <span className="status-dot" data-tone={tone} />
-                  <span className="nav-item-text mono">
-                    v{v.version_no} · {v.file_name}
-                  </span>
-                </button>
+                <div key={v.id} className="version-nav-row">
+                  <button
+                    type="button"
+                    className="nav-item"
+                    data-active={selectedVersionId === v.id ? 'true' : undefined}
+                    onClick={() => {
+                      setSelectedVersionId(v.id);
+                      setActiveViolationId(null);
+                      drawerRef.current?.close();
+                    }}
+                  >
+                    <span className="status-dot" data-tone={tone} />
+                    <span className="nav-item-text mono">
+                      v{v.version_no} · {v.file_name}
+                    </span>
+                  </button>
+                  {user.role === 'student' && v.analysis_status === 'completed' && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label={`下载 v${v.version_no} 批注版 PDF`}
+                      title={`下载 v${v.version_no} 批注版 PDF`}
+                      disabled={downloadingAnnotatedVersionId !== null}
+                      onClick={() =>
+                        handleDownloadAnnotatedPdf({
+                          id: v.id,
+                          version_no: v.version_no,
+                          file_name: v.file_name,
+                          run_id: selectedVersionId === v.id ? versionDetail?.run_id : null,
+                        })
+                      }
+                    >
+                      {isDownloadingThis ? (
+                        <Loader2 size={14} strokeWidth={1.65} className="spin-icon" aria-hidden="true" />
+                      ) : (
+                        <Download size={14} strokeWidth={1.65} aria-hidden="true" />
+                      )}
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -1065,6 +1129,56 @@ export default function App() {
               </>
             )}
           </div>
+
+          {view === 'workspace-reader' && activeWorkspace && (
+            <div
+              className="topbar-module-tabs"
+              role="tablist"
+              aria-label="论文工作区模块切换"
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  const next = workspaceModule === 'report' ? 'annotated' : 'report';
+                  setWorkspaceModule(next);
+                  const el = document.getElementById(next === 'report' ? 'ws-tab-report' : 'ws-tab-annotated');
+                  el?.focus();
+                } else if (e.key === 'Home') {
+                  e.preventDefault();
+                  setWorkspaceModule('report');
+                  document.getElementById('ws-tab-report')?.focus();
+                } else if (e.key === 'End') {
+                  e.preventDefault();
+                  setWorkspaceModule('annotated');
+                  document.getElementById('ws-tab-annotated')?.focus();
+                }
+              }}
+            >
+              <button
+                id="ws-tab-report"
+                type="button"
+                role="tab"
+                className="topbar-tab"
+                aria-selected={workspaceModule === 'report'}
+                aria-controls="ws-panel-report"
+                tabIndex={workspaceModule === 'report' ? 0 : -1}
+                onClick={() => setWorkspaceModule('report')}
+              >
+                检测报告
+              </button>
+              <button
+                id="ws-tab-annotated"
+                type="button"
+                role="tab"
+                className="topbar-tab"
+                aria-selected={workspaceModule === 'annotated'}
+                aria-controls="ws-panel-annotated"
+                tabIndex={workspaceModule === 'annotated' ? 0 : -1}
+                onClick={() => setWorkspaceModule('annotated')}
+              >
+                批注版预览
+              </button>
+            </div>
+          )}
 
           <div className="topbar-right">
             {view === 'workspace-reader' && versionDetail && (
@@ -1181,7 +1295,10 @@ export default function App() {
           </div>
         </header>
 
-        <div className="doc-scroller scroller">
+        <div
+          className="doc-scroller scroller"
+          data-full-bleed={view === 'workspace-reader' && workspaceModule === 'annotated' ? 'true' : undefined}
+        >
           {(view === 'student-home' || view === 'mentor-home' || view === 'secretary-home') && (
             <RoleTodoHomeView
               role={user.role}
@@ -1205,57 +1322,100 @@ export default function App() {
             />
           )}
 
-          {view === 'workspace-reader' && activeWorkspace && (
-            <WorkspaceReaderView
-              workspace={activeWorkspace}
-              snapshot={activeSnapshot}
-              selectedVersionId={selectedVersionId}
-              versionDetail={versionDetail}
-              loadingVersion={loadingVersion}
-              realtimeState={realtimeState}
-              issueAnchor={issueAnchor}
-              onDraft={draftAt}
-              issues={workspaceIssues}
-              activeIssueId={activeIssueId}
-              onSelectIssue={handleSelectPdfIssue}
-              onIssueCreated={handlePdfIssueCreated}
-              canUpload={user.role === 'student'}
-              submissions={submissions}
-              workspaceReviews={workspaceReviews}
-              onOpenSubmit={() => setSubmitOpen(true)}
-              onOpenSpecDiff={() => setSpecDiffOpen(true)}
-              onOpenDocxAssistant={() => setDocxAssistantOpen(true)}
-              onNotify={notify}
-              onSelectRun={(id) => {
-                setIssueAnchor(null);
-                setDraftIndex(null);
-                setSelectedRunId(id);
-                setActiveViolationId(null);
-              }}
-              onRejudge={async (vid) => {
-                setUploading(true);
-                try {
-                  await apiV2.rejudgeVersion(activeWorkspace.id, vid);
-                  setSelectedRunId(null);
+          {view === 'workspace-reader' && activeWorkspace && workspaceModule === 'report' && (
+            <div id="ws-panel-report" role="tabpanel" aria-labelledby="ws-tab-report">
+              <WorkspaceReaderView
+                workspace={activeWorkspace}
+                task={tasks.find((t) => t.id === activeWorkspace.task_id) ?? null}
+                snapshot={activeSnapshot}
+                selectedVersionId={selectedVersionId}
+                versionDetail={versionDetail}
+                loadingVersion={loadingVersion}
+                realtimeState={realtimeState}
+                issueAnchor={issueAnchor}
+                issues={workspaceIssues}
+                canUpload={user.role === 'student'}
+                submissions={submissions}
+                workspaceReviews={workspaceReviews}
+                onOpenSubmit={() => setSubmitOpen(true)}
+                onOpenSpecDiff={() => setSpecDiffOpen(true)}
+                onOpenDocxAssistant={() => setDocxAssistantOpen(true)}
+                onOpenAnnotatedPreview={() => {
+                  setAnnotatedSubMode('annotated_pdf');
+                  setWorkspaceModule('annotated');
+                }}
+                onOpenInteractiveReader={() => {
+                  setAnnotatedSubMode('interactive');
+                  setWorkspaceModule('annotated');
+                }}
+                onSelectIssue={handleSelectPdfIssue}
+                onIssueCreated={handlePdfIssueCreated}
+                onNotify={notify}
+                onSelectRun={(id) => {
+                  setIssueAnchor(null);
+                  setDraftIndex(null);
+                  setSelectedRunId(id);
                   setActiveViolationId(null);
-                  setRunRefresh((n) => n + 1);
-                  notify('已按当前规范重判，论文版本不变');
-                } catch (err) {
-                  notify(err instanceof ApiError ? err.message : '重判失败');
-                } finally {
-                  setUploading(false);
-                }
-              }}
-              onSelectVersion={(vid) => {
-                setSelectedVersionId(vid);
-                setActiveViolationId(null);
-              }}
-              onOpenUpload={() => setUploadOpen(true)}
-              onReanalyze={(id) => handleUploadVersion(undefined, id)}
-              reanalyzing={uploading}
-              activeViolationId={activeViolationId}
-              onSelectViolation={selectViolation}
-            />
+                }}
+                onRejudge={async (vid) => {
+                  setUploading(true);
+                  try {
+                    await apiV2.rejudgeVersion(activeWorkspace.id, vid);
+                    setSelectedRunId(null);
+                    setActiveViolationId(null);
+                    setRunRefresh((n) => n + 1);
+                    notify('已按当前规范重判，论文版本不变');
+                  } catch (err) {
+                    notify(err instanceof ApiError ? err.message : '重判失败');
+                  } finally {
+                    setUploading(false);
+                  }
+                }}
+                onSelectVersion={(vid) => {
+                  setSelectedVersionId(vid);
+                  setActiveViolationId(null);
+                }}
+                onOpenUpload={() => setUploadOpen(true)}
+                onReanalyze={(id) => handleUploadVersion(undefined, id)}
+                reanalyzing={uploading}
+                activeViolationId={activeViolationId}
+                onSelectViolation={selectViolation}
+              />
+            </div>
+          )}
+
+          {view === 'workspace-reader' && activeWorkspace && workspaceModule === 'annotated' && (
+            <div
+              id="ws-panel-annotated"
+              role="tabpanel"
+              aria-labelledby="ws-tab-annotated"
+              className="annotated-tabpanel"
+            >
+              <AnnotatedPreviewView
+                workspace={activeWorkspace}
+                selectedVersionId={selectedVersionId}
+                versionDetail={versionDetail}
+                loadingVersion={loadingVersion}
+                canUpload={user.role === 'student'}
+                issues={workspaceIssues}
+                activeIssueId={activeIssueId}
+                issueAnchor={issueAnchor}
+                annotatedPageMode={annotatedPageMode}
+                onChangeAnnotatedPageMode={setAnnotatedPageMode}
+                subMode={annotatedSubMode}
+                onChangeSubMode={setAnnotatedSubMode}
+                downloadingAnnotatedVersionId={downloadingAnnotatedVersionId}
+                onDownloadAnnotatedPdf={handleDownloadAnnotatedPdf}
+                onSelectVersion={(vid) => {
+                  setSelectedVersionId(vid);
+                  setActiveViolationId(null);
+                }}
+                onOpenUpload={() => setUploadOpen(true)}
+                onSelectIssue={handleSelectPdfIssue}
+                onIssueCreated={handlePdfIssueCreated}
+                onNotify={notify}
+              />
+            </div>
           )}
 
           {view === 'mentor-classes' && (

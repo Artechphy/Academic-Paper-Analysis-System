@@ -264,7 +264,10 @@ def test_analyze_and_parse_error(s0_client, s0_db, tmp_path):
         assert (good["verdict"], good["analysis_status"]) == (verdict, "completed")
         assert bool(good["violations"]) == bool(good["rulebook_summary"]) == (verdict == "fail")
         assert any(paragraph["is_heading"] for paragraph in good["paragraphs"])
-        assert set(good["paragraphs"][0]) == {"index", "section", "page_no", "text", "is_heading", "heading_level"}
+        assert set(good["paragraphs"][0]) == {
+            "index", "section", "page_no", "text", "is_heading", "heading_level",
+            "role", "object_kind", "annotatable", "normalized_bbox",
+        }
         assert good["ir_summary"]
     retained_url = f"{API}/workspaces/{workspace['id']}/versions/{good['id']}"
     for index, ext in enumerate(("docx", "pdf"), 4):

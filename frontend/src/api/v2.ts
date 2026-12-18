@@ -262,8 +262,129 @@ export const apiV2 = {
       method: 'POST', body: JSON.stringify(data),
     });
   },
+  createQuestion(workspaceId: string, data: CreateIssuePayload) {
+    return request<WorkspaceIssue>(`/workspaces/${workspaceId}/questions`, {
+      method: 'POST', body: JSON.stringify(data),
+    });
+  },
   sourcePdfUrl(workspaceId: string, versionId: string) {
     return `/api/v2/workspaces/${workspaceId}/versions/${versionId}/source-pdf`;
+  },
+  async exportVersionAnnotatedPdf(
+    workspaceId: string,
+    versionId: string,
+    options: {
+      pageMode?: 'issues_only' | 'full';
+      runId?: string | null;
+      signal?: AbortSignal;
+      onStatus?: (status: 'queued' | 'running') => void;
+    } = {},
+  ): Promise<{ blob: Blob; filename: string | null }> {
+    const parseFilename = (res: Response): string | null => {
+      const disposition = res.headers.get('Content-Disposition') ?? '';
+      const utf8Match = disposition.match(/filename\*=UTF-8''([^;]+)/i);
+      if (utf8Match?.[1]) {
+        try {
+          return decodeURIComponent(utf8Match[1]);
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    };
+
+    const sleepWithSignal = (ms: number, signal?: AbortSignal) =>
+      new Promise<void>((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        const timer = window.setTimeout(() => {
+          signal?.removeEventListener('abort', onAbort);
+          resolve();
+        }, ms);
+        const onAbort = () => {
+          window.clearTimeout(timer);
+          reject(new DOMException('Aborted', 'AbortError'));
+        };
+        signal?.addEventListener('abort', onAbort, { once: true });
+      });
+
+    const query = options.runId ? `?run_id=${encodeURIComponent(options.runId)}` : '';
+    const baseUrl = `/api/v2/workspaces/${workspaceId}/versions/${versionId}/annotated-pdf`;
+    const response = await fetch(`${baseUrl}${query}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${getStoredToken()}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ page_mode: options.pageMode ?? 'issues_only' }),
+      signal: options.signal,
+    });
+
+    if (response.status === 200) {
+      return { blob: await response.blob(), filename: parseFilename(response) };
+    }
+
+    if (response.status === 202) {
+      const queued = (await response.json()) as {
+        job_id: string;
+        status: 'queued' | 'running' | 'completed' | 'failed';
+        export_name?: string;
+      };
+      options.onStatus?.(queued.status === 'running' ? 'running' : 'queued');
+      const jobUrl = `${baseUrl}/jobs/${encodeURIComponent(queued.job_id)}`;
+      const maxAttempts = 200;
+      for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+        await sleepWithSignal(600, options.signal);
+        const statusRes = await fetch(jobUrl, {
+          headers: { Authorization: `Bearer ${getStoredToken()}` },
+          signal: options.signal,
+        });
+        if (!statusRes.ok) {
+          let detail = `查询批注版导出进度失败 (${statusRes.status})`;
+          try {
+            const parsed = (await statusRes.json()) as { detail?: string };
+            if (parsed.detail) detail = parsed.detail;
+          } catch {
+            // ignore
+          }
+          throw new ApiError(statusRes.status, detail);
+        }
+        const jobState = (await statusRes.json()) as {
+          status: 'queued' | 'running' | 'completed' | 'failed';
+          error?: string | null;
+          export_name?: string;
+        };
+        if (jobState.status === 'completed') {
+          const dlRes = await fetch(`${jobUrl}/download`, {
+            headers: { Authorization: `Bearer ${getStoredToken()}` },
+            signal: options.signal,
+          });
+          if (!dlRes.ok) {
+            throw new ApiError(dlRes.status, `下载批注版 PDF 失败 (${dlRes.status})`);
+          }
+          return {
+            blob: await dlRes.blob(),
+            filename: parseFilename(dlRes) ?? jobState.export_name ?? queued.export_name ?? null,
+          };
+        }
+        if (jobState.status === 'failed') {
+          throw new ApiError(409, jobState.error || '批注版 PDF 生成失败');
+        }
+        options.onStatus?.(jobState.status);
+      }
+      throw new ApiError(504, '批注版 PDF 生成超时，请稍后重试');
+    }
+
+    let detail = `导出批注版 PDF 失败 (${response.status})`;
+    try {
+      const parsed = (await response.json()) as { detail?: string };
+      if (parsed.detail) detail = parsed.detail;
+    } catch {
+      // ignore non-JSON error body
+    }
+    throw new ApiError(response.status, detail);
   },
   workspaceEventsUrl(workspaceId: string) {
     return `/api/v2/workspaces/${workspaceId}/events/stream`;

@@ -733,3 +733,189 @@ def test_docx_assistant_isolated_student_only(s4_runtime, tmp_path):
     _json(client.post(f"/api/v2/workspaces/{ws1['id']}/versions/{v3_pdf['version_id']}/docx-assistant", headers=stu1), 409)
 
 
+def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkeypatch):
+    """Students can download annotated PDFs directly for every completed DOCX and PDF version."""
+    from urllib.parse import unquote
+    from app.modules.workspaces import annotated_export
+    from tests.fixtures_generator import make_fjnu_pdf
+
+    client, _, _ = s4_runtime
+    ctx = _setup_two_student_task(client)
+    sec, mentor, stu1, stu2 = ctx["sec"], ctx["mentor"], ctx["stu1"], ctx["stu2"]
+    ws1 = ctx["ws1"]
+
+    v1_docx = _upload(client, stu1, ws1, "20220101_v1.docx", _sample_docx("第一版需要批注的正文段落。"))
+    v1_detail = _completed(client, stu1, _version_url(ws1, v1_docx))
+    v2_pdf = _upload(client, stu1, ws1, "20220101_v2.pdf", make_fjnu_pdf(tmp_path).read_bytes())
+    v2_detail = _completed(client, stu1, _version_url(ws1, v2_pdf))
+
+    # Mentor adds a manual pdf_bbox issue on v2 so we verify it is merged into v2's annotated PDF
+    _json(
+        client.post(
+            f"/api/v2/workspaces/{ws1['id']}/issues",
+            headers=mentor,
+            json={
+                "version_id": v2_pdf["version_id"],
+                "run_id": v2_detail["run_id"],
+                "anchor_kind": "pdf_bbox",
+                "page": 1,
+                "bbox": {"x0": 0.1, "y0": 0.2, "x1": 0.6, "y1": 0.3},
+                "category": "逻辑",
+                "title": "摘要结论需补充数据",
+                "body": "请在摘要中补充实验对比数据。",
+            },
+        ),
+        201,
+    )
+
+    # Student posts a student question on v2 via /questions (and mentor is forbidden on /questions)
+    _json(
+        client.post(
+            f"/api/v2/workspaces/{ws1['id']}/questions",
+            headers=mentor,
+            json={
+                "version_id": v2_pdf["version_id"],
+                "run_id": v2_detail["run_id"],
+                "anchor_kind": "pdf_bbox",
+                "page": 1,
+                "bbox": {"x0": 0.15, "y0": 0.45, "x1": 0.65, "y1": 0.55},
+                "category": "方法",
+                "title": "请问这里需要加消融实验表吗",
+                "body": "老师，这一节的对比表格是否需要再拆出一个消融表？",
+            },
+        ),
+        403,
+    )
+    stu_q = _json(
+        client.post(
+            f"/api/v2/workspaces/{ws1['id']}/questions",
+            headers=stu1,
+            json={
+                "version_id": v2_pdf["version_id"],
+                "run_id": v2_detail["run_id"],
+                "anchor_kind": "pdf_bbox",
+                "page": 1,
+                "bbox": {"x0": 0.15, "y0": 0.45, "x1": 0.65, "y1": 0.55},
+                "category": "方法",
+                "title": "请问这里需要加消融实验表吗",
+                "body": "老师，这一节的对比表格是否需要再拆出一个消融表？",
+            },
+        ),
+        201,
+    )
+    assert stu_q["anchor"]["authored_by_role"] == "student"
+
+    compile_calls = []
+    converted_pdf = tmp_path / "converted_v1.pdf"
+    converted_pdf.write_bytes(make_fjnu_pdf(tmp_path / "conv").read_bytes())
+
+    def fake_convert_docx(docx_path, cache_dir):
+        return converted_pdf
+
+    def fake_compile(source_pdf, output_path, rulebook, *, file_name, page_mode="issues_only", paragraphs=(), dense=False):
+        compile_calls.append(
+            {
+                "source_pdf": str(source_pdf),
+                "file_name": file_name,
+                "page_mode": page_mode,
+                "dense": dense,
+                "rule_codes": [e.rule_code for e in rulebook],
+                "categories": [e.category for e in rulebook],
+                "paragraphs_count": len(paragraphs),
+            }
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(f"%PDF-1.4\n%{file_name}:{page_mode}\n".encode("utf-8"))
+        return 2
+
+    monkeypatch.setattr(annotated_export, "convert_docx_to_pdf", fake_convert_docx)
+    monkeypatch.setattr(annotated_export, "compile_annotated_pdf", fake_compile)
+
+    v1_url = f"/api/v2/workspaces/{ws1['id']}/versions/{v1_docx['version_id']}/annotated-pdf"
+    v2_url = f"/api/v2/workspaces/{ws1['id']}/versions/{v2_pdf['version_id']}/annotated-pdf"
+
+    # Auth isolation: unauthenticated 401, other student & secretary 403
+    _json(client.post(v1_url), 401)
+    _json(client.post(v1_url, headers=stu2), 403)
+    _json(client.post(v1_url, headers=sec), 403)
+
+    def _export_and_wait(url: str, headers: dict[str, str], page_mode: str):
+        import time as _time
+        res = client.post(url, headers=headers, json={"page_mode": page_mode})
+        if res.status_code == 200:
+            return res, False
+        assert res.status_code == 202, res.text
+        job = res.json()
+        job_id = job["job_id"]
+        poll_url = f"{url}/jobs/{job_id}"
+        for _ in range(80):
+            status_res = client.get(poll_url, headers=headers)
+            assert status_res.status_code == 200
+            body = status_res.json()
+            if body["status"] == "completed":
+                dl = client.get(f"{poll_url}/download", headers=headers)
+                assert dl.status_code == 200
+                return dl, True
+            assert body["status"] != "failed", body
+            _time.sleep(0.05)
+        raise AssertionError("Annotated PDF export job timed out")
+
+    # Export v1 (DOCX) annotated PDF -> cache miss returns 202 async job, then completes
+    res_v1, was_async_v1 = _export_and_wait(v1_url, stu1, "issues_only")
+    assert was_async_v1 is True
+    assert res_v1.headers["content-type"] == "application/pdf"
+    assert "20220101_v1_v1_批注版.pdf" in unquote(res_v1.headers["content-disposition"])
+    assert res_v1.content.startswith(b"%PDF-1.4")
+    assert len(compile_calls) == 1
+    assert compile_calls[0]["page_mode"] == "issues_only"
+    assert compile_calls[0]["dense"] is True
+    assert "manual_issue" not in compile_calls[0]["categories"]
+    assert "student_question" not in compile_calls[0]["categories"]
+
+    # Second identical request hits cache and returns 200 immediately without re-compiling
+    res_v1_cached, was_async_cached = _export_and_wait(v1_url, stu1, "issues_only")
+    assert was_async_cached is False
+    assert res_v1_cached.status_code == 200
+    assert res_v1_cached.content == res_v1.content
+    assert len(compile_calls) == 1
+
+    # Export v2 (PDF) in full mode includes BOTH mentor manual_issue AND student_question annotations
+    res_v2, was_async_v2 = _export_and_wait(v2_url, stu1, "full")
+    assert was_async_v2 is True
+    assert "20220101_v2_v2_批注版.pdf" in unquote(res_v2.headers["content-disposition"])
+    assert len(compile_calls) == 2
+    assert compile_calls[1]["page_mode"] == "full"
+    assert compile_calls[1]["dense"] is True
+    assert "manual_issue" in compile_calls[1]["categories"]
+    assert "student_question" in compile_calls[1]["categories"]
+    assert res_v1.content != res_v2.content
+
+
+def test_annotated_export_lru_and_source_pdf_verify_cache(tmp_path):
+    """LRU cache evicts oldest PDFs by mtime when exceeding cap, preserving protected files."""
+    import os
+    from app.modules.workspaces.annotated_export import enforce_cache_lru
+
+    d1 = tmp_path / "version-annotated-cache"
+    d2 = tmp_path / "pdf-cache"
+    d1.mkdir()
+    d2.mkdir()
+
+    old_f = d1 / "old.pdf"
+    mid_f = d2 / "mid.pdf"
+    new_f = d1 / "new.pdf"
+    old_f.write_bytes(b"A" * 100)
+    mid_f.write_bytes(b"B" * 100)
+    new_f.write_bytes(b"C" * 100)
+    os.utime(old_f, (1000, 1000))
+    os.utime(mid_f, (2000, 2000))
+    os.utime(new_f, (3000, 3000))
+
+    evicted = enforce_cache_lru((d1, d2), max_bytes=180, keep_paths={new_f})
+    assert evicted == 2
+    assert not old_f.exists()
+    assert not mid_f.exists()
+    assert new_f.exists()
+
+
+

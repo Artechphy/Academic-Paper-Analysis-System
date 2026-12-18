@@ -540,7 +540,8 @@ def test_offline_document_store_lossless_projections_and_replay():
     stored = store.load_ir(first)
     assert stored["paragraphs"] == raw["paragraphs"]
     assert store.load_paragraphs_preview(first) == [{"index": 0, "page_no": 1, "section_key": None,
-                                                     "role": "other", "text": "a\x00b"}]
+                                                     "role": "other", "object_kind": None, "bbox": None,
+                                                     "text": "a\x00b"}]
     assert store.load_ir_summary(first)["page_count"] == 1
     changed = raw | {"paragraphs": [raw["paragraphs"][0] | {"text": "changed"}]}
     with pytest.raises(DocumentStoreError, match="Immutable"):

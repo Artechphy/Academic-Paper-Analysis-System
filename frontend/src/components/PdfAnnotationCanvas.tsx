@@ -14,6 +14,7 @@ import {
   Loader2,
   MessageSquarePlus,
   MousePointer2,
+  Plus,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ import {
   type RenderTask,
 } from 'pdfjs-dist';
 import { ApiError, apiV2, getStoredToken } from '../api/v2';
+import { InlineAnnotationBubble } from './InlineAnnotationBubble';
 import { ModalDialog } from './ModalDialog';
 import type {
   IssueAnchor,
@@ -41,11 +43,19 @@ GlobalWorkerOptions.workerSrc = new URL(
 interface PdfOverlayItem {
   id: string;
   issue: WorkspaceIssue;
-  track: 'auto' | 'manual';
+  track: 'auto' | 'manual' | 'student';
   page: number;
   bbox: NormalizedBbox;
   quads: [number, number, number, number][];
   title: string;
+}
+
+interface PdfParagraphPin {
+  index: number;
+  pageNo: number;
+  text: string;
+  bbox: NormalizedBbox;
+  triggerTopPct: number;
 }
 
 interface PendingDraft {
@@ -61,6 +71,7 @@ interface PdfAnnotationCanvasProps {
   version: VersionDetail;
   issues: WorkspaceIssue[];
   canAnnotate: boolean;
+  actorRole?: 'student' | 'mentor';
   activeIssueId: string | null;
   focusAnchor: IssueAnchor | null;
   onSelectIssue: (issue: WorkspaceIssue) => void;
@@ -101,10 +112,21 @@ function PdfPageSlot({
   aspectRatio,
   shouldRender,
   overlays,
+  paragraphs,
+  workspaceId,
+  versionId,
+  versionNo,
+  runId,
+  actorRole,
   activeIssueId,
+  activeBubbleParaIndex,
   boxMode,
   canAnnotate,
   onSelectIssue,
+  onOpenBubble,
+  onCloseBubble,
+  onIssueCreated,
+  onNotify,
   onBoxDraft,
   onTextSelection,
   onRegisterNode,
@@ -115,10 +137,21 @@ function PdfPageSlot({
   aspectRatio: number;
   shouldRender: boolean;
   overlays: PdfOverlayItem[];
+  paragraphs: PdfParagraphPin[];
+  workspaceId: string;
+  versionId: string;
+  versionNo: number;
+  runId: string | null;
+  actorRole: 'student' | 'mentor';
   activeIssueId: string | null;
+  activeBubbleParaIndex: number | null;
   boxMode: boolean;
   canAnnotate: boolean;
   onSelectIssue: (issue: WorkspaceIssue) => void;
+  onOpenBubble: (paraIndex: number) => void;
+  onCloseBubble: () => void;
+  onIssueCreated: (issue: WorkspaceIssue) => void;
+  onNotify: (msg: string) => void;
   onBoxDraft: (page: number, bbox: NormalizedBbox) => void;
   onTextSelection: (
     page: number,
@@ -132,6 +165,7 @@ function PdfPageSlot({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
   const [rendered, setRendered] = useState(false);
+  const [hoveredParaIndex, setHoveredParaIndex] = useState<number | null>(null);
   const dragRef = useRef<{ startX: number; startY: number } | null>(null);
   const [dragBox, setDragBox] = useState<{
     startX: number;
@@ -328,12 +362,20 @@ function PdfPageSlot({
       }
     : null;
 
+  const activePin =
+    activeBubbleParaIndex !== null
+      ? paragraphs.find((pin) => pin.index === activeBubbleParaIndex) ?? null
+      : null;
+  const highlightedPin =
+    activePin ?? (hoveredParaIndex !== null ? paragraphs.find((pin) => pin.index === hoveredParaIndex) ?? null : null);
+
   return (
     <div
       ref={slotRef}
       className="pdf-page-slot"
       data-pdf-page={pageNo}
       data-pdf-rendered={shouldRender && rendered ? 'true' : 'false'}
+      data-has-bubble={activePin ? 'true' : undefined}
       style={{
         width: `${width}px`,
         height: `${height}px`,
@@ -350,6 +392,18 @@ function PdfPageSlot({
             data-box-mode={boxMode ? 'true' : undefined}
           />
           <div className="pdf-overlay-layer" aria-label={`第 ${pageNo} 页批注叠加层`}>
+            {highlightedPin && (
+              <div
+                className="pdf-para-hover-box"
+                data-role={actorRole}
+                style={{
+                  left: `${highlightedPin.bbox.x0 * 100}%`,
+                  top: `${highlightedPin.bbox.y0 * 100}%`,
+                  width: `${(highlightedPin.bbox.x1 - highlightedPin.bbox.x0) * 100}%`,
+                  height: `${(highlightedPin.bbox.y1 - highlightedPin.bbox.y0) * 100}%`,
+                }}
+              />
+            )}
             {overlays.map((item) => {
               const active = item.id === activeIssueId;
               return (
@@ -360,7 +414,9 @@ function PdfPageSlot({
                   data-track={item.track}
                   data-active={active ? 'true' : undefined}
                   data-issue-id={item.id}
-                  aria-label={`${item.track === 'manual' ? '人工批注' : '自动违规'}：${item.title}`}
+                  aria-label={`${
+                    item.track === 'student' ? '学生提问' : item.track === 'manual' ? '导师批注' : '自动违规'
+                  }：${item.title}`}
                   title={item.title}
                   style={{
                     left: `${item.bbox.x0 * 100}%`,
@@ -375,6 +431,68 @@ function PdfPageSlot({
                 />
               );
             })}
+            {canAnnotate && !boxMode && runId && paragraphs.length > 0 && (
+              <div className="pdf-para-triggers" aria-label={`第 ${pageNo} 页段落快捷批注`}>
+                {paragraphs.map((pin) => {
+                  const isOpen = activeBubbleParaIndex === pin.index;
+                  return (
+                    <button
+                      key={pin.index}
+                      type="button"
+                      className="pdf-para-plus-btn"
+                      data-role={actorRole}
+                      data-active={isOpen ? 'true' : undefined}
+                      aria-label={
+                        actorRole === 'student'
+                          ? `针对第 ${pageNo} 页本段向导师提问：${pin.text.slice(0, 20)}`
+                          : `针对第 ${pageNo} 页本段新增批注：${pin.text.slice(0, 20)}`
+                      }
+                      title={actorRole === 'student' ? '点击针对本段向导师提问' : '点击针对本段新增批注'}
+                      style={{ top: `${pin.triggerTopPct}%` }}
+                      onMouseEnter={() => setHoveredParaIndex(pin.index)}
+                      onMouseLeave={() => setHoveredParaIndex((cur) => (cur === pin.index ? null : cur))}
+                      onFocus={() => setHoveredParaIndex(pin.index)}
+                      onBlur={() => setHoveredParaIndex((cur) => (cur === pin.index ? null : cur))}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (isOpen) onCloseBubble();
+                        else onOpenBubble(pin.index);
+                      }}
+                    >
+                      <Plus size={13} strokeWidth={2.2} aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {activePin && runId && (
+              <div
+                className="pdf-inline-bubble-anchor"
+                style={
+                  activePin.triggerTopPct > 58
+                    ? { bottom: `${Math.max(4, 100 - activePin.triggerTopPct - 2)}%` }
+                    : { top: `${Math.max(2, activePin.triggerTopPct - 1)}%` }
+                }
+              >
+                <InlineAnnotationBubble
+                  workspaceId={workspaceId}
+                  versionId={versionId}
+                  versionNo={versionNo}
+                  runId={runId}
+                  actorRole={actorRole}
+                  flipUp={activePin.triggerTopPct > 58}
+                  target={{
+                    paragraphIndex: activePin.index,
+                    pageNo: activePin.pageNo,
+                    text: activePin.text,
+                    bbox: activePin.bbox,
+                  }}
+                  onCreated={onIssueCreated}
+                  onClose={onCloseBubble}
+                  onNotify={onNotify}
+                />
+              </div>
+            )}
             {boxMode && canAnnotate && (
               <div
                 className="pdf-draw-capture"
@@ -400,12 +518,14 @@ export function PdfAnnotationCanvas({
   version,
   issues,
   canAnnotate,
+  actorRole = 'mentor',
   activeIssueId,
   focusAnchor,
   onSelectIssue,
   onIssueCreated,
   onNotify,
 }: PdfAnnotationCanvasProps) {
+  const isStudent = actorRole === 'student';
   const stageRef = useRef<HTMLDivElement | null>(null);
   const pageNodesRef = useRef<Map<number, HTMLDivElement>>(new Map());
   const observerRef = useRef<IntersectionObserver | null>(null);
@@ -423,6 +543,7 @@ export function PdfAnnotationCanvas({
   const [focusPage, setFocusPage] = useState<number>(1);
 
   const [selectionHint, setSelectionHint] = useState<PendingDraft | null>(null);
+  const [activeBubbleParaIndex, setActiveBubbleParaIndex] = useState<number | null>(null);
   const [draft, setDraft] = useState<PendingDraft | null>(null);
   const [draftCategory, setDraftCategory] = useState<string>('内容');
   const [draftTitle, setDraftTitle] = useState<string>('');
@@ -588,11 +709,14 @@ export function PdfAnnotationCanvas({
         box = anchor.normalized_bbox;
       }
       if (!box) continue;
+      const isStudentQ =
+        issue.source === 'manual' &&
+        (anchor.authored_by_role === 'student' || issue.events[0]?.role === 'student');
       const list = byPage.get(anchor.page) ?? [];
       list.push({
         id: issue.id,
         issue,
-        track: issue.source === 'manual' ? 'manual' : 'auto',
+        track: isStudentQ ? 'student' : issue.source === 'manual' ? 'manual' : 'auto',
         page: anchor.page,
         bbox: box,
         quads: Array.isArray(anchor.quads) ? anchor.quads : [],
@@ -602,6 +726,35 @@ export function PdfAnnotationCanvas({
     }
     return byPage;
   }, [issues, version.id]);
+
+  // Whole-paragraph right-margin triggers (excluding TOC, page numbers, and non-paragraph noise).
+  const paragraphsByPage = useMemo(() => {
+    const raw = new Map<number, { index: number; pageNo: number; text: string; bbox: NormalizedBbox }[]>();
+    for (const p of version.paragraphs) {
+      if (p.annotatable === false || !p.page_no || !isNormalizedBbox(p.normalized_bbox)) continue;
+      const list = raw.get(p.page_no) ?? [];
+      list.push({ index: p.index, pageNo: p.page_no, text: p.text, bbox: p.normalized_bbox });
+      raw.set(p.page_no, list);
+    }
+    const result = new Map<number, PdfParagraphPin[]>();
+    for (const [pageNo, items] of raw.entries()) {
+      items.sort((a, b) => a.bbox.y0 - b.bbox.y0);
+      const pins: PdfParagraphPin[] = [];
+      let lastTop = -4;
+      for (const item of items) {
+        const naturalTop = Math.min(94, Math.max(2, item.bbox.y0 * 100));
+        const triggerTopPct = Math.min(95, Math.max(naturalTop, lastTop + 3.2));
+        lastTop = triggerTopPct;
+        pins.push({ ...item, triggerTopPct });
+      }
+      result.set(pageNo, pins);
+    }
+    return result;
+  }, [version.paragraphs]);
+
+  useEffect(() => {
+    setActiveBubbleParaIndex(null);
+  }, [version.id, boxMode]);
 
   const mountedSet = useMemo(() => {
     if (pageCount <= 0) return new Set<number>();
@@ -620,7 +773,8 @@ export function PdfAnnotationCanvas({
 
   const pageParagraphs = useMemo(() => {
     if (!draft) return [];
-    return version.paragraphs.filter((p) => p.page_no === draft.page);
+    const filtered = version.paragraphs.filter((p) => p.page_no === draft.page && p.annotatable !== false);
+    return filtered.length > 0 ? filtered : version.paragraphs.filter((p) => p.page_no === draft.page);
   }, [draft, version.paragraphs]);
 
   const openDraftDialog = useCallback(
@@ -673,8 +827,8 @@ export function PdfAnnotationCanvas({
     setSubmitting(true);
     setSubmitError('');
     try {
-      const created = await apiV2.createIssue(workspaceId, {
-        anchor_kind: 'pdf_bbox',
+      const payload = {
+        anchor_kind: 'pdf_bbox' as const,
         version_id: version.id,
         run_id: version.run_id,
         page: draft.page,
@@ -685,13 +839,26 @@ export function PdfAnnotationCanvas({
         category: draftCategory,
         title: draftTitle.trim(),
         body: draftBody.trim(),
-      });
+      };
+      const created = isStudent
+        ? await apiV2.createQuestion(workspaceId, payload)
+        : await apiV2.createIssue(workspaceId, payload);
       setDraft(null);
       setBoxMode(false);
       onIssueCreated(created);
-      onNotify(`已在第 ${draft.page} 页创建 PDF 坐标批注`);
+      onNotify(
+        isStudent
+          ? `已在第 ${draft.page} 页提交提问，并自动同步至批注版 PDF`
+          : `已在第 ${draft.page} 页创建 PDF 坐标批注`,
+      );
     } catch (err) {
-      setSubmitError(err instanceof ApiError ? err.message : '创建 PDF 批注失败，请重试');
+      setSubmitError(
+        err instanceof ApiError
+          ? err.message
+          : isStudent
+            ? '提交提问失败，请重试'
+            : '创建 PDF 批注失败，请重试',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -775,7 +942,7 @@ export function PdfAnnotationCanvas({
               }}
             >
               {boxMode ? <Crosshair size={12} strokeWidth={1.65} /> : <MousePointer2 size={12} strokeWidth={1.65} />}
-              <span>{boxMode ? '退出框选' : '框选建批注'}</span>
+              <span>{boxMode ? '退出框选' : isStudent ? '框选向导师提问' : '框选建批注'}</span>
             </button>
           )}
         </div>
@@ -794,7 +961,7 @@ export function PdfAnnotationCanvas({
               onClick={() => openDraftDialog(selectionHint)}
             >
               <MessageSquarePlus size={12} strokeWidth={1.65} />
-              <span>新建坐标批注</span>
+              <span>{isStudent ? '针对选区提问' : '新建坐标批注'}</span>
             </button>
             <button
               type="button"
@@ -827,10 +994,24 @@ export function PdfAnnotationCanvas({
               aspectRatio={aspectRatio}
               shouldRender={mountedSet.has(pageNo)}
               overlays={overlaysByPage.get(pageNo) ?? []}
+              paragraphs={paragraphsByPage.get(pageNo) ?? []}
+              workspaceId={workspaceId}
+              versionId={version.id}
+              versionNo={version.version_no}
+              runId={version.run_id}
+              actorRole={actorRole}
               activeIssueId={activeIssueId}
+              activeBubbleParaIndex={activeBubbleParaIndex}
               boxMode={boxMode}
               canAnnotate={canAnnotate}
               onSelectIssue={onSelectIssue}
+              onOpenBubble={(idx) => {
+                setSelectionHint(null);
+                setActiveBubbleParaIndex(idx);
+              }}
+              onCloseBubble={() => setActiveBubbleParaIndex(null)}
+              onIssueCreated={onIssueCreated}
+              onNotify={onNotify}
               onBoxDraft={handleBoxDraft}
               onTextSelection={handleTextSelection}
               onRegisterNode={registerPageNode}
@@ -841,7 +1022,15 @@ export function PdfAnnotationCanvas({
 
       <ModalDialog
         open={draft !== null}
-        title={draft ? `新建第 ${draft.page} 页 PDF 批注` : '新建 PDF 批注'}
+        title={
+          draft
+            ? isStudent
+              ? `在第 ${draft.page} 页向导师提问`
+              : `新建第 ${draft.page} 页 PDF 批注`
+            : isStudent
+              ? '在 PDF 上向导师提问'
+              : '新建 PDF 批注'
+        }
         onClose={() => setDraft(null)}
       >
         {draft && (
@@ -923,7 +1112,7 @@ export function PdfAnnotationCanvas({
                 取消
               </button>
               <button type="submit" className="cta-primary" disabled={submitting}>
-                {submitting ? '正在保存…' : '发布批注'}
+                {submitting ? '正在保存…' : isStudent ? '提交提问' : '发布批注'}
               </button>
             </div>
           </form>

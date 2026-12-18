@@ -80,9 +80,7 @@ def list_issues(workspace_id: UUID, actor: Actor, db: Database):
     return _threads(db, workspace_id)
 
 
-@router.post("/workspaces/{workspace_id}/issues", status_code=201)
-def create_issue(workspace_id: UUID, data: ManualIssue, request: Request, actor: Actor, db: Database):
-    require_role(actor, "mentor")
+def _create_manual_thread(workspace_id: UUID, data: ManualIssue, request: Request, actor: Actor, db: Database):
     _workspace(db, workspace_id, actor, lock=True)
     version, paper, run = _version_for_actor(workspace_id, data.version_id, actor, db)
     if data.run_id != version.check_run_id:
@@ -110,6 +108,8 @@ def create_issue(workspace_id: UUID, data: ManualIssue, request: Request, actor:
         )
     except AnchorValidationError as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
+    if actor.role == "student":
+        anchor = anchor | {"authored_by_role": "student"}
     issue = Issue(workspace_id=workspace_id, source="manual", status="open", title=data.title,
                   category=data.category, body=data.body, anchor=anchor)
     db.add(issue)
@@ -124,6 +124,18 @@ def create_issue(workspace_id: UUID, data: ManualIssue, request: Request, actor:
         actor_id=actor.id,
     )
     return _save(db, issue)
+
+
+@router.post("/workspaces/{workspace_id}/issues", status_code=201)
+def create_issue(workspace_id: UUID, data: ManualIssue, request: Request, actor: Actor, db: Database):
+    require_role(actor, "mentor")
+    return _create_manual_thread(workspace_id, data, request, actor, db)
+
+
+@router.post("/workspaces/{workspace_id}/questions", status_code=201)
+def create_student_question(workspace_id: UUID, data: ManualIssue, request: Request, actor: Actor, db: Database):
+    require_role(actor, "student")
+    return _create_manual_thread(workspace_id, data, request, actor, db)
 
 
 @router.post("/workspaces/{workspace_id}/issues/{issue_id}/events")

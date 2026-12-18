@@ -1,18 +1,20 @@
 """Personal workspaces, original uploads, and structured analysis read views."""
 
 import asyncio
+from collections import OrderedDict
 from contextlib import contextmanager
 from hashlib import sha256
 import logging
 from pathlib import Path
 import re
+import threading
 from time import monotonic
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 import anyio
 from fastapi import APIRouter, File, Form, HTTPException, Path as PathParam, Query, Request, Response, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.routing import APIRoute
 from fastapi.security import HTTPAuthorizationCredentials
 from urllib.parse import quote
@@ -23,20 +25,29 @@ from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 from app.db.mongo_store import DocumentStoreError, read_render_asset, render_summary
-from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, PaperWorkspace, SpecSnapshot, User
+from app.db.models import CheckRun, CheckViolation, Issue, IssueEvent, Paper, PaperTask, PaperVersion, PaperWorkspace, SpecSnapshot, User
 from app.db.session import get_db
 from app.engine.render_blocks import legacy_render_blocks
 from app.modules.auth.router import Actor, Database, active_student_classes, current_user, require_role
 from app.modules.auth.guidance import applicable, assign_group, lock_student
+from app.modules.issues.anchor import normalize_pt_bbox, page_dimensions_pt
 from app.modules.tasks.router import get_task
 from app.modules.workspaces.analysis import (
     DISPATCH_FAILURE, StaleAnalysis, fail_analysis_dispatch, rejudge_draft, run_analysis,
+)
+from app.modules.workspaces.annotated_export import (
+    ExportBusyError,
+    get_annotated_export_job,
+    prepare_annotated_export,
+    read_annotated_export_job_pdf,
+    submit_annotated_export_job,
 )
 from app.modules.workspaces.events import (
     WorkspaceEventBroker, emit_workspace_event, format_sse_frame, format_sse_heartbeat, utc_now_iso,
 )
 from app.schemas.checks import IRSummary, ViolationResponse
 from app.schemas.ir import DocumentIR
+from app.schemas.revisions import AnnotatedPdfExportRequest
 from app.services.check_service import _ir_summary, _violation_order
 from app.services.paper_service import store_paper, upload_name
 
@@ -247,15 +258,71 @@ def _create_version(workspace_id, request, actor, db, data, name, note):
 router.include_router(upload_router)
 
 
-def _paragraphs(snapshot):
+_TOC_LEADER_RE = re.compile(r"(?:[.．…·]\s*){3,}")
+_PAGE_NUMBER_RE = re.compile(
+    r"^(?:[-—–]\s*)?(?:\d{1,4}|[IVXLCDMⅠ-ⅿ]{1,8})(?:\s*[-—–])?$|^第\s*\d+\s*页$|^\d+\s*/\s*\d+$",
+    re.IGNORECASE,
+)
+_BARE_SECTION_NUM_RE = re.compile(r"^\d+(?:\.\d+){1,4}$")
+_TOC_HEADING_RE = re.compile(r"^(?:目\s*录|contents?)$", re.IGNORECASE)
+_CONTROL_NOISE_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+_ANNOTATABLE_ROLES = frozenset({
+    "body_text",
+    "chapter_heading",
+    "section_heading",
+    "section_l2_heading",
+    "section_l3_heading",
+    "section_l4_heading",
+    "keywords_cn",
+    "keywords_en",
+    "figure_caption",
+    "table_caption",
+    "reference_entry",
+    "cover_title",
+    "cover_title_en",
+})
+
+
+def _is_annotatable_paragraph(paragraph: dict) -> bool:
+    text = (paragraph.get("text") or "").strip()
+    if not text:
+        return False
+    section = paragraph.get("section_key") or ""
+    role = paragraph.get("role") or ""
+    if section == "toc" or role == "toc_entry" or _TOC_HEADING_RE.fullmatch(text) or _TOC_LEADER_RE.search(text):
+        return False
+    if _PAGE_NUMBER_RE.fullmatch(text) or _BARE_SECTION_NUM_RE.fullmatch(text):
+        return False
+    if paragraph.get("object_kind") is not None or role == "underline_row":
+        return False
+    if role in _ANNOTATABLE_ROLES:
+        return len(text) >= 2
+    if _CONTROL_NOISE_RE.search(text):
+        return False
+    return len(text) >= 12
+
+
+def _paragraphs(snapshot, *, page_dims=None):
+    dims = page_dims or {}
     for paragraph in (snapshot or {}).get("paragraphs", []):
         role = paragraph.get("role", "")
         level = re.fullmatch(r"section_l(\d+)_heading", role)
         heading_level = int(level[1]) if level else 1 if role in {"section_heading", "chapter_heading"} else None
+        page_no = paragraph.get("page_no")
+        normalized_bbox = None
+        if page_no is not None and page_no in dims and paragraph.get("bbox"):
+            normalized_bbox = normalize_pt_bbox(paragraph["bbox"], dims[page_no][0], dims[page_no][1])
         yield {
-            "index": paragraph["index"], "section": paragraph.get("section_key"),
-            "page_no": paragraph.get("page_no"), "text": paragraph["text"],
-            "is_heading": heading_level is not None, "heading_level": heading_level,
+            "index": paragraph["index"],
+            "section": paragraph.get("section_key"),
+            "page_no": page_no,
+            "role": role or None,
+            "object_kind": paragraph.get("object_kind"),
+            "text": paragraph["text"],
+            "is_heading": heading_level is not None,
+            "heading_level": heading_level,
+            "normalized_bbox": normalized_bbox,
+            "annotatable": _is_annotatable_paragraph(paragraph),
         }
 
 
@@ -388,17 +455,19 @@ def version_detail(workspace_id: UUID, version_id: UUID, request: Request, actor
             if summary is None or rendering is None:
                 raise DocumentStoreError(f"Missing committed documents for version {version_id}")
             paragraphs = store.load_paragraphs_preview(paper.ir_doc_id)
+            page_dims = page_dimensions_pt(store.load_page_setups(paper.ir_doc_id))
             ir_summary = IRSummary.model_validate(summary)
     else:
         ir_summary = _ir_summary(paper.parsed_ir)
         paragraphs = (paper.parsed_ir or {}).get("paragraphs", [])
+        page_dims = page_dimensions_pt((paper.parsed_ir or {}).get("page_setups"))
         legacy = _legacy_render(paper)
         rendering = render_summary(page_count=legacy.page_count, pages=legacy.pages, block_counts=legacy.block_counts)
     return _version_payload(version, paper, run) | {
         "runs": [dict(row) for row in history], "current_run_id": version.check_run_id,
         "rulebook_summary": run.rulebook_summary if run and run.rulebook_summary is not None else version.rulebook_summary,
         "violations": [ViolationResponse.model_validate(finding) for finding in sorted(findings, key=_violation_order)],
-        "ir_summary": ir_summary, "paragraphs": list(_paragraphs({"paragraphs": paragraphs})),
+        "ir_summary": ir_summary, "paragraphs": list(_paragraphs({"paragraphs": paragraphs}, page_dims=page_dims)),
         "render_summary": rendering,
     }
 
@@ -459,24 +528,58 @@ def version_asset(workspace_id: UUID, version_id: UUID, sha256: Annotated[str, P
 
 _SINGLE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$", re.IGNORECASE)
 _PDF_STREAM_CHUNK = 65536
+_SOURCE_PDF_VERIFY_CACHE: OrderedDict[tuple[str, int, int], str] = OrderedDict()
+_SOURCE_PDF_VERIFY_CACHE_MAX = 256
+_SOURCE_PDF_VERIFY_LOCK = threading.Lock()
 
 
-def _verify_source_pdf(paper) -> tuple[Path, int, dict[str, str]]:
-    if (paper.file_ext or "").lower() != "pdf":
+def _verify_source_pdf_meta(
+    *,
+    file_ext: str,
+    storage_path: str,
+    expected_sha256: str,
+    file_name: str,
+) -> tuple[Path, int, dict[str, str]]:
+    if (file_ext or "").lower() != "pdf":
         raise HTTPException(409, "仅 PDF 版本支持原版 PDF 浏览")
-    source = Path(paper.storage_path)
-    hasher = sha256()
-    total = 0
+    source = Path(storage_path)
     try:
-        with source.open("rb") as handle:
-            while chunk := handle.read(262144):
-                hasher.update(chunk)
-                total += len(chunk)
+        st = source.stat()
     except OSError as exc:
         raise HTTPException(409, "原始 PDF 文件不可用，请重新上传") from exc
-    if hasher.hexdigest() != paper.sha256:
-        raise HTTPException(409, "原始 PDF 文件完整性校验失败")
-    encoded_name = quote(paper.file_name or "document.pdf", safe="")
+
+    cache_key = (str(source), st.st_mtime_ns, st.st_size)
+    verified = False
+    with _SOURCE_PDF_VERIFY_LOCK:
+        cached_hash = _SOURCE_PDF_VERIFY_CACHE.get(cache_key)
+        if cached_hash is not None:
+            _SOURCE_PDF_VERIFY_CACHE.move_to_end(cache_key)
+            if cached_hash == expected_sha256:
+                verified = True
+            else:
+                raise HTTPException(409, "原始 PDF 文件完整性校验失败")
+
+    total = st.st_size
+    if not verified:
+        hasher = sha256()
+        total = 0
+        try:
+            with source.open("rb") as handle:
+                while chunk := handle.read(262144):
+                    hasher.update(chunk)
+                    total += len(chunk)
+        except OSError as exc:
+            raise HTTPException(409, "原始 PDF 文件不可用，请重新上传") from exc
+        digest = hasher.hexdigest()
+        if digest != expected_sha256:
+            raise HTTPException(409, "原始 PDF 文件完整性校验失败")
+        with _SOURCE_PDF_VERIFY_LOCK:
+            _SOURCE_PDF_VERIFY_CACHE[cache_key] = digest
+            _SOURCE_PDF_VERIFY_CACHE.move_to_end(cache_key)
+            while len(_SOURCE_PDF_VERIFY_CACHE) > _SOURCE_PDF_VERIFY_CACHE_MAX:
+                _SOURCE_PDF_VERIFY_CACHE.popitem(last=False)
+
+    encoded_name = quote(file_name or "document.pdf", safe="")
     headers = {
         "Accept-Ranges": "bytes",
         "Cache-Control": "private, max-age=3600",
@@ -524,7 +627,14 @@ def _stream_file_slice(path: Path, start: int, length: int):
 @router.head("/workspaces/{workspace_id}/versions/{version_id}/source-pdf")
 def head_source_pdf(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database):
     _, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
-    _, total, headers = _verify_source_pdf(paper)
+    meta = {
+        "file_ext": paper.file_ext,
+        "storage_path": paper.storage_path,
+        "expected_sha256": paper.sha256,
+        "file_name": paper.file_name,
+    }
+    db.close()
+    _, total, headers = _verify_source_pdf_meta(**meta)
     return Response(status_code=200, media_type="application/pdf",
                     headers=headers | {"Content-Length": str(total)})
 
@@ -532,7 +642,14 @@ def head_source_pdf(workspace_id: UUID, version_id: UUID, actor: Actor, db: Data
 @router.get("/workspaces/{workspace_id}/versions/{version_id}/source-pdf")
 def get_source_pdf(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
     _, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
-    source, total, headers = _verify_source_pdf(paper)
+    meta = {
+        "file_ext": paper.file_ext,
+        "storage_path": paper.storage_path,
+        "expected_sha256": paper.sha256,
+        "file_name": paper.file_name,
+    }
+    db.close()
+    source, total, headers = _verify_source_pdf_meta(**meta)
     range_header = request.headers.get("range")
     if not range_header:
         return StreamingResponse(
@@ -556,6 +673,206 @@ def get_source_pdf(workspace_id: UUID, version_id: UUID, request: Request, actor
         headers=headers | {
             "Content-Range": f"bytes {start}-{end}/{total}",
             "Content-Length": str(length),
+        },
+    )
+
+
+@router.post("/workspaces/{workspace_id}/versions/{version_id}/annotated-pdf")
+def export_version_annotated_pdf(
+    workspace_id: UUID,
+    version_id: UUID,
+    request: Request,
+    actor: Actor,
+    db: Database,
+    payload: AnnotatedPdfExportRequest | None = None,
+    run_id: UUID | None = None,
+):
+    """Export an annotated PDF for any completed DOCX or PDF version (200 on cache hit, 202 async job on miss)."""
+    version, paper, run = _version_for_actor(workspace_id, version_id, actor, db)
+    if run_id is not None:
+        run = db.get(CheckRun, run_id)
+        if run is None or run.workspace_version_id != version.id:
+            raise HTTPException(404, "该版本没有此分析运行")
+    if version.analysis_status != "completed" or run is None:
+        raise HTTPException(409, "仅支持对已完成分析的论文版本导出批注版")
+    file_ext = (paper.file_ext or "").lower()
+    if file_ext not in {"docx", "pdf"}:
+        raise HTTPException(409, "当前文件格式不支持导出批注版 PDF")
+
+    issues_list = list(
+        db.scalars(
+            select(Issue)
+            .where(Issue.workspace_id == workspace_id)
+            .order_by(Issue.created_at.asc(), Issue.id.asc())
+        )
+    )
+    issue_events_by_id: dict[UUID, list[dict]] = {item.id: [] for item in issues_list}
+    if issues_list:
+        ev_query = (
+            select(IssueEvent, User.display_name, User.role)
+            .outerjoin(User, User.id == IssueEvent.actor_id)
+            .where(IssueEvent.issue_id.in_(list(issue_events_by_id)))
+            .order_by(IssueEvent.id.asc())
+        )
+        for ev, author_name, author_role in db.execute(ev_query):
+            issue_events_by_id[ev.issue_id].append(
+                {
+                    "id": ev.id,
+                    "version_id": str(ev.version_id),
+                    "action": ev.action,
+                    "message": ev.message,
+                    "author": author_name or "系统",
+                    "role": author_role or "system",
+                }
+            )
+
+    workspace_issue_rows = [
+        {
+            "id": str(item.id),
+            "source": item.source,
+            "rule_code": item.rule_code,
+            "category": item.category,
+            "title": item.title,
+            "body": item.body,
+            "status": item.status,
+            "anchor": dict(item.anchor or {}),
+            "events": issue_events_by_id.get(item.id, []),
+        }
+        for item in issues_list
+    ]
+
+    violation_rows = [
+        {
+            "rule_code": v.rule_code,
+            "severity": v.severity,
+            "location": dict(v.location or {}),
+        }
+        for v in sorted(
+            db.scalars(select(CheckViolation).where(CheckViolation.check_run_id == run.id)),
+            key=_violation_order,
+        )
+    ]
+
+    export_args = {
+        "version_id": version.id,
+        "version_no": version.version_no,
+        "run_id": run.id,
+        "file_name": paper.file_name,
+        "file_ext": file_ext,
+        "paper_sha256": paper.sha256,
+        "storage_path": Path(paper.storage_path),
+        "ir_doc_id": paper.ir_doc_id,
+        "parsed_ir": paper.parsed_ir,
+        "raw_rulebook": list(run.rulebook_summary if run.rulebook_summary is not None else (version.rulebook_summary or [])),
+        "violations": violation_rows,
+        "workspace_issues": workspace_issue_rows,
+        "page_mode": (payload or AnnotatedPdfExportRequest()).page_mode,
+        "store": getattr(request.app.state, "document_store", None),
+    }
+    # Release DB connection before file I/O or background compilation.
+    db.close()
+
+    try:
+        digest, _cached_path, export_name, cached_bytes = prepare_annotated_export(
+            version_id=export_args["version_id"],
+            version_no=export_args["version_no"],
+            run_id=export_args["run_id"],
+            file_name=export_args["file_name"],
+            file_ext=export_args["file_ext"],
+            paper_sha256=export_args["paper_sha256"],
+            storage_path=export_args["storage_path"],
+            raw_rulebook=export_args["raw_rulebook"],
+            violations=export_args["violations"],
+            workspace_issues=export_args["workspace_issues"],
+            page_mode=export_args["page_mode"],
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ExportBusyError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except (ValueError, OSError) as exc:
+        raise HTTPException(409, str(exc) or "批注版 PDF 生成失败") from exc
+
+    if cached_bytes is not None:
+        return Response(
+            cached_bytes,
+            media_type="application/pdf",
+            headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(export_name, safe='')}",
+            },
+        )
+
+    job = submit_annotated_export_job(
+        workspace_id=workspace_id,
+        export_args=export_args,
+        digest=digest,
+        export_name=export_name,
+    )
+    return JSONResponse(
+        status_code=202,
+        content={
+            "job_id": job["job_id"],
+            "status": job["status"],
+            "version_id": job["version_id"],
+            "export_name": job["export_name"],
+        },
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/workspaces/{workspace_id}/versions/{version_id}/annotated-pdf/jobs/{job_id}")
+def get_version_annotated_pdf_job(
+    workspace_id: UUID,
+    version_id: UUID,
+    job_id: str,
+    actor: Actor,
+    db: Database,
+):
+    """Poll status of an asynchronous annotated PDF export job."""
+    _version_for_actor(workspace_id, version_id, actor, db)
+    db.close()
+    job = get_annotated_export_job(job_id, workspace_id, version_id)
+    if job is None:
+        raise HTTPException(404, "批注版导出任务不存在或已过期")
+    return {
+        "job_id": job["job_id"],
+        "status": job["status"],
+        "error": job.get("error"),
+        "export_name": job.get("export_name"),
+    }
+
+
+@router.get("/workspaces/{workspace_id}/versions/{version_id}/annotated-pdf/jobs/{job_id}/download")
+def download_version_annotated_pdf_job(
+    workspace_id: UUID,
+    version_id: UUID,
+    job_id: str,
+    actor: Actor,
+    db: Database,
+):
+    """Download the generated PDF once an asynchronous annotated PDF export job completes."""
+    _version_for_actor(workspace_id, version_id, actor, db)
+    db.close()
+    job = get_annotated_export_job(job_id, workspace_id, version_id)
+    if job is None:
+        raise HTTPException(404, "批注版导出任务不存在或已过期")
+    if job.get("status") != "completed":
+        raise HTTPException(409, job.get("error") or "批注版 PDF 仍在生成中，请稍后重试")
+    data = read_annotated_export_job_pdf(job)
+    if data is None:
+        raise HTTPException(404, "批注版 PDF 缓存已过期，请重新生成")
+    export_name = str(job.get("export_name") or "annotated.pdf")
+    return Response(
+        data,
+        media_type="application/pdf",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(export_name, safe='')}",
         },
     )
 
