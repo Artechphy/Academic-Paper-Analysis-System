@@ -10,6 +10,45 @@ from pydantic import BaseModel, Field
 from app.engine.rules_catalog import RULES_CATALOG
 from app.schemas.ir import DocumentIR
 
+# Rule confidence tiers (aligned with DocumentIR.capabilities)
+_HEURISTIC_STYLE_RULES = frozenset({
+    "PAGE_MARGINS",
+    "LINE_SPACING_MIN",
+    "HEADER_DOUBLE_BORDER",
+    "HEADER_FORMAT",
+    "PAGE_NUMBER_STYLE",
+})
+_LAYOUT_OBJECT_RULES = frozenset({
+    "FIGURE_TABLE_CAPTION",
+    "BODY_TYPOGRAPHY",
+    "HEADING_TYPOGRAPHY",
+    "TOC_TYPOGRAPHY",
+})
+_RULE_CAPABILITY_KEY: dict[str, str] = {
+    "PAGE_MARGINS": "margins",
+    "LINE_SPACING_MIN": "line_spacing",
+    "HEADER_DOUBLE_BORDER": "header_footer",
+    "HEADER_FORMAT": "header_footer",
+    "PAGE_NUMBER_STYLE": "header_footer",
+}
+
+
+def _resolve_confidence(document: DocumentIR, rule_code: str, location: dict[str, Any]) -> tuple[str, str | None]:
+    """Return (confidence, confidence_note) based on file_ext, DocumentIR.capabilities, and rule tier."""
+    if document.file_ext != "pdf":
+        return "exact", None
+    if rule_code in _HEURISTIC_STYLE_RULES:
+        cap_key = _RULE_CAPABILITY_KEY.get(rule_code)
+        cap_val = (document.capabilities or {}).get(cap_key) if cap_key else None
+        if cap_val != "exact":
+            return "heuristic", "PDF 估算值，建议以 DOCX 复核"
+        return "exact", None
+    if rule_code in _LAYOUT_OBJECT_RULES:
+        if location.get("object_kind") in {"figure", "table"} or location.get("ambiguous"):
+            return "low", "PDF 版面对象边界存在启发式推断，建议以 DOCX 复核"
+        return "heuristic", "PDF 版面提取结果，建议以 DOCX 复核"
+    return "exact", None
+
 
 class Violation(BaseModel):
     rule_item_id: UUID | None = None
@@ -124,10 +163,21 @@ def evaluate(
         if not findings:
             passed += 1
         for finding in findings:
+            location = dict(finding.location or {})
+            confidence, confidence_note = _resolve_confidence(document, rule.rule_code, location)
+            location.setdefault("confidence", confidence)
+            if confidence_note and "confidence_note" not in location:
+                location["confidence_note"] = confidence_note
             severity = "warning" if rule.severity == "warning" or finding.severity == "warning" else "error"
+            if (
+                confidence in {"heuristic", "low"}
+                and rule.params.get("downgrade_pdf_heuristic") is True
+                and severity == "error"
+            ):
+                severity = "warning"
             violations.append(Violation(
                 rule_item_id=rule.rule_item_id, rule_code=rule.rule_code, category=rule.category,
-                rule_name=rule.name, severity=severity, location=finding.location,
+                rule_name=rule.name, severity=severity, location=location,
                 expected=finding.expected, actual=finding.actual, message=finding.message,
             ))
     violations = merge_paragraph_violations(violations)

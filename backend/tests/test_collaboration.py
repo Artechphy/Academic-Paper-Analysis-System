@@ -134,8 +134,17 @@ def test_auto_issue_dedup_and_reopen(s4_runtime, tmp_path):
     check(path.name, path.read_bytes())
     point, = issues("FIGURE_TABLE_CAPTION")
     document = Document(path)
-    next(p for p in document.paragraphs if "图3 文档结构" in p.text).insert_paragraph_before("说明")
+    caption_p = next(p for p in document.paragraphs if "图3 文档结构" in p.text)
+    caption_p.insert_paragraph_before("说明")
     document.save(path)
+    check(path.name, path.read_bytes())
+    # Phase 3 L1 fingerprint tracks the shifted paragraph in-place as open
+    shifted = issues("FIGURE_TABLE_CAPTION")
+    assert next(i for i in shifted if i["id"] == point["id"])["status"] == "open"
+    # Completely rewriting the caption to an unrelated compliant sentence honestly marks pending_confirmation
+    document2 = Document(path)
+    next(p for p in document2.paragraphs if "图3 文档结构" in p.text).text = "本段已整体重写为普通说明文字不再作为题注。"
+    document2.save(path)
     check(path.name, path.read_bytes())
     assert next(i for i in issues("FIGURE_TABLE_CAPTION") if i["id"] == point["id"])["status"] == "pending_confirmation"
     with sessions() as db:

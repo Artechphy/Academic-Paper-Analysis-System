@@ -668,8 +668,17 @@ export function WorkspaceInspector({
             >
               <div className="issue-card-top">
                 <span className="issue-source">
-                  <span className="status-dot" data-tone="auto" />
+                  <span className="status-dot" data-tone={v.severity === 'error' ? 'danger' : 'warn'} />
                   {v.severity === 'error' ? '格式错误' : '格式提示'}
+                  {(v.location?.confidence === 'heuristic' || v.location?.confidence === 'low') && (
+                    <span
+                      className="badge-pill"
+                      data-tone="warn"
+                      title={v.location.confidence_note || 'PDF 启发式估算值，建议以 DOCX 复核'}
+                    >
+                      PDF 启发式提醒
+                    </span>
+                  )}
                 </span>
                 <span className="mono">
                   {v.location?.page ? `P${v.location.page}` : v.rule_code}

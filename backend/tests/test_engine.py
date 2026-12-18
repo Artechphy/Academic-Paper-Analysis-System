@@ -144,6 +144,7 @@ def test_combined_findings_keep_first_page_anchor_and_highest_severity(monkeypat
     assert issue.location == {
         "page": 2, "page_end": 5, "paragraph_index": 0, "bbox": first_box,
         "paragraph_indices": [0, 1, 3], "highlight_excerpt": "错误字体；错误字号",
+        "confidence": "heuristic", "confidence_note": "PDF 版面提取结果，建议以 DOCX 复核",
     }
 
 
@@ -160,7 +161,11 @@ def test_page_number_locations_only_use_recognized_folio_text(file_ext):
         ],
     )
     rule = FJNU_RULES_BY_CODE["PAGE_NUMBER_STYLE"]
-    missing_loc = {"section": "toc"} | ({"page": 1} if pdf else {"section_index": 0})
+    missing_loc = {"section": "toc"} | (
+        {"page": 1, "confidence": "heuristic", "confidence_note": "PDF 估算值，建议以 DOCX 复核"}
+        if pdf
+        else {"section_index": 0, "confidence": "exact"}
+    )
     for item in (None, PageNumberIR(page_no=1 if pdf else None, section_index=0, raw_text="I"),
                  PageNumberIR(page_no=1 if pdf else None, section_index=0, num_format="decimal", raw_text="",
                               alignment="left", position="header")):
@@ -188,9 +193,12 @@ def test_length_and_missing_keywords_anchor_to_sections_only():
         ],
     )
     length = evaluate(document, [FJNU_RULES_BY_CODE["WORD_COUNT_REQUIREMENTS"]]).violations
-    assert [item.location for item in length] == [{"page": 2, "section": "introduction"}, {"page": 3, "section": "body"}]
+    assert [item.location for item in length] == [
+        {"page": 2, "section": "introduction", "confidence": "exact"},
+        {"page": 3, "section": "body", "confidence": "exact"},
+    ]
     length_issue, citation, keywords = evaluate(document, [FJNU_RULES_BY_CODE["ABSTRACT_CONTENT_RULES"]]).violations
-    assert length_issue.location == keywords.location == {"page": 1, "section": "abstract_cn"}
+    assert length_issue.location == keywords.location == {"page": 1, "section": "abstract_cn", "confidence": "exact"}
     assert citation.location["excerpt"] == "已有研究[1]。" and citation.location["paragraph_index"] == 1
     document.paragraphs.append(ParagraphIR(
         index=4, page_no=1, section_key="abstract_cn", role="keywords_cn", text="关键词：格式,字体",
