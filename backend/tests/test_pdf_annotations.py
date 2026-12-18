@@ -86,9 +86,18 @@ def test_pdf_range_stream_and_auth(s4_runtime, tmp_path):
         assert client.get(pdf_url, headers=denied).status_code == 403
         assert client.head(pdf_url, headers=denied).status_code == 403
 
-    # 2. Non-PDF version rejected with 409
-    assert client.get(docx_url, headers=ctx["student"]).status_code == 409
-    assert client.head(docx_url, headers=ctx["mentor"]).status_code == 409
+    # 2. DOCX version streams preview PDF when LibreOffice is available (with X-Coord-Space: docx_preview_pdf),
+    # or returns 409 when preview PDF is unavailable.
+    docx_res = client.get(docx_url, headers=ctx["student"])
+    docx_head = client.head(docx_url, headers=ctx["mentor"])
+    if ctx["docx_detail"].get("preview_pdf_ready"):
+        assert docx_res.status_code == 200
+        assert docx_head.status_code == 200
+        assert docx_res.headers["x-coord-space"] == "docx_preview_pdf"
+        assert docx_res.content.startswith(b"%PDF")
+    else:
+        assert docx_res.status_code == 409
+        assert docx_head.status_code == 409
 
     # 3. HEAD & full GET for student and mentor
     for allowed in (ctx["student"], ctx["mentor"]):
@@ -261,17 +270,24 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
         "body": "不应成功",
     }), 403)
 
-    # 7. DOCX version rejects pdf_bbox -> 409
-    _json(client.post(issues_url, headers=ctx["mentor"], json={
+    # 7. DOCX version: accepts pdf_bbox with coord_space="docx_preview_pdf" when preview PDF is ready,
+    # otherwise rejects with 409.
+    docx_bbox_resp = client.post(issues_url, headers=ctx["mentor"], json={
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["docx_ver"],
         "run_id": docx_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
         "category": "内容",
-        "title": "DOCX 不可用 bbox",
-        "body": "应被拒绝",
-    }), 409)
+        "title": "DOCX 预览坐标批注",
+        "body": "在预览 PDF 上框选批注",
+    })
+    if docx_detail.get("preview_pdf_ready"):
+        docx_bbox_issue = _json(docx_bbox_resp, 201)
+        assert docx_bbox_issue["anchor"]["anchor_kind"] == "pdf_bbox"
+        assert docx_bbox_issue["anchor"]["coord_space"] == "docx_preview_pdf"
+    else:
+        _json(docx_bbox_resp, 409)
 
     # 8. Invalid pdf_bbox payloads -> 422
     base_pdf_payload = {
@@ -303,3 +319,36 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
     for override in invalid_cases:
         resp = client.post(issues_url, headers=ctx["mentor"], json=base_pdf_payload | override)
         assert resp.status_code == 422, f"expected 422 for {override}, got {resp.status_code}: {resp.text}"
+
+
+def test_docx_graceful_fallback_without_libreoffice(s4_runtime, tmp_path, monkeypatch):
+    """When LibreOffice is unavailable, DOCX analysis still completes and gracefully falls back to text view."""
+    from app.config import settings
+    from tests.fixtures_generator import make_fjnu_docx
+
+    client, _, _ = s4_runtime
+    monkeypatch.setattr(settings, "soffice_bin", "/nonexistent/soffice-missing")
+
+    sec, _ = login(client, "sec_lin")
+    mentor, _ = login(client, "mentor_chen")
+    student, _ = login(client, "stu_zhang")
+    task = _publish(client, sec, _task(client, sec))
+    ws = _json(_claim(client, student, task), 201)
+
+    docx_path = make_fjnu_docx(tmp_path / "no_lo")
+    up = _upload(client, student, ws, docx_path.name, docx_path.read_bytes())
+    detail = _analysis(client, student, ws, up)
+    assert detail["analysis_status"] == "completed"
+    assert detail["preview_pdf_ready"] is False
+    assert detail["preview_page_count"] is None
+    assert client.get(f"{API}/workspaces/{ws['id']}/versions/{up['version_id']}/source-pdf", headers=student).status_code == 409
+    _json(client.post(f"{API}/workspaces/{ws['id']}/questions", headers=student, json={
+        "anchor_kind": "pdf_bbox",
+        "version_id": up["version_id"],
+        "run_id": detail["run_id"],
+        "page": 1,
+        "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
+        "category": "内容",
+        "title": "无预览 PDF 时拒绝 bbox",
+        "body": "应降级为段落批注",
+    }), 409)

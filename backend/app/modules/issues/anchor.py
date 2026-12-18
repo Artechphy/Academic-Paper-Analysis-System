@@ -118,6 +118,8 @@ def validate_and_normalize_anchor(
     bbox: dict[str, Any] | None = None,
     quads: list[Any] | None = None,
     excerpt: str | None = None,
+    preview_pdf_ready: bool = False,
+    preview_page_count: int | None = None,
 ) -> dict[str, Any]:
     """Validate and normalize a manual issue anchor (paragraph or pdf_bbox)."""
     if anchor_kind not in {"paragraph", "pdf_bbox"}:
@@ -142,10 +144,16 @@ def validate_and_normalize_anchor(
         }
 
     # anchor_kind == "pdf_bbox"
-    if (file_ext or "").lower() != "pdf":
-        raise AnchorValidationError(409, "NON_PDF_BBOX", "仅 PDF 版本支持页面坐标批注")
+    ext_lower = (file_ext or "").lower()
+    if ext_lower == "pdf":
+        coord_space = "source_pdf"
+        max_page = int(page_count or 0)
+    elif ext_lower == "docx" and preview_pdf_ready:
+        coord_space = "docx_preview_pdf"
+        max_page = int(preview_page_count or page_count or 0)
+    else:
+        raise AnchorValidationError(409, "NON_PDF_BBOX", "仅 PDF 或具备预览 PDF 的 DOCX 版本支持页面坐标批注")
 
-    max_page = int(page_count or 0)
     if isinstance(page, bool) or not isinstance(page, int) or max_page < 1 or not (1 <= page <= max_page):
         raise AnchorValidationError(422, "INVALID_PAGE_RANGE", "页码超出所选 PDF 页数范围")
 
@@ -186,6 +194,7 @@ def validate_and_normalize_anchor(
 
     return {
         "anchor_kind": "pdf_bbox",
+        "coord_space": coord_space,
         "version_id": str(version_id),
         "run_id": str(run_id),
         "page": page,

@@ -151,10 +151,28 @@ class DocumentStore:
             raise DocumentStoreError("Missing or invalid analysis artifact")
         return artifact
 
-    def save_render_blocks(self, sha256, blocks, page_count, pages, block_counts, *, file_ext=None, pagination_source=None):
+    def save_render_blocks(
+        self,
+        sha256,
+        blocks,
+        page_count,
+        pages,
+        block_counts,
+        *,
+        file_ext=None,
+        pagination_source=None,
+        preview_pdf_ready=None,
+        preview_page_count=None,
+        preview_paragraph_boxes=None,
+    ):
         if file_ext == "docx":
             # Office availability/fonts may change the preview while the source IR stays the same.
-            schema = "v2-" + _digest(blocks)[:16]
+            schema = "v2-" + _digest([
+                blocks,
+                bool(preview_pdf_ready),
+                preview_page_count,
+                preview_paragraph_boxes or {},
+            ])[:16]
         elif file_ext == "pdf":
             schema = "v2"
         else:
@@ -168,6 +186,11 @@ class DocumentStore:
                 str(index): b["page_no"] for b in blocks
                 for index in (b.get("figure") or b.get("table") or {}).get("paragraph_indices", [b["paragraph_index"]])
             } if len(pages) > 1 else {}
+            summary["preview_pdf_ready"] = bool(preview_pdf_ready)
+            if preview_page_count is not None:
+                summary["preview_page_count"] = int(preview_page_count)
+            if preview_paragraph_boxes:
+                summary["preview_paragraph_boxes"] = preview_paragraph_boxes
         fingerprint = _digest([summary, blocks])
         old = self._one(RENDER_BLOCKS, {"_id": render_id}, ("digest",))
         if old is not None:
@@ -204,6 +227,9 @@ class DocumentStore:
             raise ValueError("页码超出范围")
         summary.pop("pagination_source", None)
         summary.pop("paragraph_pages", None)
+        summary.pop("preview_pdf_ready", None)
+        summary.pop("preview_page_count", None)
+        summary.pop("preview_paragraph_boxes", None)
         selector = {"render_doc_id": render_doc_id, "record": "block"}
         selector.update({key: value for key, value in (("page_no", page), ("section_key", section), ("kind", kind))
                          if value is not None})

@@ -863,8 +863,8 @@ def _blind_pdf_headers(blind_code: str) -> dict[str, str]:
 
 
 def _resolve_redacted_pdf(submission: FormalSubmission) -> tuple[Path, int]:
-    if (submission.file_ext or "").lower() != "pdf":
-        raise HTTPException(409, "仅 PDF 正式交付支持脱敏原版 PDF 流")
+    if (submission.file_ext or "").lower() not in {"pdf", "docx"}:
+        raise HTTPException(409, "仅 PDF 或 DOCX 正式交付支持脱敏 PDF 流")
     try:
         redacted_path = get_or_create_redacted_pdf(submission)
     except FileNotFoundError as exc:
@@ -877,19 +877,23 @@ def _resolve_redacted_pdf(submission: FormalSubmission) -> tuple[Path, int]:
 @router.head("/blind-reviews/{assignment_id}/source-pdf")
 def head_blind_source_pdf(assignment_id: UUID, actor: Actor, db: Database):
     assignment, _, _, submission = _get_assignment_for_reviewer(db, assignment_id, actor)
+    blind_code = assignment.blind_code
+    db.close()
     _, total = _resolve_redacted_pdf(submission)
     return Response(
         status_code=200,
         media_type="application/pdf",
-        headers=_blind_pdf_headers(assignment.blind_code) | {"Content-Length": str(total)},
+        headers=_blind_pdf_headers(blind_code) | {"Content-Length": str(total)},
     )
 
 
 @router.get("/blind-reviews/{assignment_id}/source-pdf")
 def get_blind_source_pdf(assignment_id: UUID, request: Request, actor: Actor, db: Database):
     assignment, _, _, submission = _get_assignment_for_reviewer(db, assignment_id, actor)
+    blind_code = assignment.blind_code
+    db.close()
     redacted_path, total = _resolve_redacted_pdf(submission)
-    headers = _blind_pdf_headers(assignment.blind_code)
+    headers = _blind_pdf_headers(blind_code)
     range_header = request.headers.get("range")
     if not range_header:
         return StreamingResponse(

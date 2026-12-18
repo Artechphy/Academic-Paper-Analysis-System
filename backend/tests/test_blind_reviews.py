@@ -578,3 +578,58 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
     assert stu_reviews[0]["reviewer_name"] == "匿名评审专家 A"
     assert "双盲专家丙" not in json.dumps(stu_reviews, ensure_ascii=False)
     assert str(mentor_c_id) not in json.dumps(stu_reviews, ensure_ascii=False)
+
+
+def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path):
+    """Blind reviewers can inspect DOCX formal submissions via metadata-stripped redacted PDF stream."""
+    from tests.fixtures_generator import make_fjnu_docx
+
+    client, db_sessions, _ = s4_runtime
+    sec, _ = login(client, "sec_lin")
+    student, _ = login(client, "stu_zhang")
+    _, mentor_c_id = _make_mentor(db_sessions, "mentor_blind_docx", "双盲专家丁")
+    mentor_c, _ = login(client, "mentor_blind_docx")
+
+    task = _publish(client, sec, _task(client, sec))
+    workspace = _json(_claim(client, student, task), 201)
+
+    docx_path = make_fjnu_docx(tmp_path / "blind_docx")
+    ver = _upload(client, student, workspace, "20220101_张明_双盲DOCX.docx", docx_path.read_bytes())
+    detail = _analysis(client, student, workspace, ver)
+    assert detail["analysis_status"] == "completed"
+    if not detail.get("preview_pdf_ready"):
+        pytest.skip("LibreOffice not available in this environment")
+    _submit_version(client, student, workspace["id"], ver["version_id"])
+
+    round_data = _json(
+        client.post(
+            f"{API}/tasks/{task['id']}/review-rounds",
+            headers=sec,
+            json={
+                "mode": "double_blind",
+                "reviewers_per_paper": 1,
+                "reviewer_pool_ids": [str(mentor_c_id)],
+                "draw_seed": "docx-blind-seed",
+            },
+        ),
+        201,
+    )
+    locked = _json(client.post(f"{API}/tasks/{task['id']}/review-rounds/{round_data['id']}/lock", headers=sec))
+    assert len(locked["assignments"]) == 1
+    assign_id = locked["assignments"][0]["id"]
+    pdf_url = f"{API}/blind-reviews/{assign_id}/source-pdf"
+
+    head = client.head(pdf_url, headers=mentor_c)
+    assert head.status_code == 200
+    resp = client.get(pdf_url, headers=mentor_c)
+    assert resp.status_code == 200
+    assert resp.content.startswith(b"%PDF")
+    doc = pymupdf.open(stream=resp.content, filetype="pdf")
+    try:
+        meta = doc.metadata or {}
+        for k in ("author", "title", "subject", "keywords", "creator", "producer"):
+            assert meta.get(k, "") == "", f"DOCX redacted PDF metadata {k} not stripped: {meta}"
+        assert (doc.get_xml_metadata() or "") == ""
+    finally:
+        doc.close()
+    assert "张明".encode() not in resp.content

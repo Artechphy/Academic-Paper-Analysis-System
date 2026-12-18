@@ -156,6 +156,8 @@ export interface ViolationItem {
     paragraph_index?: number;
     section?: string;
     excerpt?: string;
+    confidence?: 'exact' | 'heuristic' | 'low';
+    confidence_note?: string;
   };
   expected: string;
   actual: string;
@@ -287,6 +289,8 @@ export interface VersionDetail extends VersionSummary {
     stats?: Record<string, unknown>;
   } | null;
   render_summary?: RenderSummary | null;
+  preview_pdf_ready?: boolean;
+  preview_page_count?: number | null;
 }
 
 export interface PendingGuidance {
@@ -326,6 +330,7 @@ export interface TaskMaterials {
 
 export interface IssueAnchor {
   anchor_kind?: 'paragraph' | 'pdf_bbox';
+  coord_space?: 'source_pdf' | 'docx_preview_pdf';
   authored_by_role?: 'student' | 'mentor';
   version_id: string;
   run_id: string;

@@ -45,6 +45,11 @@ from app.modules.workspaces.annotated_export import (
 from app.modules.workspaces.events import (
     WorkspaceEventBroker, emit_workspace_event, format_sse_frame, format_sse_heartbeat, utc_now_iso,
 )
+from app.modules.workspaces.preview_pdf import (
+    get_preview_pdf_page_count,
+    has_preview_pdf,
+    preview_pdf_path,
+)
 from app.schemas.checks import IRSummary, ViolationResponse
 from app.schemas.ir import DocumentIR
 from app.schemas.revisions import AnnotatedPdfExportRequest
@@ -302,8 +307,9 @@ def _is_annotatable_paragraph(paragraph: dict) -> bool:
     return len(text) >= 12
 
 
-def _paragraphs(snapshot, *, page_dims=None):
+def _paragraphs(snapshot, *, page_dims=None, preview_boxes=None):
     dims = page_dims or {}
+    pboxes = preview_boxes or {}
     for paragraph in (snapshot or {}).get("paragraphs", []):
         role = paragraph.get("role", "")
         level = re.fullmatch(r"section_l(\d+)_heading", role)
@@ -312,6 +318,13 @@ def _paragraphs(snapshot, *, page_dims=None):
         normalized_bbox = None
         if page_no is not None and page_no in dims and paragraph.get("bbox"):
             normalized_bbox = normalize_pt_bbox(paragraph["bbox"], dims[page_no][0], dims[page_no][1])
+        else:
+            pbox = pboxes.get(str(paragraph["index"]))
+            if isinstance(pbox, dict):
+                if pbox.get("page_no") is not None:
+                    page_no = pbox["page_no"]
+                if isinstance(pbox.get("normalized_bbox"), dict):
+                    normalized_bbox = pbox["normalized_bbox"]
         yield {
             "index": paragraph["index"],
             "section": paragraph.get("section_key"),
@@ -463,12 +476,35 @@ def version_detail(workspace_id: UUID, version_id: UUID, request: Request, actor
         page_dims = page_dimensions_pt((paper.parsed_ir or {}).get("page_setups"))
         legacy = _legacy_render(paper)
         rendering = render_summary(page_count=legacy.page_count, pages=legacy.pages, block_counts=legacy.block_counts)
+    preview_boxes = None
+    if isinstance(rendering, dict):
+        rendering = dict(rendering)
+        preview_boxes = rendering.pop("preview_paragraph_boxes", None)
+    file_ext_lower = (paper.file_ext or "").lower()
+    if file_ext_lower == "pdf":
+        preview_pdf_ready = True
+        preview_page_count = paper.page_count
+    elif file_ext_lower == "docx":
+        preview_pdf_ready = has_preview_pdf(paper.sha256)
+        preview_page_count = (
+            (rendering or {}).get("preview_page_count")
+            if preview_pdf_ready
+            else None
+        )
+        if preview_pdf_ready and not preview_page_count:
+            preview_page_count = get_preview_pdf_page_count(paper.sha256)
+    else:
+        preview_pdf_ready = False
+        preview_page_count = None
     return _version_payload(version, paper, run) | {
         "runs": [dict(row) for row in history], "current_run_id": version.check_run_id,
         "rulebook_summary": run.rulebook_summary if run and run.rulebook_summary is not None else version.rulebook_summary,
         "violations": [ViolationResponse.model_validate(finding) for finding in sorted(findings, key=_violation_order)],
-        "ir_summary": ir_summary, "paragraphs": list(_paragraphs({"paragraphs": paragraphs}, page_dims=page_dims)),
+        "ir_summary": ir_summary,
+        "paragraphs": list(_paragraphs({"paragraphs": paragraphs}, page_dims=page_dims, preview_boxes=preview_boxes)),
         "render_summary": rendering,
+        "preview_pdf_ready": preview_pdf_ready,
+        "preview_page_count": preview_page_count,
     }
 
 
@@ -540,13 +576,15 @@ def _verify_source_pdf_meta(
     expected_sha256: str,
     file_name: str,
 ) -> tuple[Path, int, dict[str, str]]:
-    if (file_ext or "").lower() != "pdf":
-        raise HTTPException(409, "仅 PDF 版本支持原版 PDF 浏览")
+    ext = (file_ext or "").lower()
+    if ext not in {"pdf", "docx"}:
+        raise HTTPException(409, "仅 PDF 或已生成预览 PDF 的 DOCX 版本支持 PDF 画布浏览")
+
     source = Path(storage_path)
     try:
         st = source.stat()
     except OSError as exc:
-        raise HTTPException(409, "原始 PDF 文件不可用，请重新上传") from exc
+        raise HTTPException(409, "原始论文文件不可用，请重新上传") from exc
 
     cache_key = (str(source), st.st_mtime_ns, st.st_size)
     verified = False
@@ -557,36 +595,50 @@ def _verify_source_pdf_meta(
             if cached_hash == expected_sha256:
                 verified = True
             else:
-                raise HTTPException(409, "原始 PDF 文件完整性校验失败")
+                raise HTTPException(409, "原始论文文件完整性校验失败")
 
-    total = st.st_size
     if not verified:
         hasher = sha256()
-        total = 0
         try:
             with source.open("rb") as handle:
                 while chunk := handle.read(262144):
                     hasher.update(chunk)
-                    total += len(chunk)
         except OSError as exc:
-            raise HTTPException(409, "原始 PDF 文件不可用，请重新上传") from exc
+            raise HTTPException(409, "原始论文文件不可用，请重新上传") from exc
         digest = hasher.hexdigest()
         if digest != expected_sha256:
-            raise HTTPException(409, "原始 PDF 文件完整性校验失败")
+            raise HTTPException(409, "原始论文文件完整性校验失败")
         with _SOURCE_PDF_VERIFY_LOCK:
             _SOURCE_PDF_VERIFY_CACHE[cache_key] = digest
             _SOURCE_PDF_VERIFY_CACHE.move_to_end(cache_key)
             while len(_SOURCE_PDF_VERIFY_CACHE) > _SOURCE_PDF_VERIFY_CACHE_MAX:
                 _SOURCE_PDF_VERIFY_CACHE.popitem(last=False)
 
-    encoded_name = quote(file_name or "document.pdf", safe="")
+    if ext == "docx":
+        if not has_preview_pdf(expected_sha256):
+            raise HTTPException(409, "当前 DOCX 版本暂无预览 PDF，已自动降级为文本视图")
+        stream_path = preview_pdf_path(expected_sha256)
+        try:
+            total = stream_path.stat().st_size
+        except OSError as exc:
+            raise HTTPException(409, "DOCX 预览 PDF 暂不可用") from exc
+        coord_space = "docx_preview_pdf"
+        display_name = f"{Path(file_name or 'document').stem}.pdf"
+    else:
+        stream_path = source
+        total = st.st_size
+        coord_space = "source_pdf"
+        display_name = file_name or "document.pdf"
+
+    encoded_name = quote(display_name, safe="")
     headers = {
         "Accept-Ranges": "bytes",
         "Cache-Control": "private, max-age=3600",
         "X-Content-Type-Options": "nosniff",
+        "X-Coord-Space": coord_space,
         "Content-Disposition": f"inline; filename=\"document.pdf\"; filename*=UTF-8''{encoded_name}",
     }
-    return source, total, headers
+    return stream_path, total, headers
 
 
 def _parse_single_range(header_value: str, file_size: int) -> tuple[int, int] | None:

@@ -438,7 +438,7 @@ def strip_pdf_metadata_bytes(raw_pdf: bytes) -> bytes:
 
 
 def get_or_create_redacted_pdf(submission: FormalSubmission) -> Path:
-    """Verify original committed submission PDF and return path to its cached redacted copy."""
+    """Verify original committed submission (PDF or DOCX) and return path to its cached redacted PDF copy."""
     orig_path = settings.storage_dir / "formal-submissions" / submission.sha256
     if not orig_path.is_file():
         raise FileNotFoundError("正式交付原件暂不可用")
@@ -452,7 +452,20 @@ def get_or_create_redacted_pdf(submission: FormalSubmission) -> Path:
     if target.is_file():
         return target
 
-    cleaned = strip_pdf_metadata_bytes(raw)
+    ext = (submission.file_ext or "").lower()
+    if ext == "pdf":
+        source_pdf_bytes = raw
+    elif ext == "docx":
+        from app.modules.workspaces.preview_pdf import ensure_docx_preview_pdf
+
+        preview_path, _, _ = ensure_docx_preview_pdf(orig_path, submission.sha256, [])
+        if preview_path is None or not preview_path.is_file():
+            raise FileNotFoundError("DOCX 脱敏预览 PDF 暂不可用")
+        source_pdf_bytes = preview_path.read_bytes()
+    else:
+        raise ValueError("当前正式交付格式不支持脱敏 PDF 预览")
+
+    cleaned = strip_pdf_metadata_bytes(source_pdf_bytes)
     tmp_path = cache_dir / f".{submission.sha256}.{uuid4().hex}.tmp"
     try:
         tmp_path.write_bytes(cleaned)

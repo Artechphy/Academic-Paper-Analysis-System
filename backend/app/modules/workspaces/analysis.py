@@ -16,6 +16,7 @@ from app.db.mongo_store import DocumentStoreError, save_render_asset
 from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, PaperWorkspace, SpecSnapshot
 from app.modules.issues.service import sync_issues
 from app.modules.workspaces.events import emit_workspace_event
+from app.modules.workspaces.preview_pdf import ensure_docx_preview_pdf
 from app.engine.render_blocks import extract_render_blocks
 from app.engine.subsystem import SnapshotAnalysis, analyze_snapshot
 
@@ -217,6 +218,14 @@ def _run_owned_analysis(sessions, version_id, store):
         if sha256(data).hexdigest() != digest:
             raise DocumentStoreError("Original file has changed since upload")
         render = extract_render_blocks(data, ext, result.parsed_ir)
+        preview_pdf_ready = False
+        preview_page_count = None
+        preview_paragraph_boxes: dict = {}
+        if ext == "docx":
+            preview_path, preview_page_count, preview_paragraph_boxes = ensure_docx_preview_pdf(
+                path, digest, result.parsed_ir.paragraphs,
+            )
+            preview_pdf_ready = preview_path is not None
         with _document_guard(sessions) as owned:
             for asset_id, asset in render.assets.items():
                 if save_render_asset(asset) != asset_id:
@@ -228,6 +237,9 @@ def _run_owned_analysis(sessions, version_id, store):
             render_id = store.save_render_blocks(
                 digest, render.blocks, render.page_count, render.pages, render.block_counts,
                 file_ext=ext, pagination_source=pagination,
+                preview_pdf_ready=preview_pdf_ready if ext == "docx" else None,
+                preview_page_count=preview_page_count if ext == "docx" else None,
+                preview_paragraph_boxes=preview_paragraph_boxes if ext == "docx" else None,
             )
             _finish(owned, version_id, result, DocumentPointers(ir_id, artifact_id, render_id))
     except FileNotFoundError:

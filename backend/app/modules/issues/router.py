@@ -11,6 +11,7 @@ from app.modules.auth.router import Actor, Database, require_role
 from app.modules.issues.anchor import AnchorValidationError, validate_and_normalize_anchor
 from app.modules.issues.service import record_event
 from app.modules.workspaces.events import emit_workspace_event
+from app.modules.workspaces.preview_pdf import get_preview_pdf_page_count, has_preview_pdf
 from app.modules.workspaces.router import _document_store, _version_for_actor, _workspace
 
 router = APIRouter(tags=["论文问题"])
@@ -92,6 +93,12 @@ def _create_manual_thread(workspace_id: UUID, data: ManualIssue, request: Reques
             paragraphs = store.load_paragraphs_preview(paper.ir_doc_id)
     else:
         paragraphs = (paper.parsed_ir or {}).get("paragraphs", [])
+    preview_ready = False
+    preview_pages = None
+    if (paper.file_ext or "").lower() == "docx":
+        preview_ready = has_preview_pdf(paper.sha256)
+        if preview_ready:
+            preview_pages = get_preview_pdf_page_count(paper.sha256)
     try:
         anchor = validate_and_normalize_anchor(
             anchor_kind=data.anchor_kind,
@@ -105,6 +112,8 @@ def _create_manual_thread(workspace_id: UUID, data: ManualIssue, request: Reques
             bbox=data.bbox,
             quads=data.quads,
             excerpt=data.excerpt,
+            preview_pdf_ready=preview_ready,
+            preview_page_count=preview_pages,
         )
     except AnchorValidationError as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc

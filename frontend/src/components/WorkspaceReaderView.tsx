@@ -1,9 +1,9 @@
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { IssuePanel, type DiscussionProps } from './IssuePanel';
 import { ReportAnalyticsPanel } from './ReportAnalyticsPanel';
 import { StructuredDocumentCanvas } from './StructuredDocumentCanvas';
 import { SubmissionHistorySection } from './SubmissionPanel';
 import { MaterialButton } from './TaskMaterials';
-import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CalendarClock,
@@ -12,12 +12,15 @@ import {
   ClipboardList,
   FileText,
   Loader2,
-  MessageSquarePlus,
   Send,
   ShieldCheck,
   Upload,
   Wand2,
 } from 'lucide-react';
+
+const PdfAnnotationCanvas = lazy(() =>
+  import('./PdfAnnotationCanvas').then((mod) => ({ default: mod.PdfAnnotationCanvas })),
+);
 import type {
   FinalReview,
   FormalSubmission,
@@ -46,8 +49,7 @@ interface WorkspaceReaderViewProps {
   onOpenSubmit: () => void;
   onOpenSpecDiff: () => void;
   onOpenDocxAssistant: () => void;
-  onOpenAnnotatedPreview: () => void;
-  onOpenInteractiveReader: () => void;
+  onExportAnnotatedPdf: () => void;
   onSelectIssue: (issue: WorkspaceIssue) => void;
   onIssueCreated: (issue: WorkspaceIssue) => void;
   onNotify: (msg: string) => void;
@@ -57,6 +59,7 @@ interface WorkspaceReaderViewProps {
   onOpenUpload: () => void;
   onReanalyze: (versionId: string) => void;
   reanalyzing: boolean;
+  activeIssueId: string | null;
   activeViolationId: string | null;
   onSelectViolation: (violationId: string | null) => void;
 }
@@ -114,8 +117,7 @@ export function WorkspaceReaderView({
   onOpenSubmit,
   onOpenSpecDiff,
   onOpenDocxAssistant,
-  onOpenAnnotatedPreview,
-  onOpenInteractiveReader,
+  onExportAnnotatedPdf,
   onSelectIssue,
   onIssueCreated,
   onNotify,
@@ -125,12 +127,12 @@ export function WorkspaceReaderView({
   onOpenUpload,
   onReanalyze,
   reanalyzing,
+  activeIssueId,
   activeViolationId,
   onSelectViolation,
   issueAnchor,
   issues,
 }: WorkspaceReaderViewProps) {
-  const [showStructuredText, setShowStructuredText] = useState(false);
   const [showAnalytics, setShowAnalytics] = useState(false);
 
   const selectedRun = versionDetail?.runs.find((run) => run.id === versionDetail.run_id);
@@ -138,27 +140,18 @@ export function WorkspaceReaderView({
   const renderSummary = versionDetail?.render_summary ?? null;
 
   useEffect(() => {
-    setShowStructuredText(false);
     setShowAnalytics(false);
   }, [versionDetail?.id, renderSummary?.render_doc_id]);
 
-  const activeViolation =
-    activeViolationId && versionDetail
-      ? (versionDetail.violations.find((v) => v.id === activeViolationId) ?? null)
-      : null;
-
-  const location =
-    issueAnchor &&
-    issueAnchor.version_id === versionDetail?.id &&
-    issueAnchor.run_id === versionDetail.run_id
-      ? issueAnchor
-      : null;
-
-  useEffect(() => {
-    if (activeViolation || (location && location.anchor_kind !== 'pdf_bbox')) {
-      setShowStructuredText(true);
-    }
-  }, [activeViolation, location]);
+  const usePdfCanvas = Boolean(
+    versionDetail &&
+      (versionDetail.file_ext === 'pdf' || versionDetail.preview_pdf_ready),
+  );
+  const canAnnotateCanvas = Boolean(
+    versionDetail &&
+      versionDetail.analysis_status === 'completed' &&
+      versionDetail.run_id === versionDetail.current_run_id,
+  );
 
   const isProcessing =
     versionDetail?.analysis_status === 'pending' || versionDetail?.analysis_status === 'running';
@@ -297,21 +290,20 @@ export function WorkspaceReaderView({
             <span className="prop-val prop-val-inline">
               <span className="mono">
                 共 {workspace.versions.length} 版
-                {flow ? ' · 按文档顺序' : renderSummary?.page_count ? ` · ${renderSummary.page_count} 页` : ''}
+                {versionDetail?.preview_page_count
+                  ? ` · ${versionDetail.preview_page_count} 页`
+                  : flow
+                    ? ' · 按文档顺序'
+                    : renderSummary?.page_count
+                      ? ` · ${renderSummary.page_count} 页`
+                      : ''}
                 {figureCount > 0 || tableCount > 0
                   ? ` · ${figureCount} 图 ${tableCount} 表`
                   : ''}
+                {versionDetail?.file_ext === 'docx' && versionDetail.preview_pdf_ready
+                  ? ' · DOCX 排版预览'
+                  : ''}
               </span>
-              {versionDetail && versionDetail.analysis_status === 'completed' && !isParseFailed && (
-                <button
-                  type="button"
-                  className="btn-subtle btn-reader-entry"
-                  onClick={onOpenInteractiveReader}
-                >
-                  <MessageSquarePlus size={12} strokeWidth={1.75} aria-hidden="true" />
-                  <span>{canUpload ? '打开原文渲染页（+ 提问）' : '打开原文渲染页（+ 批注）'}</span>
-                </button>
-              )}
             </span>
           </div>
 
@@ -534,7 +526,7 @@ export function WorkspaceReaderView({
                   snapshot={snapshot}
                   versionDetail={versionDetail}
                   issues={issues}
-                  onOpenAnnotatedPreview={onOpenAnnotatedPreview}
+                  onOpenAnnotatedPreview={onExportAnnotatedPdf}
                   onSelectViolation={(vid) => onSelectViolation(vid)}
                   onSelectVersion={onSelectVersion}
                 />
@@ -542,47 +534,37 @@ export function WorkspaceReaderView({
             )}
           </section>
 
-          <section className="structured-drawer" aria-label="论文结构化原文折叠区">
-            <button
-              type="button"
-              className="structured-drawer-toggle"
-              aria-expanded={showStructuredText}
-              onClick={() => setShowStructuredText((open) => !open)}
-            >
-              <span className="structured-drawer-title">
-                <FileText size={14} strokeWidth={1.65} aria-hidden="true" />
-                <span>论文结构化原文与段落定位</span>
-                <span className="structured-drawer-meta mono">
-                  {flow ? '流式全文' : renderSummary?.page_count ? `${renderSummary.page_count} 页` : `${versionDetail.paragraphs.length} 段`}
-                  {figureCount > 0 || tableCount > 0 ? ` · ${figureCount} 图 ${tableCount} 表` : ''}
-                </span>
-              </span>
-              <span className="structured-drawer-action">
-                <span>{showStructuredText ? '收起原文' : '展开原文'}</span>
-                {showStructuredText ? (
-                  <ChevronUp size={15} strokeWidth={1.75} aria-hidden="true" />
-                ) : (
-                  <ChevronDown size={15} strokeWidth={1.75} aria-hidden="true" />
-                )}
-              </span>
-            </button>
-
-            {showStructuredText && (
-              <div className="structured-drawer-body">
-                <StructuredDocumentCanvas
+          <section className="unified-reader-stage" aria-label="论文阅读与批注画布">
+            {usePdfCanvas ? (
+              <Suspense fallback={<div className="empty-state">正在加载 PDF 阅读与批注画布…</div>}>
+                <PdfAnnotationCanvas
                   workspaceId={workspace.id}
-                  selectedVersionId={selectedVersionId}
-                  versionDetail={versionDetail}
-                  actorRole={canUpload ? 'student' : 'mentor'}
+                  version={versionDetail}
                   issues={issues}
-                  issueAnchor={issueAnchor}
-                  activeViolationId={activeViolationId}
-                  onSelectViolation={onSelectViolation}
+                  canAnnotate={canAnnotateCanvas}
+                  actorRole={canUpload ? 'student' : 'mentor'}
+                  activeIssueId={activeIssueId}
+                  focusAnchor={issueAnchor}
                   onSelectIssue={onSelectIssue}
                   onIssueCreated={onIssueCreated}
                   onNotify={onNotify}
                 />
-              </div>
+              </Suspense>
+            ) : (
+              <StructuredDocumentCanvas
+                workspaceId={workspace.id}
+                selectedVersionId={selectedVersionId}
+                versionDetail={versionDetail}
+                actorRole={canUpload ? 'student' : 'mentor'}
+                issues={issues}
+                issueAnchor={issueAnchor}
+                activeViolationId={activeViolationId}
+                showAnnotationHint
+                onSelectViolation={onSelectViolation}
+                onSelectIssue={onSelectIssue}
+                onIssueCreated={onIssueCreated}
+                onNotify={onNotify}
+              />
             )}
           </section>
         </>
