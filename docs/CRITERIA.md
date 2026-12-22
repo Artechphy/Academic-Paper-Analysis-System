@@ -12,6 +12,8 @@ updated_at: "2026-12-21"
 > 2026-12-20 按 v3 冻结稿同步：行不删除。与检测相关的 case 标为已退役或部分退役，写明由哪一行取代；v3 新增 17 行。退役的 case 不再计入通过率分母，部分退役的 case 只验收仍有效的判据。
 >
 > 2026-12-21 随 [ADR-008@v1](DESIGN.md#adr-008-v1) 改为一次删除，调整 v3-no-detection-dependency、detection-optional-migration、v3-ui-no-detection、v3-parse-only 四行判据，去掉旧交付兼容；polyglot-worm-and-nul-lossless 去掉检测产物集合，因为不再产生检测产物。行数不变。
+>
+> 2026-12-21 用户同意 pdf-parser-echarts-and-edge-cases、polyglot-worm-and-nul-lossless 改用合成样本，因为旧样本已归档，现有北大论文没有对应内容。这两行不再是真实论文的证据；原 9 份旧样本的回归要求一并去掉，真实论文由 golden matrix 测试覆盖，该项目前仍失败。
 
 ## 固定分母
 
@@ -25,7 +27,7 @@ updated_at: "2026-12-21"
 | REQ-005@v1 | PR-02@v1 | role-isolation | 学生 A 不可访问学生 B 工作空间与版本；导师 A 不可访问非所带学生记录；教秘不可直接查阅未正式提交学生草稿；未登录请求返回 401 | 三角色交叉越权请求 HTTP 状态与响应体核验 | 有效 |
 | REQ-005@v1 | ADR-001@v1 | analyzer-subsystem-boundary | 分析子系统仅经公开契约接收文件/IR 与规范快照，不反向依赖业务模块或校本规则硬编码，既有回归全绿 | 静态导入检查、pytest 回归与数据库迁移结构检查 | 已退役，由 v3-parser-boundary 取代 |
 | REQ-005@v1 | PR-UI-01@v1 | ui-s0-workbench-tokens | S0 正式前端（登录/班级/任务发现认领/论文上传与分析工作台）严格消费 `frontend/src/styles/tokens.css` 语义 Token、遵守三栏层次、预筛零硬错/Slop 且三档视口零横向溢出 | `standard_cli.py prescreen` 与 Playwright 三档视口/交互探针独立核验 | 有效 |
-| REQ-009@v1 | PR-06@v1 | polyglot-worm-and-nul-lossless | 含 `\u0000` 的真实论文经 v2 链路无损写入 MongoDB Split（`paper_ir_headers`/`paper_ir_paragraphs`），同 `sha256` 二次上传幂等复用 `ir_doc_id`，PG 事务回滚零脏指针且孤儿文档可被清理 | 关系指针表、MongoDB 集合独立查询与回滚/GC 探针核验 | 有效 |
+| REQ-009@v1 | PR-06@v1 | polyglot-worm-and-nul-lossless | 字体映射损坏、解析文本含 `\u0000` 的合成 PDF 经 v2 链路无损写入 MongoDB Split（`paper_ir_headers`/`paper_ir_paragraphs`），同 `sha256` 二次上传幂等复用 `ir_doc_id`，PG 事务回滚零脏指针且孤儿文档可被清理 | 关系指针表、MongoDB 集合独立查询与回滚/GC 探针核验 | 有效 |
 | REQ-009@v1 | API-004@v1 | polymorphic-blocks-and-asset-auth | 上传富图表 DOCX（合并单元格表+内嵌图）与 PDF（图表+三线表）生成多态 `paper_render_blocks` 与内容寻址裁剪图；按页/按节查询返回完整多态块与受鉴权图片流，跨学生/非负责导师/教秘访问返回 403、未登录返回 401 | `/blocks` 与 `/assets/{sha256}` 接口响应、二进制校验与三角色越权矩阵核验 | 有效 |
 | REQ-009@v1 | ADR-003@v1 | mongo-rejudge-and-aggregation | 基于 MongoDB Split 重建 IR 执行免重解析重判结果与原引擎 100% 等价，MongoDB 聚合管道违规统计与关系表一致，且既有 204 项 v1 回归与 8 项 S0 探针零退化 | 重判对比脚本、聚合管道核对、pytest 回归与 S0 探针独立核验 | 已退役：重判删除，见 v3-no-detection-dependency |
 | REQ-009@v1 | PR-UI-01@v1 | ui-reader-multimodal-blocks | 正式前端阅读画布按页渲染多态块（宋体正文 + HTML 合并单元格三线表 + 鉴权加载的高清插图/降级表裁剪图 + 违规高亮联动），无 260 段硬截断，预筛零硬错/Slop 且三档视口零横向溢出 | `standard_cli.py prescreen` 与 Playwright 真实后端多态渲染/三档视口探针核验 | 部分退役：违规高亮不再验收，见 v3-ui-no-detection |
@@ -50,7 +52,7 @@ updated_at: "2026-12-21"
 | REQ-012@v1 | PR-UI-01@v1 | ui-blind-review-queue-and-checklist | 正式前端落地教秘盲审轮次配置/预览锁定、学生盲审提交前脱敏自查清单（D-09）与盲审评委双盲连续终评队列（刷新恢复草稿、一键提交进入下一篇、界面零学生/原导师身份泄漏）；`standard_cli.py prescreen` 零硬错/Slop/Advisory 且 `390x844` / `768x1024` / `1440x900` 三档视口零横向溢出 | Playwright 真实双库全流程双盲界面实测、`standard_cli.py prescreen` 与三档视口探针独立核验 | 有效 |
 | REQ-013@v1 | ADR-007@v1 | consensus-dispute-and-arbitration | 多评委盲审全员提交后按 `consensus_policy` 确定性判定一致定稿（`agreed` → 工作空间流转且发 SSE `NOTIFY`）或分歧挂起（结论不一致或分差超 `max_score_spread` → `disputed` 且工作空间保持 `submitted` 不提前定稿）；仲裁轮次仅针对分歧提交抽签并严格硬回避本人/现导师/历史导师/前置轮次全部评委，仲裁提交后最终定稿；无分歧提交或候选不足返回 409，自定义总权重 100% 评分表生效且非法权重返回 422 | 真实 PostgreSQL 18 多评委一致/分歧/分差阈值/仲裁与自定义评分权重实库核验 | 有效 |
 | REQ-013@v1 | API-012@v1 | multiround-dashboard-and-export-parity | 教秘实时看板在单导师（v2.0 兼容）、多评委盲审、分歧待仲裁与已仲裁混合场景下准确展示多轮汇总计数与 `stage=disputed / arbitrated` 筛选；看板 API、CSV 导出（UTF-8 BOM 与公式注入中和）与 XLSX 导出逐行逐列口径 100% 一致；非教秘访问返回 403 | 真实 PostgreSQL 18 看板 API、CSV 与 XLSX 逐行解析对照与权限矩阵核验 | 有效 |
-| REQ-013@v1 | PR-10@v1 | pdf-parser-echarts-and-edge-cases | 真实 PDF 解析准确消除 4 类边角缺陷：`sample_echarts.pdf` p.55 正文续行 `图5-7 即可完成配置。` 不再误认图题且全部真实图实现 100% 图题配对、`sample_stat.pdf` p.32 `表达、协作力和时间安排等多个方面。` 不再误认表题、`sample_table.pdf` p.33 下置表题三线表完整囊括最末行 `第三类问题的示例`、`sample_fl.pdf` p.10 流程图顶行短标签 `数据整理阶段：` 归入 `in_figure=True`；全部 9 份真实样本与隔离双库全量回归零退化 | 4 份真实 PDF 定点断言与隔离 PG 18 + MongoDB 7.0 全量 pytest 核验 | 有效 |
+| REQ-013@v1 | PR-10@v1 | pdf-parser-echarts-and-edge-cases | 合成 PDF 重现 4 类边角缺陷并解析正确：正文续行 `图5-7 即可完成配置。` 不误认图题，图与图题全部配对；正文续行 `表达、协作力和时间安排等多个方面。` 不误认表题；下置表题与底线略有重叠的三线表完整囊括最末行 `第三类问题的示例`；流程图上方短标签 `数据整理阶段：` 归入图内，不漏进正文 | 合成 PDF 定点断言；逐个撤掉对应修复时断言必须失败 | 有效 |
 | REQ-013@v1 | PR-UI-01@v1 | ui-arbitration-dashboard-and-rubric | 正式前端落地教秘多轮汇总看板（分歧/仲裁指标卡、`disputed`/`arbitrated` 筛选、一键发起仲裁轮次、多轮 CSV/XLSX 导出）、盲审轮次分差阈值与仲裁抽签弹窗、任务创建自定义总权重 100% 评分表编辑器；`standard_cli.py prescreen` 零硬错/Slop/Advisory 且 `390x844` / `768x1024` / `1440x900` 三档视口零横向溢出 | Playwright 真实双库全流程仲裁看板与自定义评分表实测、`standard_cli.py prescreen` 与三档视口探针独立核验 | 有效 |
 | REQ-005@v2 | ADR-008@v1 | v3-parse-only | 上传 `.docx`/`.pdf` 只解析，不产生检测运行和自动问题；版本详情不含运行编号、判定、分数与违规；损坏文件单独显示解析失败原因，不覆盖上一有效版本与既有意见，该原件仍可正式提交 | 版本表与检测运行表计数、版本接口响应独立核验 | 有效 |
 | REQ-005@v2 | ADR-001@v2 | v3-parser-boundary | 删除步骤完成后平台代码不再引用规则目录、判定与修复；段落序号到 Word 段落的对应函数位于解析子系统；回归全绿 | 静态导入检查与 pytest 回归 | 有效 |

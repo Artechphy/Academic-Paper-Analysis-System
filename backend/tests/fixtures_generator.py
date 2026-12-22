@@ -1,4 +1,5 @@
 """Create reproducible DOCX and PDF samples without external fonts or office software."""
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 import re
@@ -397,4 +398,39 @@ def make_damaged(directory: Path, extension: str) -> Path:
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / f"20260001_损坏.{extension}"
     path.write_bytes(b"invalid document")
+    return path
+
+
+NUL_TEXT = "ligature \x00f in a broken font map"
+
+
+def make_nul_pdf(directory: Path) -> Path:
+    """Write a PDF whose font maps one glyph to U+0000 followed by a letter, as some thesis exporters do."""
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / "20000_空字符.pdf"
+    sample = _PdfSample(None)
+    with closing(sample.pdf):
+        sample.new_page(1)
+        sample.heading(CHAPTER)
+        sample.text(_repeated(EXAMPLE, 36), 130)
+        sample.text(NUL_TEXT.replace("\x00f", "Q"), 170, font="helv", left=sample.left)
+        font = next(item[0] for item in sample.page.get_fonts() if item[4] == "helv")
+        cmap = sample.pdf.get_new_xref()
+        sample.pdf.update_object(cmap, "<<>>")
+        sample.pdf.update_stream(cmap, b"""/CIDInit /ProcSet findresource begin
+12 dict begin
+begincmap
+/CMapName /BrokenLigature def
+/CMapType 2 def
+1 begincodespacerange
+<00> <FF>
+endcodespacerange
+1 beginbfchar
+<51> <00000066>
+endbfchar
+endcmap
+end
+end""")
+        sample.pdf.xref_set_key(font, "ToUnicode", f"{cmap} 0 R")
+        sample.pdf.save(path)
     return path

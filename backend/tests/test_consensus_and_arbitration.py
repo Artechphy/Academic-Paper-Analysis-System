@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import csv
 from io import BytesIO, StringIO
 import os
@@ -19,16 +20,12 @@ from app.modules.reviews.dashboard import EXPORT_COLUMNS
 from app.modules.workspaces.events import WorkspaceEventBroker
 from app.parsers.base import caption_parts
 from app.parsers.pdf_parser import parse_pdf
-from tests.fixtures_generator import make_pku_pdf
+from tests.fixtures_generator import CHAPTER, EXAMPLE, _PdfSample, _png, make_pku_pdf
 from tests.test_blind_reviews import _make_mentor, _submit_version
 from tests.test_s0_platform_core import (
     API, _analysis, _claim, _class, _join, _json, _publish, _task, _upload, login,
 )
 from tests.test_s4_polyglot_mongo_render import real_mongo, s4_pg, s4_runtime
-
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
-REAL_PDF_DIR = ROOT / "input/pdf"
 
 
 def _parse_xlsx_rows(raw_xlsx: bytes) -> list[list[str]]:
@@ -631,8 +628,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
 
 
 def test_pdf_parser_echarts_and_edge_cases():
-    """PR-10@v1: synthetic caption disambiguation + 4 real-PDF edge cases (sample_echarts p.55, sample_stat p.32, sample_table p.33, sample_fl p.10)."""
-    # Always-on unit assertions (even in CI without real PDFs)
+    """PR-10@v1: caption disambiguation plus four layout edge cases rebuilt on a synthetic PDF."""
     assert caption_parts("表达、协作力和时间安排等多个方面。", pdf=True) is None
     assert caption_parts("表达、协作力和时间安排等多个方面。", pdf=False) is None
     assert caption_parts("图5-7 即可完成配置。", pdf=True) is None
@@ -640,49 +636,66 @@ def test_pdf_parser_echarts_and_edge_cases():
     assert caption_parts("图5-7 系统参数配置", pdf=True) == ("figure", "5-7")
     assert caption_parts("表A 附录数据", pdf=False) == ("table", "A")
 
-    require_real = os.getenv("TEST_REQUIRE_REAL_PDFS") == "1"
-    targets = {
-        "echarts": REAL_PDF_DIR / os.getenv("TEST_PDF_ECHARTS", "sample_echarts.pdf"),
-        "stat": REAL_PDF_DIR / os.getenv("TEST_PDF_STAT", "sample_stat.pdf"),
-        "table": REAL_PDF_DIR / os.getenv("TEST_PDF_TABLE", "sample_table.pdf"),
-        "fl": REAL_PDF_DIR / os.getenv("TEST_PDF_FL", "sample_fl.pdf"),
-    }
-    missing = [str(p) for p in targets.values() if not p.is_file()]
-    if missing:
-        if require_real:
-            pytest.fail(f"TEST_REQUIRE_REAL_PDFS=1 but real PDF samples missing: {missing}")
-        pytest.skip(f"Real PDF samples not present in CI workspace: {missing}")
+    prose = (EXAMPLE * 2)[:36]
+    sample = _PdfSample(None)
+    with closing(sample.pdf):
+        # Pages 1 and 2: wrapped prose lines that start like a figure or table caption.
+        sample.new_page(1)
+        sample.heading(CHAPTER)
+        sample.page.insert_image((180, 125, 420, 215), stream=_png(), keep_proportion=False)
+        sample.text("图5-6 设备列表", 236, 10.5, center=True)
+        sample.text(prose, 270)
+        sample.text("图5-7 即可完成配置。", 290)
+        sample.page.insert_image((180, 310, 420, 420), stream=_png(), keep_proportion=False)
+        sample.text("图5-7 系统参数配置", 441, 10.5, center=True)
+        sample.new_page(2)
+        sample.text(prose, 100)
+        sample.text("表达、协作力和时间安排等多个方面。", 120)
 
-    # 1. sample_echarts.pdf (ECharts): p.55 prose continuation no longer misclassified; 100% figure-caption pairing
-    ir_echarts = parse_pdf(targets["echarts"])
-    figs_echarts = [ft for ft in ir_echarts.figures_tables if ft.kind == "figure"]
-    orphan_figs_echarts = [ft for ft in figs_echarts if ft.object_bbox is None]
-    p55_caps = [par.text for par in ir_echarts.paragraphs if par.page_no == 55 and par.role == "figure_caption"]
-    assert len(figs_echarts) == 56
-    assert len(orphan_figs_echarts) == 0
-    assert all("即可完成配置" not in c for c in p55_caps)
-    assert any("图5-7" in c and "系统参数配置" in c for c in p55_caps)
+        # Page 3: the caption below the table slightly overlaps its bottom rule.
+        sample.new_page(3)
+        sample.text(prose, 100)
+        for y in (130, 159, 217):
+            sample.page.draw_line((100, y), (495, y))
+        for y, cells in ((149, ("主题", "示例问题")), (178, ("示例主题", "此处填写示例的文字")),
+                         (207, ("第三类问题的示例", "此处填写示例文字"))):
+            sample.text(cells[0], y, 10.5, left=120)
+            sample.text(cells[1], y, 10.5, left=300)
+        sample.text("表3-1 问卷题目内容示例（节选）", 226, 10.5, center=True)
+        sample.text(prose, 277)
 
-    # 2. sample_stat.pdf p.32: prose starting with ^表 is not misclassified as table_caption
-    ir_stat = parse_pdf(targets["stat"])
-    p32_tbl_caps = [par.text for par in ir_stat.paragraphs if par.page_no == 32 and par.role == "table_caption"]
-    assert not any("表达、协作力" in c for c in p32_tbl_caps)
+        # Page 4: a short stage label sits above the flowchart, beyond its padded border.
+        sample.new_page(4)
+        sample.text(prose, 100)
+        for box in ((190, 150, 280, 190), (320, 150, 410, 190), (190, 240, 410, 280)):
+            sample.page.draw_rect(box)
+        sample.page.draw_line((280, 170), (320, 170))
+        sample.page.draw_line((235, 190), (320, 240))
+        for text, y, left in (("数据整理阶段：", 131, 200), ("读取输入", 174, 205),
+                              ("写入缓存", 174, 335), ("汇总结果", 264, 270)):
+            sample.text(text, y, 9, left=left)
+        sample.text("图2-1 处理流程", 302, 10.5, center=True)
+        sample.text(prose, 335)
+        data = sample.pdf.tobytes()
 
-    # 3. sample_table.pdf p.33: bottom-captioned three-line table captures bottom-most row 第三类问题的示例
-    raw_table = targets["table"].read_bytes()
-    ir_table = parse_pdf(targets["table"])
-    rb_table = extract_render_blocks(raw_table, "pdf", ir_table)
-    p33_in_tbl = [par.text for par in ir_table.paragraphs if par.page_no == 33 and par.in_table]
-    assert any("第三类问题的示例" in t for t in p33_in_tbl)
-    p33_rb_tbls = [b for b in rb_table.blocks if b["page_no"] == 33 and b["kind"] == "table"]
-    assert len(p33_rb_tbls) >= 1
-    rb_cells = " ".join(c.get("text", "") for r in p33_rb_tbls[0]["table"]["rows"] for c in r)
-    assert "第三类问题的示例" in rb_cells
-
-    # 4. sample_fl.pdf p.10: flowchart top-row short label 数据整理阶段： absorbed into in_figure (no body_text leak)
-    ir_fl = parse_pdf(targets["fl"])
-    p10_body_leaks = [
-        par for par in ir_fl.paragraphs
-        if par.page_no == 10 and par.role == "body_text" and "模型聚合阶段" in par.text
+    document = parse_pdf(data, "20260001_测试.pdf")
+    captions = [(p.page_no, p.role, p.text) for p in document.paragraphs if p.role.endswith("_caption")]
+    assert captions == [
+        (1, "figure_caption", "图5-6 设备列表"), (1, "figure_caption", "图5-7 系统参数配置"),
+        (3, "table_caption", "表3-1 问卷题目内容示例（节选）"), (4, "figure_caption", "图2-1 处理流程"),
     ]
-    assert len(p10_body_leaks) == 0
+    body = [p.text for p in document.paragraphs if p.role == "body_text"]
+    assert any("图5-7 即可完成配置。" in text for text in body)
+    assert any("表达、协作力和时间安排等多个方面。" in text for text in body)
+    assert [(item.kind, item.number_raw) for item in document.figures_tables] == [
+        ("figure", "5-6"), ("figure", "5-7"), ("table", "3-1"), ("figure", "2-1"),
+    ]
+    assert all(item.object_bbox is not None for item in document.figures_tables)
+
+    assert any(p.text == "第三类问题的示例" and p.in_table for p in document.paragraphs if p.page_no == 3)
+    table, = [block for block in extract_render_blocks(data, "pdf", document).blocks if block["kind"] == "table"]
+    assert [[cell["text"] for cell in row] for row in table["table"]["rows"]][-1] == ["第三类问题的示例", "此处填写示例文字"]
+
+    flowchart = document.figures_tables[-1]
+    assert "数据整理阶段：" in flowchart.inner_texts
+    assert not any("模型聚合阶段" in p.text for p in document.paragraphs)

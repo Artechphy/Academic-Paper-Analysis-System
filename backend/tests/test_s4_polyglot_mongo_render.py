@@ -37,14 +37,14 @@ from app.modules.auth.security import hash_password
 from app.modules.workspaces.analysis import gc_unreferenced_documents, rejudge_version_from_mongo
 from app.parsers.base import parse_document
 from app.schemas.ir import DocumentIR, ParagraphIR
-from tests.fixtures_generator import make_pku_pdf
+from tests.fixtures_generator import NUL_TEXT, make_nul_pdf, make_pku_pdf
 from tests.test_api import _json
 from tests.test_s0_platform_core import API, _actors_and_tasks, _claim, _publish, _task, _upload, login, s0_client, s0_db
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
 SAMPLE_DIR = Path(os.getenv("TEST_PDF_SAMPLE_DIR", str(ROOT / "input" / "pdf")))
-NUL_PDF = os.getenv("TEST_PDF_FL", "sample_fl.pdf")
+LARGE_PDF = os.getenv("TEST_PDF_FL", "sample_fl.pdf")
 ECHARTS_PDF = os.getenv("TEST_PDF_ECHARTS", "sample_echarts.pdf")
 STAT_PDF = os.getenv("TEST_PDF_STAT", "sample_stat.pdf")
 
@@ -135,23 +135,13 @@ def _sample(name):
 
 
 @pytest.fixture
-def nul_pdf():
-    return _sample(NUL_PDF)
+def large_pdf():
+    return _sample(LARGE_PDF)
 
 
 @pytest.fixture
 def chart_pdfs():
     return {name: _sample(name) for name in (ECHARTS_PDF, STAT_PDF)}
-
-
-def _nul_count(value):
-    if isinstance(value, str):
-        return value.count("\x00")
-    if isinstance(value, list):
-        return sum(_nul_count(item) for item in value)
-    if isinstance(value, dict):
-        return sum(_nul_count(key) + _nul_count(item) for key, item in value.items())
-    return 0
 
 
 def _rich_docx():
@@ -246,14 +236,15 @@ def _reject_third_pointer_commit(engine):
         """)
 
 
-def test_polyglot_worm_and_nul_lossless(nul_pdf, s4_runtime, s4_pg):
+def test_polyglot_worm_and_nul_lossless(tmp_path, s4_runtime, s4_pg):
     client, sessions, store = s4_runtime
     _assert_migration_roundtrip(s4_pg)
-    data = nul_pdf
-    raw = parse_document(data, NUL_PDF).model_dump(mode="json")
-    assert _nul_count(raw) == 45
+    source = make_nul_pdf(tmp_path)
+    data = source.read_bytes()
+    raw = parse_document(data, source.name).model_dump(mode="json")
+    assert NUL_TEXT in [paragraph["text"] for paragraph in raw["paragraphs"]]
     student, workspace = _workspace(client)
-    first = _upload(client, student, workspace, NUL_PDF, data)
+    first = _upload(client, student, workspace, source.name, data)
     _completed(client, student, _version_url(workspace, first))
     second = _upload(client, student, workspace, "20000_同一原件.pdf", data)
     _completed(client, student, _version_url(workspace, second))
@@ -354,11 +345,11 @@ def test_polymorphic_blocks_and_asset_auth(chart_pdfs, s4_runtime):
         _json(client.get(wrong + "/assets/" + sha, headers=outsider), 404)
 
 
-def test_mongo_rejudge_and_aggregation(nul_pdf, s4_runtime):
+def test_mongo_rejudge_and_aggregation(large_pdf, s4_runtime):
     client, sessions, store = s4_runtime
     student, workspace = _workspace(client)
-    data = nul_pdf
-    uploaded = _upload(client, student, workspace, NUL_PDF, data)
+    data = large_pdf
+    uploaded = _upload(client, student, workspace, LARGE_PDF, data)
     _completed(client, student, _version_url(workspace, uploaded))
     version_id = UUID(uploaded["version_id"])
     with sessions() as db:
@@ -379,8 +370,8 @@ def test_mongo_rejudge_and_aggregation(nul_pdf, s4_runtime):
     modified = deepcopy(rules)
     next(item for item in modified if item["rule_code"] == "PAGE_SIZE_A4")["params"]["width_mm"] = 220
     for projection in (rules, modified):
-        expected = analyze_snapshot(file_bytes=data, file_name=NUL_PDF, file_ext="pdf", spec_snapshot_rules=projection)
-        actual = rejudge_version_from_mongo(store, ir_id, NUL_PDF, "pdf", projection)
+        expected = analyze_snapshot(file_bytes=data, file_name=LARGE_PDF, file_ext="pdf", spec_snapshot_rules=projection)
+        actual = rejudge_version_from_mongo(store, ir_id, LARGE_PDF, "pdf", projection)
         fields = {"duration_ms", "parsed_ir"}
         assert actual.model_dump(mode="json", exclude=fields) == expected.model_dump(mode="json", exclude=fields)
         if projection is rules:

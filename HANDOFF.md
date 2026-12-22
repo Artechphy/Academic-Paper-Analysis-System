@@ -8,10 +8,10 @@
 |---|---|
 | T-1 回归基线 | 已验证并提交：290 项，287 通过 / 3 失败 / 0 跳过 |
 | 设计修订 | 检测由分步停用改为一次删除，任务由 12 项并成 7 项。四条正文已由用户确认冻结 |
-| T-2 删除检测外围 | 代码已删并跑过全量回归：250 项，247 通过 / 3 失败 / 0 跳过，失败项与 T-1 相同。只差两项旧样本断言 |
+| T-2 删除检测外围 | 已验证并提交：250 项，249 通过 / 1 失败 / 0 跳过，失败的是解析器在真实论文上的既有问题。两项旧样本断言已改用合成样本 |
 | T-3 删除检测主体 | 未开始 |
 
-**下一步**：用户决定两项旧样本断言能否改用合成样本；用户同意后开始 [T-3](report/v3-plan.md)。P-1 需要用户提供一篇 Word 论文。
+**下一步**：用户同意后开始 [T-3](report/v3-plan.md)。P-1 需要用户提供一篇 Word 论文。
 
 ## 分工
 
@@ -28,14 +28,14 @@
 | `TEST_MONGO_URL` | 指向 57027 的 `paper_analyzer_test` |
 | 开关 | `TEST_REQUIRE_MONGO=1`、`TEST_REQUIRE_REAL_PDFS=1` |
 | `TEST_PDF_SAMPLE_DIR` | 主检出 `material/北京大学论文/` 的绝对路径，12 份 PDF，只读引用，不提交 |
-| 单篇样本 | `TEST_PDF_ECHARTS` 样本 A、`TEST_PDF_STAT` 样本 E、`TEST_PDF_FL` 样本 D；`TEST_REPO_ROOT`、`TEST_PDF_TABLE` 不设置 |
+| 单篇样本 | `TEST_PDF_ECHARTS` 样本 A、`TEST_PDF_STAT` 样本 E、`TEST_PDF_FL` 样本 D；`TEST_REPO_ROOT` 不设置 |
 
 ```sh
 backend/.venv/bin/python -m pytest -q -ra -p no:cacheprovider backend/tests
 pnpm --dir frontend build
 ```
 
-全量串行跑，T-1 时约 2.5 分钟。Mongo 测试会删共享集合，用到 `real_mongo` 或 `s4_pg` 的测试文件只能一起串行跑；其余文件可以同时跑，但要另建一个空的 PG 库。T-2 分两组同时跑用了 2 分 49 秒，没有更快。不要把测试库指向有数据的库。
+全量串行跑，T-1 时约 2.5 分钟。Mongo 测试会删共享集合，用到 `real_mongo` 或 `s4_pg` 的测试文件只能一起串行跑；其余文件可以同时跑，但要另建一个空的 PG 库。想更快就再起一个临时 Mongo 容器，把用 Mongo 的文件也分成两组，三组同时跑约 1 分 40 秒。不要把测试库指向有数据的库。
 
 ## 要注意
 
