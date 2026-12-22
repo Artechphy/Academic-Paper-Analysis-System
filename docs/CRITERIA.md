@@ -2,7 +2,7 @@
 doc_id: CRITERIA
 layer: standard
 title: 校园论文分析与协作平台 验收口径与固定分母
-updated_at: "2026-12-20"
+updated_at: "2026-12-21"
 ---
 
 # CRITERIA — 校园论文分析与协作平台 验收口径与固定分母
@@ -10,6 +10,8 @@ updated_at: "2026-12-20"
 > 在行动前确立**不可私自删减的固定分母**与独立观察读口。分母涵盖 PRD 第 16 章的业务目标及工程回归。每个 `(范围, 条款, case)` 唯一，按切片增量冻结。
 >
 > 2026-12-20 按 v3 冻结稿同步：行不删除。与检测相关的 case 标为已退役或部分退役，写明由哪一行取代；v3 新增 17 行。退役的 case 不再计入通过率分母，部分退役的 case 只验收仍有效的判据。
+>
+> 2026-12-21 随 [ADR-008@v1](DESIGN.md#adr-008-v1) 改为一次删除，调整 v3-no-detection-dependency、detection-optional-migration、v3-ui-no-detection、v3-parse-only 四行判据，去掉旧交付兼容；polyglot-worm-and-nul-lossless 去掉检测产物集合，因为不再产生检测产物。行数不变。
 
 ## 固定分母
 
@@ -23,9 +25,9 @@ updated_at: "2026-12-20"
 | REQ-005@v1 | PR-02@v1 | role-isolation | 学生 A 不可访问学生 B 工作空间与版本；导师 A 不可访问非所带学生记录；教秘不可直接查阅未正式提交学生草稿；未登录请求返回 401 | 三角色交叉越权请求 HTTP 状态与响应体核验 | 有效 |
 | REQ-005@v1 | ADR-001@v1 | analyzer-subsystem-boundary | 分析子系统仅经公开契约接收文件/IR 与规范快照，不反向依赖业务模块或校本规则硬编码，既有回归全绿 | 静态导入检查、pytest 回归与数据库迁移结构检查 | 已退役，由 v3-parser-boundary 取代 |
 | REQ-005@v1 | PR-UI-01@v1 | ui-s0-workbench-tokens | S0 正式前端（登录/班级/任务发现认领/论文上传与分析工作台）严格消费 `frontend/src/styles/tokens.css` 语义 Token、遵守三栏层次、预筛零硬错/Slop 且三档视口零横向溢出 | `standard_cli.py prescreen` 与 Playwright 三档视口/交互探针独立核验 | 有效 |
-| REQ-009@v1 | PR-06@v1 | polyglot-worm-and-nul-lossless | 含 `\u0000` 的真实论文经 v2 链路无损写入 MongoDB Split（`paper_ir_headers`/`paper_ir_paragraphs`）与 `analysis_artifacts`，同 `sha256` 二次上传幂等复用 `ir_doc_id`，PG 事务回滚零脏指针且孤儿文档可被清理 | 关系指针表、MongoDB 集合独立查询与回滚/GC 探针核验 | 有效 |
+| REQ-009@v1 | PR-06@v1 | polyglot-worm-and-nul-lossless | 含 `\u0000` 的真实论文经 v2 链路无损写入 MongoDB Split（`paper_ir_headers`/`paper_ir_paragraphs`），同 `sha256` 二次上传幂等复用 `ir_doc_id`，PG 事务回滚零脏指针且孤儿文档可被清理 | 关系指针表、MongoDB 集合独立查询与回滚/GC 探针核验 | 有效 |
 | REQ-009@v1 | API-004@v1 | polymorphic-blocks-and-asset-auth | 上传富图表 DOCX（合并单元格表+内嵌图）与 PDF（图表+三线表）生成多态 `paper_render_blocks` 与内容寻址裁剪图；按页/按节查询返回完整多态块与受鉴权图片流，跨学生/非负责导师/教秘访问返回 403、未登录返回 401 | `/blocks` 与 `/assets/{sha256}` 接口响应、二进制校验与三角色越权矩阵核验 | 有效 |
-| REQ-009@v1 | ADR-003@v1 | mongo-rejudge-and-aggregation | 基于 MongoDB Split 重建 IR 执行免重解析重判结果与原引擎 100% 等价，MongoDB 聚合管道违规统计与关系表一致，且既有 204 项 v1 回归与 8 项 S0 探针零退化 | 重判对比脚本、聚合管道核对、pytest 回归与 S0 探针独立核验 | 已退役：重判停用，历史只读见 v3-no-detection-dependency |
+| REQ-009@v1 | ADR-003@v1 | mongo-rejudge-and-aggregation | 基于 MongoDB Split 重建 IR 执行免重解析重判结果与原引擎 100% 等价，MongoDB 聚合管道违规统计与关系表一致，且既有 204 项 v1 回归与 8 项 S0 探针零退化 | 重判对比脚本、聚合管道核对、pytest 回归与 S0 探针独立核验 | 已退役：重判删除，见 v3-no-detection-dependency |
 | REQ-009@v1 | PR-UI-01@v1 | ui-reader-multimodal-blocks | 正式前端阅读画布按页渲染多态块（宋体正文 + HTML 合并单元格三线表 + 鉴权加载的高清插图/降级表裁剪图 + 违规高亮联动），无 260 段硬截断，预筛零硬错/Slop 且三档视口零横向溢出 | `standard_cli.py prescreen` 与 Playwright 真实后端多态渲染/三档视口探针核验 | 部分退役：违规高亮不再验收，见 v3-ui-no-detection |
 | REQ-004@v1 | REQ-004@v1 | unified-materials | 学生在任务空间「任务」视图一站式获取规范、模板、导师选题建议、双截止时间与终评标准 | 任务空间资料聚合接口与页面独立核验 | 有效 |
 | REQ-006@v1 | PR-03@v1 | auto-issue-dedup-and-reopen | 重复上传不重复生成自动 Issue；修复复检归零自动关闭并记版本号；后续版本复现自动 Reopen；不确定点位显式标待确认 | Issue 主表唯一性与状态变更历史独立查询 | 已退役：不再生成自动问题 |
@@ -50,11 +52,11 @@ updated_at: "2026-12-20"
 | REQ-013@v1 | API-012@v1 | multiround-dashboard-and-export-parity | 教秘实时看板在单导师（v2.0 兼容）、多评委盲审、分歧待仲裁与已仲裁混合场景下准确展示多轮汇总计数与 `stage=disputed / arbitrated` 筛选；看板 API、CSV 导出（UTF-8 BOM 与公式注入中和）与 XLSX 导出逐行逐列口径 100% 一致；非教秘访问返回 403 | 真实 PostgreSQL 18 看板 API、CSV 与 XLSX 逐行解析对照与权限矩阵核验 | 有效 |
 | REQ-013@v1 | PR-10@v1 | pdf-parser-echarts-and-edge-cases | 真实 PDF 解析准确消除 4 类边角缺陷：`sample_echarts.pdf` p.55 正文续行 `图5-7 即可完成配置。` 不再误认图题且全部真实图实现 100% 图题配对、`sample_stat.pdf` p.32 `表达、协作力和时间安排等多个方面。` 不再误认表题、`sample_table.pdf` p.33 下置表题三线表完整囊括最末行 `第三类问题的示例`、`sample_fl.pdf` p.10 流程图顶行短标签 `数据整理阶段：` 归入 `in_figure=True`；全部 9 份真实样本与隔离双库全量回归零退化 | 4 份真实 PDF 定点断言与隔离 PG 18 + MongoDB 7.0 全量 pytest 核验 | 有效 |
 | REQ-013@v1 | PR-UI-01@v1 | ui-arbitration-dashboard-and-rubric | 正式前端落地教秘多轮汇总看板（分歧/仲裁指标卡、`disputed`/`arbitrated` 筛选、一键发起仲裁轮次、多轮 CSV/XLSX 导出）、盲审轮次分差阈值与仲裁抽签弹窗、任务创建自定义总权重 100% 评分表编辑器；`standard_cli.py prescreen` 零硬错/Slop/Advisory 且 `390x844` / `768x1024` / `1440x900` 三档视口零横向溢出 | Playwright 真实双库全流程仲裁看板与自定义评分表实测、`standard_cli.py prescreen` 与三档视口探针独立核验 | 有效 |
-| REQ-005@v2 | ADR-008@v1 | v3-parse-only | 上传 `.docx`/`.pdf` 只解析，不产生检测运行和自动问题；版本详情 `current_run_id` 为空且不含判定、分数与违规；损坏文件单独显示解析失败原因，不覆盖上一有效版本与既有意见，该原件仍可正式提交 | 版本表与检测运行表计数、版本接口响应独立核验 | 有效 |
+| REQ-005@v2 | ADR-008@v1 | v3-parse-only | 上传 `.docx`/`.pdf` 只解析，不产生检测运行和自动问题；版本详情不含运行编号、判定、分数与违规；损坏文件单独显示解析失败原因，不覆盖上一有效版本与既有意见，该原件仍可正式提交 | 版本表与检测运行表计数、版本接口响应独立核验 | 有效 |
 | REQ-005@v2 | ADR-001@v2 | v3-parser-boundary | 删除步骤完成后平台代码不再引用规则目录、判定与修复；段落序号到 Word 段落的对应函数位于解析子系统；回归全绿 | 静态导入检查与 pytest 回归 | 有效 |
-| REQ-007@v2 | PR-11@v1 | v3-no-detection-dependency | 没有检测记录的版本可以提意见、正式提交、终评、退回、盲审与仲裁；新旧两种交付快照都能读取；历史检测记录与自动问题只读，不计入任何未关闭数量 | 无检测记录的实库全流程与旧数据读取对照 | 有效 |
-| REQ-007@v2 | DB-008@v1 | detection-optional-migration | `0015_blind_review_rounds ↔ 0016_detection_optional` 迁移往返；存在 `run_id` 为空的行时拒绝降级，且不补写虚构的检测记录 | Alembic 往返迁移实库验证与降级负向用例 | 有效 |
-| REQ-008@v2 | API-013@v1 | v3-ui-no-detection | 页面、看板、终评与盲审队列、CSV/XLSX 导出均不出现检测结论、格式分或自动问题，旧交付同样过滤 | 接口响应递归字段断言、导出逐列核对与页面检查 | 有效 |
+| REQ-007@v2 | PR-11@v1 | v3-no-detection-dependency | 没有检测记录的版本可以提意见、正式提交、终评、退回、盲审与仲裁；已删除的检测、重判、运行历史与在线修订入口返回 404；意见接口只返回人工意见；检测表的行数与内容不变 | 无检测记录的实库全流程、已删除入口逐个调用、检测表行数与摘要前后比对 | 有效 |
+| REQ-007@v2 | DB-008@v1 | detection-optional-migration | `0015_blind_review_rounds ↔ 0016_detection_optional` 迁移往返；升级前已有正式提交时拒绝升级；存在 `run_id` 为空的行时拒绝降级，且不补写虚构的检测记录 | Alembic 往返迁移实库验证与升级、降级负向用例 | 有效 |
+| REQ-008@v2 | API-013@v1 | v3-ui-no-detection | 页面、看板、终评与盲审队列、CSV/XLSX 导出均不出现检测结论、格式分或自动问题；导出为 23 列 | 接口响应递归字段断言、导出逐列核对与页面检查 | 有效 |
 | REQ-002@v2 | ADR-002@v2 | v3-spec-upgrade-notice | 规范升版后历史正式交付保留旧依据；未提交学生看到要求与约束说明的变化；升版不产生新的检测运行 | 快照表、交付快照与检测运行表计数对照 | 有效 |
 | REQ-002@v2 | API-016@v1 | constraints-confirmed | 约束说明为空或未确认时，发布任务与规范升版返回 422；确认后快照记录约束说明、确认人与确认时间，之后不可改 | 快照表独立查询与接口错误矩阵 | 有效 |
 | REQ-006@v2 | REQ-006@v2 | v3-no-blocking | 等待导师回复期间学生可上传新版本和提问；没有检测记录时导师可提意见和终评；只有导师能关闭导师意见 | 并发操作链路状态与权限拒绝响应核验 | 有效 |

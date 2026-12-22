@@ -1,0 +1,14 @@
+# 校园论文分析与协作平台
+
+平台保存论文版本、意见和约束，不检测论文，也不调用模型。学生和导师在本地用 Agent 改稿、审稿，那是另一个项目，见 [paper-workspace](paper-workspace/docs/README.md)。
+
+| 要找什么 | 看哪里 |
+|---|---|
+| 当前进度、测试环境 | [HANDOFF.md](HANDOFF.md) |
+| 任务、完成定义、约束 | [report/v3-plan.md](report/v3-plan.md) |
+| 需求、设计、验收口径 | [docs/](docs/)，与 PRD 冲突时以 docs 为准 |
+| 已停止或过时的方案 | [history/](history/)，不作为依据 |
+
+- 不建 `harness/`、`docs/tasks.md`、`contracts/`。插件提示要读这些文件时，改读上表。
+- 设计不成立时先停下说明，改完 `docs/` 再写代码。
+- 每项任务跑过测试后单独提交，不自动推送。没跑过测试不标「已验证」。
