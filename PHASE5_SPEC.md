@@ -139,7 +139,7 @@ Phase 5 在已有「批量检测 → 结论列表 → 违规详情抽屉」之�
 针对工作副本 `.docx`，仅修改可确定性安全修复的样式与结构属性，**绝不编造正文内容或破坏无关图表公式**：
 1. **页面与页眉页脚**：
    - 将所有节设为 A4（`210×297mm`）及规范页边距（读取当前模板 `PAGE_MARGINS` 参数，默认 `30/30/29/28mm`）；
-   - 开启奇偶页不同页眉（`odd_and_even_pages_header_footer = True`），按模板配置修复页眉文字（奇数页章标题/偶数页匹配模板正则如 `福建师范大学教育学硕士学位论文`）、5 号宋体居中、距边界 `15mm` 与规范双横线底边框（硕士 `0.5pt` / 博士 `1.5pt`）；
+   - 开启奇偶页不同页眉（`odd_and_even_pages_header_footer = True`），按模板配置修复页眉文字（奇数页章标题/偶数页匹配模板正则如 `北京大学(?:.+)?硕士学位论文`）、5 号宋体居中、距边界 `20mm` 与规范单横线底边框（`0.75pt`，`PKU-guide §1.11`）；
    - 修复页脚页码位置居中及摘要/目录罗马数字、正文阿拉伯数字格式。
 2. **排版样式**：
    - 按模板 `BODY_TYPOGRAPHY`、`LINE_SPACING_MIN`、`HEADING_TYPOGRAPHY`、`DECLARATION_TYPOGRAPHY`、`ABSTRACT_CN_TYPOGRAPHY`、`ABSTRACT_EN_TYPOGRAPHY`、`TOC_TYPOGRAPHY` 自动校正对应区块段落字体、字号、加粗、对齐与最小行距（`>= 22pt`）。
@@ -250,11 +250,11 @@ Phase 5 在已有「批量检测 → 结论列表 → 违规详情抽屉」之�
 
 ## 6. 前端「调整论文」工作台设计（`frontend/src/`）
 
-1. **入口接入**：在 [ResultsTable.tsx](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/frontend/src/components/ResultsTable.tsx) 操作列与 [ViolationDrawer.tsx](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/frontend/src/components/ViolationDrawer.tsx) 顶部工具条增加 **「调整论文」** 主按钮（`parse_status === 'success'` 时可用）。
-2. **三区协同工作台（[RevisionWorkspace.tsx](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/frontend/src/components/RevisionWorkspace.tsx)）**：
+1. **入口接入**：在 [ResultsTable.tsx](frontend/src/components/ResultsTable.tsx) 操作列与 [ViolationDrawer.tsx](frontend/src/components/ViolationDrawer.tsx) 顶部工具条增加 **「调整论文」** 主按钮（`parse_status === 'success'` 时可用）。
+2. **三区协同工作台（[RevisionWorkspace.tsx](frontend/src/components/RevisionWorkspace.tsx)）**：
    - **顶部 Sticky 工具条**：返回工作台、文件名与实时 `verdict / score / 错误数变化 (如 4 → 0)`、文档级快捷修复（仅 `.docx`：规范文件名 / A4 / 页边距 / 奇偶页眉）、**「一键修改（Agent 修复）」**、「单栏编辑 / 左右双重对照」切换、「下载修订 DOCX」、「导出 LaTeX 气泡批注 PDF（仅问题页 / 完整论文）」。
-   - **左侧栏（[RulebookPanel.tsx](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/frontend/src/components/RulebookPanel.tsx)）**：可查规则书，支持关键字搜索、状态筛选（全部 / 未修复 / 已修复）、展示 `全局 / 同类聚合 / 单点` 徽章与影响数，点击锚点标签直接滚动定位到目标段落。
-   - **主阅读编校区（[DocxReaderEditor.tsx](file:///Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/frontend/src/components/DocxReaderEditor.tsx)）**：
+   - **左侧栏（[RulebookPanel.tsx](frontend/src/components/RulebookPanel.tsx)）**：可查规则书，支持关键字搜索、状态筛选（全部 / 未修复 / 已修复）、展示 `全局 / 同类聚合 / 单点` 徽章与影响数，点击锚点标签直接滚动定位到目标段落。
+   - **主阅读编校区（[DocxReaderEditor.tsx](frontend/src/components/DocxReaderEditor.tsx)）**：
      - 纸张视觉流式阅读器，按 `role` 渲染题目、各级标题、正文、图表占位与参考文献，在段落旁挂接行内高亮与右侧错误气泡。
      - 单击任意段落打开行内编辑 + 浮动样式栏（字体、字号、加粗、对齐、行距、`保存并重判`、`撤销还原`），保存即时触发单段增量重判并清除已解决气泡。
      - 点击「一键修改」后默认进入**左右双重对照**：左栏只读原稿（标出变更前原文与高亮）vs 右栏 Agent 修复后的可编辑修订稿（**仍支持右侧直接点击继续修改与增量重判**）。

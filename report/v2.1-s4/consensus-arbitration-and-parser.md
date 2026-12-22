@@ -17,8 +17,8 @@
 3. **自定义评分表权重（零迁移）**：
    - 放开 [tasks/router.py](../../backend/app/modules/tasks/router.py) `validate_rubric_config`：支持 1–8 维度、唯一 `id`、正数权重且总和严格等于 100（缺省仍为四维 `25/30/30/15`，非法权重返回 422）。
 4. **PDF 解析引擎 4 类边角修复**：
-   - [base.py](../../backend/app/parsers/base.py)：`CAPTION_MENTION` 纳入 `即可`，并拒绝非罗马/中文数字/单字母的汉字词首单字误判编号（消除 `刘紫玲.pdf` p.55 `图5-7 即可创建站点。` 误认图题与 `谢琳璇.pdf` p.32 `表现、领导力和团队参与等多个方面。` 误认表题）。
-   - [pdf_parser.py](../../backend/app/parsers/pdf_parser.py)：下置表题规则线搜索增加 `+2.0pt` 贴合容差（恢复 `陈诚.pdf` p.33 三线表最末行 `激励长效机制探讨`）；新增矢量图顶行短标签 `_top_label_gap` 归入 `in_figure=True`（消除 `吴立钊.pdf` p.10 `模型聚合阶段：` 正文误检）。
+   - [base.py](../../backend/app/parsers/base.py)：`CAPTION_MENTION` 纳入 `即可`，并拒绝非罗马/中文数字/单字母的汉字词首单字误判编号（消除 `sample_echarts.pdf` p.55 `图5-7 即可完成配置。` 误认图题与 `sample_stat.pdf` p.32 `表达、协作力和时间安排等多个方面。` 误认表题）。
+   - [pdf_parser.py](../../backend/app/parsers/pdf_parser.py)：下置表题规则线搜索增加 `+2.0pt` 贴合容差（恢复 `sample_table.pdf` p.33 三线表最末行 `第三类问题的示例`）；新增矢量图顶行短标签 `_top_label_gap` 归入 `in_figure=True`（消除 `sample_fl.pdf` p.10 `数据整理阶段：` 正文误检）。
 5. **前端多轮仲裁看板与自定义评分表 UI**：
    - 更新 [SecretaryDashboardView.tsx](../../frontend/src/components/SecretaryDashboardView.tsx)、[BlindRoundsDialog.tsx](../../frontend/src/components/BlindRoundsDialog.tsx)、[RoleViews.tsx](../../frontend/src/components/RoleViews.tsx)、[App.tsx](../../frontend/src/App.tsx) 与 [workspace.css](../../frontend/src/styles/workspace.css)，遵循 `tokens.css` 语义 Token 与响应式表单/数据表规范。
 
@@ -30,7 +30,7 @@
 | --- | --- | --- | --- |
 | `ADR-007@v1` | `consensus-dispute-and-arbitration` | `run-8f70b567b82145bbab1f84ad403e6562` | `exit: 0`（共识定稿 + PG NOTIFY `review_finalized` + 分歧挂起 + 仲裁硬回避含历史导师与前置评委 + 仲裁定稿 + 自定义权重校验） |
 | `API-012@v1` | `multiround-dashboard-and-export-parity` | `run-8c5cca9cd6ad481f92a828fd8d1dae0c` | `exit: 0`（分差触发分歧 + `disputed`/`arbitrated` 筛选 + 看板 API / CSV / XLSX 25 列逐行一致与公式中和 + 403 越权拦截） |
-| `PR-10@v1` | `pdf-parser-echarts-and-edge-cases` | `run-5cce742e6dab4495b07c9b6ace9f26d9` | `exit: 0`（`刘紫玲` 56/56 图零孤儿、`谢琳璇` p.32 零误认表题、`陈诚` p.33 含最末行、`吴立钊` p.10 零正文泄漏） |
+| `PR-10@v1` | `pdf-parser-echarts-and-edge-cases` | `run-5cce742e6dab4495b07c9b6ace9f26d9` | `exit: 0`（`sample_echarts` 56/56 图零孤儿、`sample_stat` p.32 零误认表题、`sample_table` p.33 含最末行、`sample_fl` p.10 零正文泄漏） |
 | `PR-UI-01@v1` | `ui-arbitration-dashboard-and-rubric` | `run-fd21cb3594d3466c9ec57fa23c7b7844` | `exit: 0`（`prescreen` 23 文件 0 hard / 0 slop / 0 advisory + TS/Vite 构建 + Chromium 全流程 E2E + 三档视口 0px 溢出） |
 
 ### 3.2 隔离双库全量回归

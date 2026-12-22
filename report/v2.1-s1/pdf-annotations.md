@@ -28,12 +28,12 @@
 | :--- | :--- | :--- | :--- |
 | `pdf-range-stream-and-auth` | `API-009@v1` | `run-a6cf2660ee074aad91a734f756003858` | `HEAD`/`GET` 完整与单范围 `206`（闭区间/开尾/后缀/夹紧）、401/403 越权矩阵、`.docx` 409、非法 `Range` 416、磁盘篡改/缺失 409 全通过 |
 | `pdf-bbox-anchor-and-compat` | `ADR-004@v1` | `run-b359d7f204fb4af99d334d5e768659ee` | DTO 导入边界静态校验通过；`pdf_bbox`（含 `quads` 与可选 `paragraph_index`）、`paragraph` 向后兼容、自动违规与 `/blocks` `normalized_bbox` 及 14 项非法输入 422 / 学生 403 / DOCX 409 全通过 |
-| `pdf-virtual-annotation-canvas` | `PR-07@v1` | `run-9a3b0b144049446b97a33484e32efad9` | 100 页真实 PDF（`数据异质与设备异构下的可信联邦学习方法研究_吴立钊.pdf`，6.0 MB）真浏览器全流程、虚拟化、框选建 Issue、双向联动、跨版本隔离、DOCX 回退与三档视口全通过 |
+| `pdf-virtual-annotation-canvas` | `PR-07@v1` | `run-9a3b0b144049446b97a33484e32efad9` | 100 页真实 PDF（`sample_fl.pdf`，6.0 MB）真浏览器全流程、虚拟化、框选建 Issue、双向联动、跨版本隔离、DOCX 回退与三档视口全通过 |
 | `ui-pdf-annotator-tokens` | `PR-UI-01@v1` | `run-752ac41ce3b14c6dba46e04f1a5357c2` | `standard_cli.py prescreen`（21 文件：**0 hard / 0 slop / 0 advisory**）、`tsc --noEmit` 与 `vite build` 通过 |
 
 ### 2.2 100 页真实 PDF 浏览器虚拟化与内存实测基线（见 [e2e-metrics.json](e2e-metrics.json)）
 
-- **测试样本**：`input/pdf/数据异质与设备异构下的可信联邦学习方法研究_吴立钊.pdf`（100 页 / 6.0 MB）
+- **测试样本**：`input/pdf/sample_fl.pdf`（100 页 / 6.0 MB）
 - **首屏渲染耗时（切至原生 PDF 至 P1 Canvas 绘制完成）**：**`362.8 ms`**
 - **分片流响应**：实测触发 `206 Partial Content` 且携带 `Accept-Ranges: bytes`、`Cache-Control: private, max-age=3600`、`X-Content-Type-Options: nosniff`
 - **虚拟化 Canvas 挂载数与 JS 堆内存**：

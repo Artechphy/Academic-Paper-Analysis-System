@@ -2,55 +2,72 @@
 doc_id: DESIGN
 layer: standard
 title: 校园论文分析与协作平台 设计基线、SDD 契约与边界承诺
-updated_at: "2026-12-06"
+updated_at: "2026-12-20"
 ---
 
 # DESIGN — 校园论文分析与协作平台 设计基线、SDD 契约与边界承诺
 
 > 本文件定义边界承诺（`PR-*`）、架构决策（`ADR-*`）与核心模块交互设计。
 
+## 修订状态
+
+本稿把规则检测移出平台，并把平台定为师生 Agent 之间的中介。总方案见 [ADR-008@v1](#adr-008-v1) 和 [ADR-009@v1](#adr-009-v1)，需求依据见 [REQUIREMENT](REQUIREMENT.md#修订状态)。下表条款于 2026-12-20 确认冻结。更早的 DB-003 至 DB-006、API-005 至 API-008 已对照迁移脚本和接口代码核对，同日冻结。
+
+| 条款 | 改了什么 |
+|---|---|
+| ADR-001 | 子系统只解析，不判断合格与否 |
+| ADR-002、PR-01 | 规范可以不含检测规则，升版只提示变化 |
+| PR-03 | 从自动问题去重改为人工意见的真实性 |
+| PR-04、PR-05 | 提交不依赖检测和解析结果 |
+| PR-06 | 去掉免重传重判的等价要求 |
+| PR-UI-01 与设计宪章 | 去掉自动检测这一轨 |
+| ADR-008、PR-11、DB-008、API-013 | 新增：检测退役方案、承诺、迁移、接口变化 |
+| ADR-009、PR-12、DB-009、API-014、API-015、API-016 | 新增：平台作为师生 Agent 的中介，下载包、审稿包、意见导入与审核、处理说明、约束说明、AI 辅助标记 |
+
+未列出的条款正文不变，只更新了所引用条款的版本号。其中仍写有检测、重判或规则摘要的旧契约描述的是现有代码，与 [API-013@v1](#api-013-v1) 冲突时以后者为准。
+
 ## 前端主导设计哲学与任务工学
 
-> 按 `agent-engineering` 的 `L0–L3` 协议从教学协作场景推导自定义 `directed` 宪章，避免混拼 5 份内置预设。正式 UI 承诺见 [PR-UI-01@v1](#pr-ui-01-v1) 与 [UI 契约](contracts/ui/frontend-v1.json)。
+> 按 `agent-engineering` 的 `L0–L3` 协议从教学协作场景推导自定义 `directed` 宪章，避免混拼 5 份内置预设。正式 UI 承诺见 [PR-UI-01@v2](#pr-ui-01-v1) 与 [UI 契约](contracts/ui/frontend-v1.json)。
 
 - **选定风格与模式**：`style_id: saas-editorial-workspace`（Notion 桌面工作台气质 · 温润石膏三栏层次 × 墨黑唯一主控 × 图标优先） · `mode: directed`
 
-### L0 · 物理场景与任务心智（追溯 `REQ-001@v1`~`REQ-008@v1`、`BR-001@v1`、`CON-001@v1`）
+### L0 · 物理场景与任务心智（追溯 `REQ-001@v1`~`REQ-008@v2`、`BR-001@v2`、`CON-001@v1`）
 
 1. **物理使用现场**：
-   - **学生**：宿舍/图书馆笔记本（`1280–1440px` 为主，偶发平板/手机核对进度与收反馈），截止日前高焦虑、高频外部改稿后回传复检（`FLOW-002@v1`）。
-   - **导师**：办公室/居家桌面端，终评窗口内**连续 1–3 小时批量评阅数十篇论文**（`FLOW-004@v1`），对眼部疲劳、跨页断流与误丢评语草稿零容忍。
-   - **教秘**：办公桌面端高频核对认领/交付/终评进度、处理宽限与导出汇总表（`FLOW-001@v1`、`FLOW-005@v1`），追求一眼识别缺口且零手工二次汇总。
+   - **学生**：宿舍/图书馆笔记本（`1280–1440px` 为主，偶发平板/手机核对进度与收反馈），截止日前高焦虑、高频外部改稿后回传新版本（`FLOW-002@v2`）。
+   - **导师**：办公室/居家桌面端，终评窗口内**连续 1–3 小时批量评阅数十篇论文**（`FLOW-004@v2`），对眼部疲劳、跨页断流与误丢评语草稿零容忍。
+   - **教秘**：办公桌面端高频核对认领/交付/终评进度、处理宽限与导出汇总表（`FLOW-001@v1`、`FLOW-005@v2`），追求一眼识别缺口且零手工二次汇总。
 2. **使用频次与熟练度**：导师与教秘在学期节点呈**阶段性高频专业工具**特征（优先扫读吞吐、肌肉记忆与最少点击）；学生呈**短周期高频迭代**特征（单篇反复上传 `v1..vN` 对照 Issue，要求零学习成本直达下一步）。
-3. **首要认知风险**：① 将「自动格式检测通过/合规率」误当成「导师最终评审通过/学术成绩」（违背 `BR-001@v1`）；② 混淆过程草稿与不可变正式交付快照、规范升版后误判历史依据、或在缺少原文定位依据下误操作（违背 `PR-01@v1`、`PR-04@v1`）；③ 导师连续终评断流丢草稿，或学生被未回复人工 Issue 阻塞后续改稿与自检（违背 `FLOW-003@v1`、`FLOW-004@v1`）。
-4. **屏幕唯一主角（Hero Object）**：**当前论文任务的双轨状态与唯一待办行动**——学生端聚焦「当前版本 + 双轨 Issue + 下一步动作」；导师端聚焦「依据（论文/自动摘要/历史 Issue）与终评表单同屏作业面」；教秘端聚焦「任务实时进度漏斗与缺口名单」。
+3. **首要认知风险**：① 将「解析失败」误当成「论文不合格」，或将过程意见误当成最终评审结论（违背 `BR-001@v2`）；② 混淆过程草稿与不可变正式交付快照、规范升版后误判历史依据、或在缺少原文定位依据下误操作（违背 `PR-01@v2`、`PR-04@v2`）；③ 导师连续终评断流丢草稿，或学生被未回复的意见阻塞后续改稿（违背 `FLOW-003@v2`、`FLOW-004@v2`）。
+4. **屏幕唯一主角（Hero Object）**：**当前论文任务的状态与唯一待办行动**——学生端聚焦「当前版本 + 未关闭意见 + 下一步动作」；导师端聚焦「依据（论文/历史意见）与终评表单同屏作业面」；教秘端聚焦「任务实时进度漏斗与缺口名单」。
 5. **排除语境（Anti-fit）**：排除 WPS 文档审阅台拟物界面、旧版 v1 暖米白+暗海军蓝单页工作台、传统冷蓝重框后台表格、暗黑霓虹运维控制台与 C 端卡片营销官网。
 
 ### L1 · 可证伪设计哲学公理（4 条带放弃代价的硬取舍）
 
-1. **双轨语义隔离优先于单指标爽感（承接 `BR-001@v1`、`PR-04@v1`）**：我们优先保证**自动格式检测（辅助排错）与导师最终评审（正式结论）在空间分区、状态编码与动作语义上彻底隔离**，即使代价是主动放弃**大号“总分/通过率仪表盘”的一秒爽感**；体现在界面结构上表现为**工作空间顶栏、列表行与终评页始终分列展示两轨状态，自动检测结果永不驱动终评状态色或替代终评结论**。
-2. **桌面工作台三栏层次与连续作业流优先于平庸 Web 表格或重卡片装饰（承接 `FLOW-002@v1`、`FLOW-004@v1`）**：我们优先保证**桌面端沉浸式阅读对照与导师连续终评零断流**，即使代价是主动放弃**多层堆叠 Web 顶栏、厚重卡片套卡片或整页浏览器长滚布局**；体现在界面结构上表现为**全屏 `100dvh` 独立滚动三栏桌面壳（可折叠温润石膏左树栏 + 纯白居中论文画布 + 可折叠柔暖右检查器轨），正文区与批注轨双向联动定位，常规容器嵌套深度 `≤ 1`（无盒中盒），导师终评自动折叠全局导航并单页一键「保存并进入下一篇」**。
-3. **图标优先极简顶栏与同屏依据优先于文字按钮堆叠（承接 `REQ-003@v1`、`REQ-005@v1`、`REQ-006@v1`）**：我们优先保证**首屏低镀铬、行动明确与正文呼吸感**，即使代价是主动放弃**在顶栏和列表里铺满大号文字按钮与说教式标语**；体现在界面结构上表现为**主画布顶部收拢为单条 `44px` 桌面标题栏，次要控件统一使用 `28px` 线性图标按钮（带 tooltip 与原生 `popover`/`<dialog>` 承接详情），全屏仅设 1 个紧凑墨黑实心主 CTA；每条 Issue 及关闭动作同屏锚定版本号与正文高亮/页码摘录**。
-4. **双轨并行与容错透明优先于强序步骤条简化（承接 `REQ-005@v1`、`REQ-006@v1`、`PR-03@v1`）**：我们优先保证**局部异常（解析失败 `error`、定位「待确认」、导师暂未回复）如实外显且不阻塞并行工作**，即使代价是主动放弃**“全绿逐步解锁下一步”的线性向导条**；体现在界面结构上表现为**解析失败与格式违规分态渲染且绝不覆写上一有效版本，自动纠错与导师人工 Issue 以独立来源编码并列筛选、互不锁死操作入口**。
+1. **过程与结论分开，优先于单指标爽感（承接 `BR-001@v2`、`PR-04@v2`）**：我们优先保证**过程意见（指导改稿）与最终评审（正式结论）在分区、状态编码与动作上分开**，即使代价是放弃**大号总分或合规率的一秒爽感**；体现为**工作空间顶栏、列表行与终评页分列展示未关闭意见和终评状态，界面不出现检测结论、格式分或错误数**。
+2. **桌面工作台三栏层次与连续作业流优先于平庸 Web 表格或重卡片装饰（承接 `FLOW-002@v2`、`FLOW-004@v2`）**：我们优先保证**桌面端沉浸式阅读对照与导师连续终评零断流**，即使代价是主动放弃**多层堆叠 Web 顶栏、厚重卡片套卡片或整页浏览器长滚布局**；体现在界面结构上表现为**全屏 `100dvh` 独立滚动三栏桌面壳（可折叠温润石膏左树栏 + 纯白居中论文画布 + 可折叠柔暖右检查器轨），正文区与批注轨双向联动定位，常规容器嵌套深度 `≤ 1`（无盒中盒），导师终评自动折叠全局导航并单页一键「保存并进入下一篇」**。
+3. **图标优先极简顶栏与同屏依据优先于文字按钮堆叠（承接 `REQ-003@v1`、`REQ-005@v2`、`REQ-006@v2`）**：我们优先保证**首屏低镀铬、行动明确与正文呼吸感**，即使代价是主动放弃**在顶栏和列表里铺满大号文字按钮与说教式标语**；体现在界面结构上表现为**主画布顶部收拢为单条 `44px` 桌面标题栏，次要控件统一使用 `28px` 线性图标按钮（带 tooltip 与原生 `popover`/`<dialog>` 承接详情），全屏仅设 1 个紧凑墨黑实心主 CTA；每条 Issue 及关闭动作同屏锚定版本号与正文高亮/页码摘录**。
+4. **容错透明优先于强序步骤条简化（承接 `REQ-005@v2`、`REQ-006@v2`、`PR-03@v2`）**：我们优先保证**解析失败、定位不确定、导师暂未回复如实外显且不阻塞其他工作**，即使代价是放弃**“全绿逐步解锁下一步”的线性向导条**；体现为**解析失败单独显示原因且不覆盖上一有效版本，上传、提意见和正式提交互不锁死入口**。
 
 ### L2 · 五轴信息密度标定、容器预算与 3 秒眼动读序契约
 
 - **五轴标定**：`空间密度 7/10` · `时间密度 8/10` · `版式变异 2/10` · `色彩投入 Restrained（≥85% 静默中性基底 + ≤5% 单一交互强调色）` · `动效性格 2/10（120–160ms cubic-bezier(0.2, 0, 0, 1)，强制响应 prefers-reduced-motion）`
 - **容器与镀铬预算**：采用 `100dvh` 桌面单视口应用壳，三栏各自独立细滚动条；桌面 `1440×900` 下左侧可折叠树状侧栏 `236px`（`--surface-sidebar`）、居中纯白文档画布 `max-width: 780px`（`--surface-canvas`）、右侧可折叠检查器轨 `368px`（`--surface-inspector`），顶部单行上下文标题栏固定 `44px`，禁用多层横条堆叠；常规容器嵌套深度 **`≤ 1`**（检查器轨内仅当前聚焦批注卡允许极轻单层微浮阴影，绝不允许盒中盒），重投影严格限定于顶层 `<dialog>`、`[popover]` 与 Toast。
 - **3 秒眼动读序契约**：
-  - **`0.5s`（第一眼锚点）**：工作空间顶部的**「版本与规范快照双轨状态脊」**及右侧**唯一墨黑实心主 CTA**（首页直落最高优先级待办主操作）。
-  - **`3s`（结构扫描 3 问）**：首屏不滚动即可确认：① 当前所在任务、论文版本与不可变规范快照；② 自动格式检测与导师最终评审各自状态；③ 下一步唯一主行动入口。
+  - **`0.5s`（第一眼锚点）**：工作空间顶部的**「版本与评审状态脊」**及右侧**唯一墨黑实心主 CTA**（首页直落最高优先级待办主操作）。
+  - **`3s`（结构扫描 3 问）**：首屏不滚动即可确认：① 当前所在任务、论文版本与不可变规范快照；② 未关闭意见数与最终评审状态；③ 下一步唯一主行动入口。
   - **`15s`（深度作业）**：点击具体 Issue、版本链、规范变更或终评评分维度时，在主从分栏、原生 `popover` 或 `<dialog>` 中渐进披露原文摘录、规则依据与操作表单，不抢占 `0.5s` / `3s` 层级。
 
 ### 任务工学硬底线（Strict）、唯一视觉记忆点与专属反例
 
 - **任务工学硬底线（违背即判 `Important`）**：
-  1. **三角色统一办事入口与唯一主按钮**：首页基于真实状态直达「发现 → 理解 → 处理 → 反馈」且零重复录入；每项待办与视图顶栏仅设 1 个墨黑实心主 CTA（草稿期主按钮为上传/复检而非与正式提交并列实心）。
-  2. **双轨硬隔离**：自动格式检测（辅助）与导师最终评审（正式）在文案、状态域与动作流上物理隔离，严禁将格式通过率换算或展示为终评结论。
-  3. **导师连续终评心流**：支持同屏查阅论文依据/摘要/历史 Issue/评审标准、分维度一键评分、评语实时暂存、单次点击「保存并进入下一篇」，待评项默认无预选结论、提交前强制校验必填项。
+  1. **三角色统一办事入口与唯一主按钮**：首页基于真实状态直达「发现 → 理解 → 处理 → 反馈」且零重复录入；每项待办与视图顶栏仅设 1 个墨黑实心主 CTA（草稿期主按钮为上传新版本而非与正式提交并列实心）。
+  2. **过程与结论分开**：未关闭意见与最终评审在文案、状态和动作上分开；任何界面不得出现格式分、通过率或检测结论。
+  3. **导师连续终评心流**：支持同屏查阅论文原文/历史意见/评审标准、分维度一键评分、评语实时暂存、单次点击「保存并进入下一篇」，待评项默认无预选结论、提交前强制校验必填项。
   4. **高危与跨权威写边界护栏**：正式提交、规范升版、退回修改、宽限授权等不可逆/跨写权操作强制绑定原生 `<dialog>` 二次确认与独立回执；关闭人工 Issue 同屏可核验原文/数据依据。
-  5. **多端零溢出与无障碍底线**：`390×844` / `768×1024` / `1440×900` 三档视口零横向溢出；禁用 `100vw`；正文、元数据、状态色与来源编码在 `L0`/`L1`/`L2` 与选中浅底上对比度均 **≥ 4.5:1**（禁止通过降低 `opacity` 表现已关闭项）；可见 `:focus-visible`；悬停样式包在 `@media (hover: hover)` 内；完整覆盖空态/加载态/解析失败态/违规态/已退回或宽限态。
-- **全页唯一视觉记忆点**：单行 `44px` 桌面顶栏中的**「紧凑双轨状态脊」**（`检测 N 待修 | 终评 状态`）+ 正文与右栏**双向联动的双轨原文批注对照**（左缘 `2px` 轻锚线 + 柔和行内高亮 + 右缘图标锚点 + 右栏可展开检查器卡）。
+  5. **多端零溢出与无障碍底线**：`390×844` / `768×1024` / `1440×900` 三档视口零横向溢出；禁用 `100vw`；正文、元数据、状态色与来源编码在 `L0`/`L1`/`L2` 与选中浅底上对比度均 **≥ 4.5:1**（禁止通过降低 `opacity` 表现已关闭项）；可见 `:focus-visible`；悬停样式包在 `@media (hover: hover)` 内；完整覆盖空态/加载态/解析失败态/已退回或宽限态。
+- **全页唯一视觉记忆点**：单行 `44px` 桌面顶栏中的**「紧凑状态脊」**（`意见 N 未关闭 | 终评 状态`）+ 正文与右栏**双向联动的原文批注对照**（左缘 `2px` 轻锚线 + 柔和行内高亮 + 右缘图标锚点 + 右栏可展开检查器卡）。
 - **专属反例清单（Anti-Patterns）**：
   - ❌ 顶部多层 Web 横条堆叠（面包屑 + 摘要横幅 + 多级 Tab + 筛选条连叠吃掉首屏）；
   - ❌ 满屏大号文字按钮或直接把 PRD 规范口径贴成界面说教标语；
@@ -66,87 +83,70 @@ updated_at: "2026-12-06"
   - **三栏温润石膏阶梯**：`--surface-sidebar: oklch(0.973 0.0041 91.4)`（`#F7F6F3`，可折叠左树栏）、`--surface-inspector: oklch(0.988 0.0024 91.4)`（`#FBFBF9`，右批注/检查器轨）、`--surface-canvas: oklch(1 0 0)`（`#FFFFFF`，核心主文档与作业画布）、`--surface-subtle: oklch(0.952 0.0068 88.0)`（`#F1EFEA`，轻量版本胶囊/槽位）、`--border-hairline: oklch(0.934 0.0072 91.4)`（`#EBE9E3`）、`--border-subtle: oklch(0.905 0.0098 91.4)`（`#E2DFD7`）、`--border-strong: oklch(0.835 0.0128 91.4)`（`#CCC8BE`）。
   - **文字与唯一主控**：`--text-primary: oklch(0.222 0.0059 91.6)`（`#1C1B18`）、`--text-secondary: oklch(0.431 0.0116 93.7)`（`#525049`）、`--text-muted: oklch(0.475 0.0131 89.8)`（`#5F5C54`）；唯一实心主 CTA `--cta-bg: oklch(0.222 0.0059 91.6)`（墨黑，`#1C1B18`）配 `--text-inverse: oklch(1 0 0)`（`17.22:1`）。
   - **单一交互点缀（学术黛青）**：`--accent-primary: oklch(0.446 0.0768 233.4)`（`#1F5B78`）、`--accent-soft: oklch(0.963 0.0085 225.1)`（`#EDF4F7`）、`--accent-text: oklch(0.380 0.0662 233.4)`（`#164860`）。
-  - **状态与双轨来源语义（与选中态视觉解耦）**：`--status-ok: oklch(0.471 0.0967 157.4)`（`#1E6B45`）、`--status-warn: oklch(0.516 0.1269 53.4)`（`#9E4F08`，`L1` 上 `4.98:1`）、`--status-danger: oklch(0.502 0.1798 23.9)`（`#B4232C`）；来源编码 `--track-auto: oklch(0.470 0.1699 272.1)`（`#3D4CB8`，自动检测）与 `--track-manual: oklch(0.488 0.0826 181.5)`（`#136F63`，导师指导），配套低透明度正文高亮底色（`9–10%` 常规 / `18–20%` 选中态）。
+  - **状态与来源语义（与选中态视觉解耦）**：`--status-ok: oklch(0.471 0.0967 157.4)`（`#1E6B45`）、`--status-warn: oklch(0.516 0.1269 53.4)`（`#9E4F08`，`L1` 上 `4.98:1`）、`--status-danger: oklch(0.502 0.1798 23.9)`（`#B4232C`）；来源编码 `--track-manual: oklch(0.488 0.0826 181.5)`（`#136F63`，人工意见；原自动检测色 `--track-auto` 随检测退役），配套低透明度正文高亮底色（`9–10%` 常规 / `18–20%` 选中态）。
 - **排印、图标与数字语法**：分离「软件控件」与「论文正文」字族——UI 控件用 `"Inter", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", system-ui, sans-serif`；论文正文预览用 `"Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif`（行高 `1.82`）；版本号、页码、规则码、时间戳与表格数据用 `"JetBrains Mono", ui-monospace, monospace` + `font-variant-numeric: tabular-nums`；极简 `1.65px` 线性 SVG 图标贯穿导航、顶栏、属性行与检查器控件；属性区采用 Notion 风格无框双列属性行。
 - **几何工艺与现代原生原语**：同心圆角（`4px` / `6px` / `8px` / `12px`）；桌面图标热区 `≥ 28px`（移动端 `≥ 36–44px`）；标准 `scrollbar-width: thin` 与 `scrollbar-color`（含 WebKit 降级）；优先原生 `<dialog closedby="any">`、`[popover]`、`@container`、`:focus-visible` 与 `@media (hover: hover)`。
 
-## ADR-001@v1 复用既有论文分析引擎为内聚子系统
-<a id="adr-001-v1"></a>
+## ADR-001@v2 论文解析为内聚子系统
+<a id="adr-001-v1"></a><a id="adr-001-v2"></a>
 状态：frozen
-依赖：MOD-ANALYZER@v1,REQ-002@v1,REQ-005@v1
+依赖：MOD-ANALYZER@v2,REQ-005@v2
 
-决策内容：保留既有文档解析器、21 条数据驱动规则引擎与规则书聚合能力，封装为平台内聚的 `MOD-ANALYZER@v1` 子系统，按任务规范快照动态执行，不为每项任务独立部署分析引擎；将规则书聚合（`global`/`cluster`/`point`）作为自动纠错 Issue 的收敛底座，避免单篇论文产生数百条原始违规刷屏。
+决策内容：保留既有文档解析器、渲染块提取、DOCX 预览和批注绘制，封装为 `MOD-ANALYZER@v2`。子系统只接收原件，返回解析结果，不接收规范，也不输出结论或分数。规则目录、判定、归并和自动修复不再属于它。
 
-决策问题：明确任务规范快照、工作空间版本与分析子系统之间的逻辑写边界
-绑定模块路径：MOD-TASK@v1,MOD-SPACE@v1,MOD-ANALYZER@v1
-关联边界规则：PR-01@v1,PR-05@v1
+决策问题：明确工作空间版本与解析子系统之间的写边界
+绑定模块路径：MOD-SPACE@v1,MOD-ANALYZER@v2
+关联边界规则：PR-05@v2,PR-06@v2
 ```mermaid
 flowchart LR
-    T["MOD-TASK@v1\n冻结不可变规范快照"] -->|"只读快照版本"| A["MOD-ANALYZER@v1\n解析与规则书聚合"]
-    S["MOD-SPACE@v1\n维护不可变论文版本链"] -->|"版本文件或已有解析快照"| A
-    A -->|"结构化分析记录与聚合项"| S
+    S["MOD-SPACE@v1\n维护不可变论文版本链"] -->|"原件"| A["MOD-ANALYZER@v2\n解析与渲染"]
+    A -->|"解析结果或失败原因"| S
 ```
 
-### 契约 contracts/dto/analyzer-boundary-v1.json
+### 契约 contracts/dto/analyzer-boundary-v2.json
 ```json
 {
   "kind": "dto",
-  "owner_ref": "ADR-001@v1",
-  "rule_refs": ["PR-01@v1", "PR-05@v1"],
+  "owner_ref": "ADR-001@v2",
+  "rule_refs": ["PR-05@v2", "PR-06@v2"],
   "body": {
     "from_mod": "MOD-SPACE@v1",
-    "to_mod": "MOD-ANALYZER@v1",
-    "public_entry": "app.engine.subsystem.analyze_snapshot",
-    "allowed_fields": [
-      "file_name",
-      "file_ext",
-      "file_bytes",
-      "parsed_ir",
-      "parse_status",
-      "parse_error",
-      "spec_snapshot_rules",
-      "verdict",
-      "score",
-      "error_count",
-      "warning_count",
-      "passed_rules_count",
-      "skipped_rules_count",
-      "duration_ms",
-      "violations",
-      "rulebook_entries"
-    ],
+    "to_mod": "MOD-ANALYZER@v2",
+    "public_entry": "app.parsers.entry.parse_paper",
+    "allowed_fields": ["file_name", "file_ext", "file_bytes", "parse_status", "parse_error", "parsed_ir", "duration_ms"],
     "forbidden_imports": [
       "app.modules.auth",
       "app.modules.tasks",
       "app.modules.workspaces",
       "app.modules.issues",
       "app.modules.reviews",
-      "app.db.seed.FJNU_RULES_BY_CODE"
+      "app.engine.evaluator",
+      "app.engine.rules_catalog",
+      "app.db.seed.PKU_RULES_BY_CODE"
     ],
-    "authoritative_writer": "MOD-ANALYZER@v1 仅输出纯结构化分析结果与规则书聚合项，严禁直接写 users、paper_tasks、paper_workspaces 或终评表",
+    "authoritative_writer": "MOD-ANALYZER@v2 仅返回解析结果，不直接写业务表、意见或终评",
     "error_map": {
-      "PARSE_ERROR": "返回 parse_status=failed、verdict=error 与可读 parse_error，不抛未捕获异常且不覆写历史有效版本",
-      "INVALID_RULE_CODE": "抛出校验错误并映射为 HTTP 422",
+      "PARSE_ERROR": "返回 parse_status=failed 与可读 parse_error，不产生结论或分数，不影响历史有效版本",
       "UNSUPPORTED_EXT": "抛出校验错误并映射为 HTTP 422"
     }
   }
 }
 ```
 
-## ADR-002@v1 规范快照不可变与跨版本规则级对账边界
-<a id="adr-002-v1"></a>
-状态：draft
-依赖：MOD-TASK@v1,MOD-ISSUE@v1,REQ-002@v1,REQ-006@v1
-
-决策内容：禁止原地修改已被已发布任务引用的规范项，规范调整统一采用新版本快照并支持免重传重判；面向外部编辑重传后的段落偏移漂移，自动 Issue 对账在 MVP 阶段对全局/聚合类规则采用确定性规则级匹配，对单点类规则在定位不确定时显式标注「待确认」，禁止伪造跨版本精确匹配结果。
-
-## PR-01@v1 任务规范快照不可变与历史可复现承诺
-<a id="pr-01-v1"></a>
+## ADR-002@v2 规范快照不可变与升版提示边界
+<a id="adr-002-v1"></a><a id="adr-002-v2"></a>
 状态：frozen
-依赖：REQ-002@v1,MOD-TASK@v1
-承诺：任务发布后绑定的规范快照不可原地篡改，后续模板编辑或规范升版不破坏任何历史分析与正式交付依据
-普通反例：非法规则参数、未知规则代码或空快照配置返回退出码 1
-核心击穿：原地修改模板导致已发布任务快照或历史交付判定依据漂移返回退出码 2
+依赖：MOD-TASK@v1,REQ-002@v2,REQ-007@v2
+
+决策内容：已发布任务引用的规范不得原地修改，调整一律生成新快照。新快照不含检测规则，由规范名称与版本、提交前清单和教秘填写的变更说明组成；旧快照中的规则原样保留。学生看到的差异来自变更说明和清单对比，系统不判断论文是否符合新规范。正式提交绑定提交当时任务生效的快照，不再取自检测记录。
+
+## PR-01@v2 任务规范快照不可变与历史可追溯承诺
+<a id="pr-01-v1"></a><a id="pr-01-v2"></a>
+状态：frozen
+依赖：REQ-002@v2,MOD-TASK@v1
+承诺：任务发布后绑定的规范快照不可原地篡改，后续模板编辑或规范升版不改变任何历史交付依据；没有检测规则的规范可以正常发布和升版
+普通反例：规范缺少名称或版本、升版未填变更说明返回退出码 1
+核心击穿：已发布快照或历史交付所绑定的规范发生变化，或正式提交绑定了非当时生效的规范返回退出码 2
 缺证：数据库未就绪或规范快照查询读口不可达返回退出码 3
 
 ## PR-02@v1 跨角色权限隔离与过程草稿隐私承诺
@@ -158,48 +158,48 @@ flowchart LR
 核心击穿：任意跨学生/跨导师越权读取、学生关闭人工 Issue 或教秘篡改终评结论返回退出码 2
 缺证：测试账号夹具未初始化或鉴权探针未配置返回退出码 3
 
-## PR-03@v1 自动纠错 Issue 去重与诚实跨版本验证承诺
-<a id="pr-03-v1"></a>
+## PR-03@v2 人工意见真实性与跨版本定位承诺
+<a id="pr-03-v1"></a><a id="pr-03-v2"></a>
 状态：frozen
-依赖：REQ-005@v1,REQ-006@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
-承诺：重复检测不生成重复自动 Issue；解析失败不破坏既有版本与 Issue；跨版本定位不确定时如实标记待确认而不伪造关闭
-普通反例：损坏文件或非法格式触发可读解析失败状态（退出码 1）
-核心击穿：重复检测产生重复自动 Issue、解析失败清空历史 Issue 或无验证依据误关自动 Issue 返回退出码 2
-缺证：分析子系统未运行或样本文件缺失返回退出码 3
+依赖：REQ-006@v2,MOD-ISSUE@v2
+承诺：问题单只由人写入；等待回复不阻塞学生改稿；跨版本定位不确定时如实标明原版本，不伪造对应位置；历史自动问题单可读不可写，不计入未关闭数量
+普通反例：学生关闭导师意见、对历史自动问题单写入事件被明确拒绝（退出码 1）
+核心击穿：程序自动新建、关闭或重开意见，解析失败改动既有意见，或伪造跨版本位置返回退出码 2
+缺证：意见读口不可达或样本文件缺失返回退出码 3
 
-## PR-04@v1 正式交付快照不可篡改与连续终评一致承诺
-<a id="pr-04-v1"></a>
+## PR-04@v2 正式交付快照不可篡改与连续终评一致承诺
+<a id="pr-04-v1"></a><a id="pr-04-v2"></a>
 状态：frozen
-依赖：REQ-007@v1,REQ-008@v1,BR-001@v1,MOD-REVIEW@v1
-承诺：正式提交固化不可变交付快照且不受后续草稿污染；导师提交终评后教秘看板与导出结果实时一致，且自动检测永不替代人工终评
-普通反例：无宽限授权的逾期提交或缺失必填评语提交被明确拒绝（退出码 1）
-核心击穿：后续草稿覆盖正式交付快照、自动检测通过直接改写终评结论或看板统计与实库不一致返回退出码 2
+依赖：REQ-007@v2,REQ-008@v2,BR-001@v2,MOD-REVIEW@v1
+承诺：正式提交固化不可变交付快照且不受后续草稿影响；原件可打开、格式允许且在窗口内即可提交，与解析和检测无关；终评提交后看板与导出实时一致
+普通反例：原件打不开、无宽限的逾期提交或缺失必填评语被明确拒绝（退出码 1）
+核心击穿：后续草稿覆盖交付快照、因没有检测记录或解析失败拒绝可打开的原件、评审界面出现检测结论，或看板与实库不一致返回退出码 2
 缺证：终评队列或看板聚合读口不可达返回退出码 3
 
-## PR-05@v1 论文版本不可变与单篇分析容错隔离承诺
-<a id="pr-05-v1"></a>
+## PR-05@v2 论文版本不可变与单篇解析容错隔离承诺
+<a id="pr-05-v1"></a><a id="pr-05-v2"></a>
 状态：frozen
-依赖：REQ-005@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v1
-承诺：工作空间每次上传生成连续不可变版本链并经受控后台异步执行分析；解析失败返回可读 `error` 状态，绝不覆盖上一有效版本或破坏既有历史记录
+依赖：REQ-005@v2,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v2
+承诺：每次上传生成连续不可变版本并在后台解析；解析失败返回可读原因，不覆盖上一有效版本，不生成结论、分数或待办
 普通反例：损坏文件、空文件或非法扩展名返回明确拒绝或可读解析失败状态（退出码 1）
-核心击穿：上传失败覆写上一有效版本、破坏工作空间历史记录或单篇解析异常阻塞/拖垮并发读写返回退出码 2
-缺证：分析子系统未运行、样本文件缺失或工作空间读口不可达返回退出码 3
+核心击穿：上传失败覆写上一有效版本、破坏历史记录、解析失败显示成论文不合格，或单篇异常拖垮并发读写返回退出码 2
+缺证：解析子系统未运行、样本文件缺失或工作空间读口不可达返回退出码 3
 
-## PR-UI-01@v1 前端主导设计哲学、桌面工作台层次与多端硬边界承诺
-<a id="pr-ui-01-v1"></a>
+## PR-UI-01@v2 前端主导设计哲学、桌面工作台层次与多端硬边界承诺
+<a id="pr-ui-01-v1"></a><a id="pr-ui-01-v2"></a>
 状态：frozen
-依赖：REQ-001@v1,REQ-003@v1,REQ-005@v1,CON-001@v1
-承诺：全站色彩、字号与圆角严格经语义 Token 消费（禁用组件裸色与 `100vw`），遵守 `saas-editorial-workspace` 的 Notion 桌面工作台三栏层次（`100dvh` 独立滚动可折叠三栏、单行 `44px` 图标优先顶栏、正文与批注双向联动、常规容器嵌套 `≤ 1` 无盒中盒、单屏唯一实心主 CTA、自动检测与终评双轨隔离），在 `390x844` / `768x1024` / `1440x900` 三档视口零横向溢出且全表面满足 WCAG AA（≥ 4.5:1）对比度与 `tabular-nums` 底线
+依赖：REQ-001@v1,REQ-003@v1,REQ-005@v2,CON-001@v1
+承诺：全站色彩、字号与圆角严格经语义 Token 消费（禁用组件裸色与 `100vw`），遵守 `saas-editorial-workspace` 的 Notion 桌面工作台三栏层次（`100dvh` 独立滚动可折叠三栏、单行 `44px` 图标优先顶栏、正文与批注双向联动、常规容器嵌套 `≤ 1` 无盒中盒、单屏唯一实心主 CTA、过程意见与终评分开且不出现检测结论），在 `390x844` / `768x1024` / `1440x900` 三档视口零横向溢出且全表面满足 WCAG AA（≥ 4.5:1）对比度与 `tabular-nums` 底线
 普通反例：局部对比度不足、阅读行宽越界、Token 漂移或出现次级胶囊噪音返回退出码 1
-核心击穿：首屏核心任务不可达、任意视口横向溢出、破坏双轨隔离/唯一主 CTA/三栏层次硬取舍或界面泄露内部工程编号返回退出码 2
+核心击穿：首屏核心任务不可达、任意视口横向溢出、出现检测结论、破坏过程与结论分开/唯一主 CTA/三栏层次硬取舍或界面泄露内部工程编号返回退出码 2
 缺证：渲染环境、截图产物、语义 Token 源或探针配置缺失返回退出码 3
 
 ### 契约 contracts/ui/frontend-v1.json
 ```json
 {
   "kind": "ui",
-  "owner_ref": "PR-UI-01@v1",
-  "rule_refs": ["PR-UI-01@v1"],
+  "owner_ref": "PR-UI-01@v2",
+  "rule_refs": ["PR-UI-01@v2"],
   "body": {
     "mode": "directed",
     "style": "saas-editorial-workspace",
@@ -229,7 +229,7 @@ flowchart LR
 ## DB-001@v1 S0 核心数据模型扩展与规范快照解耦迁移（Expand）
 <a id="db-001-v1"></a>
 状态：frozen
-依赖：REQ-001@v1,REQ-002@v1,REQ-003@v1,REQ-005@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1
+依赖：REQ-001@v1,REQ-002@v2,REQ-003@v1,REQ-005@v2,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1
 
 采用 `expand → backfill → contract` 兼容迁移策略：在 100% 保持 v1 既有表（`rule_sets`、`rule_items`、`papers`、`check_batches`、`check_runs`、`check_violations`、`revision_sessions`）与 204 项自动化回归零破坏的前提下，以纯新增表与可空列扩展落地 S0 账号、班级、不可变规范快照、论文任务与个人工作空间版本链，同时放宽 `rule_sets.degree_level` 硬编码约束以支持通用学位/课程论文类型。
 
@@ -238,7 +238,7 @@ flowchart LR
 {
   "kind": "db",
   "owner_ref": "DB-001@v1",
-  "rule_refs": ["PR-01@v1", "PR-02@v1", "PR-05@v1"],
+  "rule_refs": ["PR-01@v2", "PR-02@v1", "PR-05@v2"],
   "body": {
     "from": "0003_spacing_rule_severity",
     "to": "0004_s0_platform_core",
@@ -343,16 +343,16 @@ flowchart LR
 ## API-002@v1 规范模板库、不可变快照与论文任务发布/发现 API
 <a id="api-002-v1"></a>
 状态：frozen
-依赖：REQ-002@v1,REQ-003@v1,CON-001@v1,FLOW-001@v1,MOD-TASK@v1,DB-001@v1
+依赖：REQ-002@v2,REQ-003@v1,CON-001@v1,FLOW-001@v1,MOD-TASK@v1,DB-001@v1
 
-提供教秘规范模板管理（解除福师大规则校验硬编码与学位类型限制）、任务创建与发布（原子固化不可变 `spec_snapshots`）、快照只读查询及按角色权限过滤的任务发现接口。
+提供教秘规范模板管理（解除校本规则校验硬编码与学位类型限制）、任务创建与发布（原子固化不可变 `spec_snapshots`）、快照只读查询及按角色权限过滤的任务发现接口。
 
 ### 契约 contracts/api/tasks-specs-v1.json
 ```json
 {
   "kind": "api",
   "owner_ref": "API-002@v1",
-  "rule_refs": ["PR-01@v1", "PR-02@v1"],
+  "rule_refs": ["PR-01@v2", "PR-02@v1"],
   "body": {
     "operation": "GET /api/v2/spec-templates | POST /api/v2/spec-templates | PATCH /api/v2/spec-templates/{template_id}/rules/{rule_item_id} | GET /api/v2/spec-snapshots/{snapshot_id} | POST /api/v2/tasks | POST /api/v2/tasks/{task_id}/publish | GET /api/v2/tasks | GET /api/v2/tasks/{task_id}",
     "direction": "provider",
@@ -379,7 +379,7 @@ flowchart LR
 ## API-003@v1 个人论文工作空间认领、版本上传与异步分析 API
 <a id="api-003-v1"></a>
 状态：frozen
-依赖：REQ-003@v1,REQ-005@v1,CON-001@v1,NFR-001@v1,FLOW-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v1,DB-001@v1
+依赖：REQ-003@v1,REQ-005@v2,CON-001@v1,NFR-001@v1,FLOW-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v2,DB-001@v1
 
 提供学生一键认领任务生成唯一工作空间、上传 `.docx`/`.pdf` 产生连续不可变版本链、受控后台异步执行规则检测与规则书聚合，以及严格隔离角色与过程草稿隐私的工作空间/版本查询接口。
 
@@ -388,7 +388,7 @@ flowchart LR
 {
   "kind": "api",
   "owner_ref": "API-003@v1",
-  "rule_refs": ["PR-01@v1", "PR-02@v1", "PR-05@v1"],
+  "rule_refs": ["PR-01@v2", "PR-02@v1", "PR-05@v2"],
   "body": {
     "operation": "POST /api/v2/tasks/{task_id}/claim | GET /api/v2/workspaces | GET /api/v2/workspaces/{workspace_id} | POST /api/v2/workspaces/{workspace_id}/versions | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}",
     "direction": "provider",
@@ -416,35 +416,35 @@ flowchart LR
 ## ADR-003@v1 关系型 + 文档型多模持久化与多态图表渲染边界
 <a id="adr-003-v1"></a>
 状态：frozen
-依赖：MOD-SPACE@v1,MOD-ANALYZER@v1,REQ-009@v1
+依赖：MOD-SPACE@v1,MOD-ANALYZER@v2,REQ-009@v2
 
 决策内容：采用「关系主库（PostgreSQL）+ 文档存储（MongoDB Split 模型）+ 本地内容寻址静态资产」多模持久化架构。关系主库专注账号、班级、任务、不可变规范快照、工作空间、版本链与文档指针；MongoDB 承载不可变解析 IR（头文档 + 段落子集合，消除 16 MiB 单文档上限、消除关系库超大 JSONB+GIN 膨胀与 `\u0000` 拒写、支撑亚毫秒按页/按节查询与免重解析重判）、不可变分析产物（违规流与规则书聚合，支撑聚合管道统计）及多态渲染块集合（`paragraph`/`table`/`figure`/`formula`）；裁剪后的插图、降级无竖线三线表图与 DOCX 原图以 SHA-256 内容寻址落盘本地静态资产目录并经工作空间鉴权读口提供，避免 GridFS 小文件写放大。PDF 图表识别沿用确定性解析与裁剪图保真兜底（路线 A），不引入重型 OCR 替换样式解析。
 
 决策问题：明确关系主库、文档存储与内容寻址静态资产在论文版本写入、多态渲染与免重解析重判中的写权边界
-绑定模块路径：MOD-SPACE@v1,MOD-ANALYZER@v1
-关联边界规则：PR-05@v1,PR-06@v1
+绑定模块路径：MOD-SPACE@v1,MOD-ANALYZER@v2
+关联边界规则：PR-05@v2,PR-06@v2
 ```mermaid
 flowchart LR
-    S["MOD-SPACE@v1\n关系主库事务与版本指针"] -->|"提交文件或按指针取回 IR"| A["MOD-ANALYZER@v1\n解析、规则检测与多态块提取"]
+    S["MOD-SPACE@v1\n关系主库事务与版本指针"] -->|"提交文件或按指针取回 IR"| A["MOD-ANALYZER@v2\n解析、规则检测与多态块提取"]
     A -->|"1. WORM 幂等写入 IR/产物/渲染块"| M["文档存储（MongoDB Split）\nheaders / paragraphs / artifacts / render_blocks"]
     A -->|"2. SHA-256 原子落盘裁剪图与原图"| F["内容寻址静态渲染资产\nrender_assets"]
     M -->|"返回不可变文档键"| S
     F -->|"返回资产哈希"| S
 ```
 
-## PR-06@v1 多模存储 WORM 一致性、无损 IR 与渲染资产隔离承诺
-<a id="pr-06-v1"></a>
+## PR-06@v2 多模存储 WORM 一致性、无损 IR 与渲染资产隔离承诺
+<a id="pr-06-v1"></a><a id="pr-06-v2"></a>
 状态：frozen
-依赖：REQ-009@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v1
-承诺：v2 论文版本分析采用「先幂等写入不可变文档与内容寻址资产，再在关系事务提交版本指针」顺序写；含 `\u0000` 的真实论文 IR 必须无损落盘且支持免重解析等价重判；多态渲染块与裁剪图片资产读口强制受工作空间角色归属鉴权隔离；关系事务回滚不得产生脏指针，未引用孤儿文档可被安全清理
+依赖：REQ-009@v2,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v2
+承诺：论文版本解析采用「先幂等写入不可变文档与内容寻址资产，再在关系事务提交版本指针」顺序写；含 `\u0000` 的真实论文 IR 必须无损落盘；多态渲染块与裁剪图片资产读口强制受工作空间角色归属鉴权隔离；关系事务回滚不得产生脏指针，未引用孤儿文档可被安全清理；历史检测产物仍被引用，不得当作孤儿清理
 普通反例：非法页码/块类型筛选、不存在的资产哈希或未认证请求返回明确 4xx 拒绝（退出码 1）
-核心击穿：含 `\u0000` 论文写入崩溃、跨角色越权读取他人裁剪图或渲染块、关系回滚留下脏指针、重判结果与基线不一致或破坏既有 v1/S0 回归返回退出码 2
+核心击穿：含 `\u0000` 论文写入崩溃、跨角色越权读取他人裁剪图或渲染块、关系回滚留下脏指针，或历史检测产物被清理返回退出码 2
 缺证：文档存储服务未就绪、迁移未应用或真实样本文件缺失返回退出码 3
 
 ## DB-002@v1 多模文档指针扩展与 MongoDB Split 集合契约（Expand）
 <a id="db-002-v1"></a>
 状态：frozen
-依赖：REQ-009@v1,MOD-SPACE@v1,MOD-ANALYZER@v1,DB-001@v1,ADR-003@v1,PR-06@v1
+依赖：REQ-009@v2,MOD-SPACE@v1,MOD-ANALYZER@v2,DB-001@v1,ADR-003@v1,PR-06@v2
 
 采用 `expand → backfill → contract` 兼容迁移策略：在关系库仅新增可空文档指针列（保留既有 `papers.parsed_ir` 列 100% 兼容 v1 接口与 204 项回归），同步在文档库建立 4 个不可变/多态集合及复合索引，v2 新版本分析写入文档库并回填指针，读取端支持无指针历史版本自动回退关系库。
 
@@ -453,7 +453,7 @@ flowchart LR
 {
   "kind": "db",
   "owner_ref": "DB-002@v1",
-  "rule_refs": ["PR-05@v1", "PR-06@v1"],
+  "rule_refs": ["PR-05@v2", "PR-06@v2"],
   "body": {
     "from": "0004_s0_platform_core",
     "to": "0005_polyglot_mongo_render",
@@ -508,7 +508,7 @@ flowchart LR
 ## API-004@v1 工作空间多态渲染块、受鉴权资产与文档聚合扩展 API
 <a id="api-004-v1"></a>
 状态：frozen
-依赖：REQ-009@v1,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v1,DB-002@v1,API-003@v1,PR-06@v1
+依赖：REQ-009@v2,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v2,DB-002@v1,API-003@v1,PR-06@v2
 
 在 100% 向后兼容 `API-003@v1` 全部端点与字段的基础上，新增按页/按节/按类型读取多态渲染块接口、受工作空间权限隔离的渲染图片资产读口，并在版本详情补充渲染分页与块统计摘要，支撑前端无截断还原正文、二维表格与高清插图。
 
@@ -517,7 +517,7 @@ flowchart LR
 {
   "kind": "api",
   "owner_ref": "API-004@v1",
-  "rule_refs": ["PR-02@v1", "PR-05@v1", "PR-06@v1"],
+  "rule_refs": ["PR-02@v1", "PR-05@v2", "PR-06@v2"],
   "body": {
     "operation": "GET /api/v2/workspaces/{workspace_id}/versions/{version_id} (extended) | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/blocks | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/assets/{sha256}",
     "direction": "provider",
@@ -544,7 +544,7 @@ flowchart LR
 
 ## DB-003@v1 本地账号激活与历史指导归属
 <a id="db-003-v1"></a>
-状态：draft
+状态：frozen
 依赖：DB-002@v1,MOD-AUTH@v1,MOD-SPACE@v1,PR-02@v1
 
 已有账号的会话修订号初始为零。办理密码成功时递增修订号并清空设置码摘要和有效期。移出成员时先保留原归属，当前授权仅查询工作空间的现行关系。旧应用无法执行新会话吊销逻辑，切换期间不得混跑身份服务。
@@ -570,7 +570,7 @@ flowchart LR
 
 ## API-005@v1 账号开通、成员管理与待分配指导班级
 <a id="api-005-v1"></a>
-状态：draft
+状态：frozen
 依赖：API-001@v1,API-003@v1,DB-003@v1,PR-02@v1
 
 已导入账号按已有账号办理。教秘核验学生或导师身份，教秘账号仅通过本机管理员交互终端办理。设置码只显示一次，30 分钟内可用，重新签发使旧码失效。移出成员保留版本，撤销该班指导与默认评审，独立评审人不被覆盖。唯一适用且无独立评审人的未分配在写草稿可自动挂接，多班级由教秘指定，不提供草稿读取权限。
@@ -606,22 +606,22 @@ flowchart LR
 
 ## DB-004@v1 工作空间分析运行历史
 <a id="db-004-v1"></a>
-状态：draft
-依赖：DB-003@v1,MOD-SPACE@v1,PR-05@v1,PR-06@v1
+状态：frozen
+依赖：DB-003@v1,MOD-SPACE@v1,PR-05@v2,PR-06@v2
 
-PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定。每个 CheckRun 保存判定使用的规范快照、规则聚合、违规明细和产物引用。初次上传兼容原有产物编号，重判产物以运行 UUID 区分。回收时扫描全部运行。按版本聚合会累计历史运行，当前判定统计须限定运行编号。
+PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定。每个 CheckRun 保存判定使用的规范快照、规则聚合、违规明细和产物引用。初次上传兼容原有产物编号，重判产物以运行 UUID 区分。回收时扫描全部运行。按版本聚合会累计历史运行，当前判定统计须限定运行编号。本条记录检测停用前的结构；停用后运行表只读保留，见 [DB-008@v1](#db-008-v1)。
 
 ### 契约 contracts/db/workspace-run-history.json
 ```json
 {
   "kind": "db",
   "owner_ref": "DB-004@v1",
-  "rule_refs": ["PR-05@v1", "PR-06@v1"],
+  "rule_refs": ["PR-05@v2", "PR-06@v2"],
   "body": {
     "from": "0007_guidance_history", "to": "0009_run_protection", "phase": "expand",
     "compatible_readers": ["v2-run-history"], "compatible_writers": ["v2-run-history"],
     "retire_after": "历史运行及交付依据需要长期保存",
-    "rollback": "有历史重判记录或判定规范不同于原稿时拒绝退至 0007。0009 降级只撤销新增的明细和删除保护。",
+    "rollback": "有历史重判记录或判定规范不同于原稿时拒绝退至 0007。0009 降级只撤销检测明细不可改、运行不可删这两项保护。",
     "operations": [
       {"op":"add_columns","table":"check_runs","columns":["artifact_doc_id VARCHAR(96) NULL","rulebook_summary JSONB NULL"]},
       {"op":"backfill","table":"check_runs","source":"paper_versions.check_run_id"},
@@ -635,17 +635,19 @@ PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定
 
 ## API-006@v1 运行历史与免重传重判
 <a id="api-006-v1"></a>
-状态：draft
-依赖：API-004@v1,DB-004@v1,PR-02@v1,PR-05@v1
+状态：frozen
+依赖：API-004@v1,DB-004@v1,PR-02@v1,PR-05@v2
+
+本条记录检测停用前的接口。停用后重判接口关闭，历史运行只读，见 [API-013@v1](#api-013-v1)。
 
 ### 契约 contracts/api/workspace-run-history.json
 ```json
 {
-  "kind":"api","owner_ref":"API-006@v1","rule_refs":["PR-02@v1","PR-05@v1"],
+  "kind":"api","owner_ref":"API-006@v1","rule_refs":["PR-02@v1","PR-05@v2"],
   "body":{
     "operation":"GET /api/v2/workspaces/{workspace_id}/versions/{version_id} | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs/{run_id} | POST /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs",
     "direction":"provider","compatible_with":["v2-s0.5-polyglot-api"],
-    "request":{"auth":"学生本人或当前负责导师可读，只有学生本人可发起重判","version_query":{"run_id":"可选 UUID，默认当前运行"},"post":"空请求体，仅当前未提交有效版本，规范由服务端选取"},
+    "request":{"auth":"学生本人、当前负责导师或评审人可读，只有学生本人可发起重判","version_query":{"run_id":"可选 UUID，默认当前运行"},"post":"空请求体，仅当前未提交有效版本，规范由服务端选取"},
     "response":{"version":["upload_snapshot_id","spec_snapshot_id","current_run_id","run_id","runs","rulebook_summary","violations"],"runs":"运行摘要列表，按检测时间降序","detail":["spec_snapshot","rulebook_summary","artifact","violations"],"post":"幂等返回版本与规范对应的运行摘要"},
     "error_semantics":{"401":"未登录","403":"无工作空间权限或操作越权","404":"版本或运行不匹配","409":"草稿、规范或可用解析快照不满足重判条件","503":"产物不可读或存储异常"}
   }
@@ -654,7 +656,7 @@ PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定
 
 ## DB-005@v1 任务附件与班级建议历史
 <a id="db-005-v1"></a>
-状态：draft
+状态：frozen
 依赖：DB-004@v1,MOD-TASK@v1,PR-02@v1
 
 ### 契约 contracts/db/task-materials.json
@@ -672,8 +674,8 @@ PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定
 
 ## API-007@v1 任务资料聚合、选题建议与下载
 <a id="api-007-v1"></a>
-状态：draft
-依赖：API-002@v1,DB-005@v1,REQ-004@v1,PR-02@v1
+状态：frozen
+依赖：API-002@v1,DB-005@v1,REQ-004@v2,PR-02@v1
 
 ### 契约 contracts/api/task-materials.json
 ```json
@@ -682,28 +684,30 @@ PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定
   "body":{
     "operation":"GET /api/v2/tasks/{task_id}/materials | POST /api/v2/tasks/{task_id}/materials/templates | POST /api/v2/tasks/{task_id}/materials/advice | GET /api/v2/tasks/{task_id}/materials/{material_id}/file",
     "direction":"provider","compatible_with":["v2-s0"],
-    "request":{"auth":"按任务可见性校验。建议和配图同时校验当前班级。","template":"任务创建教秘上传 DOCX 或 PDF 文件 file","advice":"导师向自己的适用班级 class_id 发布 body，可附 PNG 或 JPEG 文件 image","create_task":"提交与评审截止，缺省评审期 7 天。submission_policy 支持 formats 和 allow_resubmit，软约束，使用固定 25/30/30/15 评分表。模板通过独立上传接口添加。"},
+    "request":{"auth":"按任务可见性校验。建议和配图同时校验当前班级。","template":"任务创建教秘上传 DOCX 或 PDF 文件 file","advice":"导师向自己的适用班级 class_id 发布 body，可附 PNG 或 JPEG 文件 image","create_task":"提交与评审截止，缺省评审期 7 天。submission_policy 支持 formats 和 allow_resubmit，软约束。评分表缺省为 25/30/30/15，可自定义 1 至 8 项、权重合计 100。模板通过独立上传接口添加。"},
     "response":{"materials":["task","snapshot","templates","advice"],"file":"摘要校验后的二进制内容，禁止共享缓存","published":"追加的资料元数据，列表按新到旧排列"},
-    "error_semantics":{"401":"未登录","403":"角色、班级或任务不匹配","404":"任务或文件不存在","409":"任务已结束","422":"格式、日期或内容非法","503":"附件缺失或摘要不符"}
+    "error_semantics":{"401":"未登录","403":"角色、班级或任务不匹配","404":"任务或文件不存在","409":"任务已结束，或发布建议时任务不在发布期","422":"格式、日期或内容非法","503":"附件缺失或摘要不符"}
   }
 }
 ```
 
 ## DB-006@v1 工作空间问题与追加事件
 <a id="db-006-v1"></a>
-状态：draft
-依赖：DB-005@v1,MOD-ISSUE@v1,PR-03@v1
+状态：frozen
+依赖：DB-005@v1,MOD-ISSUE@v2,PR-03@v2
+
+本条记录检测停用前的结构。停用后事件的运行编号改为可空，见 [DB-008@v1](#db-008-v1)；处理说明和 AI 辅助标记见 [DB-009@v1](#db-009-v1)。
 
 ### 契约 contracts/db/issues.json
 ```json
 {
-  "kind":"db","owner_ref":"DB-006@v1","rule_refs":["PR-03@v1"],
+  "kind":"db","owner_ref":"DB-006@v1","rule_refs":["PR-03@v2"],
   "body":{
     "from":"0010_task_materials","to":"0011_issues","phase":"expand",
     "compatible_readers":["v2-issues"],"compatible_writers":["v2-issues"],
     "retire_after":"交付、评审与复核仍引用问题时保留","rollback":"含问题历史的数据拒绝降级",
     "operations":[
-      {"op":"create_table","table":"issues","columns":["id","workspace_id","source","automatic_key","rule_code","title","body","category","status","remaining","anchor","created_at"]},
+      {"op":"create_table","table":"issues","columns":["id","workspace_id","source","automatic_key","rule_code","title","body","category","status","remaining","anchor","created_at"],"checks":["source=auto 时自动键与规则编号必填，source=manual 时二者为空","status IN (open,pending_confirmation,awaiting_review,closed)"]},
       {"op":"create_table","table":"issue_events","columns":["id","issue_id","version_id","run_id","automatic_run_id","actor_id","action","status","message","remaining","anchor","created_at"]},
       {"op":"guard","table":"issues","detail":"只导入当前有效稿的规则摘要。工作空间内自动键唯一。工作空间行锁串行化讨论和复检。"},
       {"op":"guard","table":"issue_events","detail":"仅追加，自动验证按问题及运行唯一。早到的高版本不受迟到的低版本影响。"}
@@ -714,17 +718,19 @@ PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定
 
 ## API-008@v1 工作空间问题、评论及复核
 <a id="api-008-v1"></a>
-状态：draft
-依赖：DB-006@v1,REQ-006@v1,PR-03@v1
+状态：frozen
+依赖：DB-006@v1,REQ-006@v2,PR-03@v2
+
+本条记录检测停用前的接口。停用后运行编号改为可选，见 [API-013@v1](#api-013-v1)；意见导入与处理说明见 [API-015@v1](#api-015-v1) 和 [API-016@v1](#api-016-v1)。
 
 ### 契约 contracts/api/issues.json
 ```json
 {
-  "kind":"api","owner_ref":"API-008@v1","rule_refs":["PR-03@v1"],
+  "kind":"api","owner_ref":"API-008@v1","rule_refs":["PR-03@v2"],
   "body":{
-    "operation":"GET /api/v2/workspaces/{workspace_id}/issues | POST /api/v2/workspaces/{workspace_id}/issues | POST /api/v2/workspaces/{workspace_id}/issues/{issue_id}/events",
+    "operation":"GET /api/v2/workspaces/{workspace_id}/issues | POST /api/v2/workspaces/{workspace_id}/issues | POST /api/v2/workspaces/{workspace_id}/questions | POST /api/v2/workspaces/{workspace_id}/issues/{issue_id}/events",
     "direction":"provider","compatible_with":["v2-materials"],
-    "request":{"auth":"本人及工作空间负责导师或评审人","create":"导师提交 version_id、run_id、paragraph_index、category、title、body","event":"version_id、run_id、action 和可选 message。双方评论，学生以新版申请复核，导师关闭或重开人工问题。"},
+    "request":{"auth":"本人及工作空间负责导师或评审人","create":"导师提意见、学生提问，字段相同：version_id、run_id、category（内容/方法/逻辑/其他）、title、body，以及段落定位（paragraph_index）或预览页定位（page、bbox、quads）和可选 excerpt","event":"version_id、run_id、action 和可选 message。双方评论，学生以新版申请复核，导师关闭或重开人工问题。"},
     "response":{"issue":["id","source","rule_code","title","body","category","status","remaining","anchor","events"],"history":"事件包含实际版本、运行、作者、时间、动作、状态、备注和定位。列表按创建时间倒序，事件按写入顺序。"},
     "error_semantics":{"401":"未登录","403":"角色或工作空间不匹配","404":"版本、问题或空间不存在","409":"状态冲突或缺少新稿","422":"段落不存在或输入无效","503":"解析记录不可用"}
   }
@@ -734,18 +740,18 @@ PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定
 ## ADR-004@v1 双模定位协议（paragraph / pdf_bbox）与原生 PDF 虚拟化渲染边界
 <a id="adr-004-v1"></a>
 状态：frozen
-依赖：MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1,REQ-010@v1,ADR-003@v1
+依赖：MOD-SPACE@v1,MOD-ISSUE@v2,MOD-ANALYZER@v2,REQ-010@v2,ADR-003@v1
 
-决策内容：采用零数据库迁移的双模 `Issue.anchor` 协议与受鉴权分片 PDF 流架构。`issues.anchor` 与 `issue_events.anchor` 保持现有 JSONB 结构不变：缺省 `anchor_kind` 的全部历史与段落批注统一视为 `"paragraph"`；新增 `"pdf_bbox"` 模式采用以 PDF 旋转后视觉页左上角为原点的归一化坐标（`{x0, y0, x1, y1}`，全部满足 `0 <= x0 < x1 <= 1`、`0 <= y0 < y1 <= 1`），支持可选多行划词矩形数组 `quads`（上限 64 条）与可选 `paragraph_index`（图表/空白区允许为 `null`），消除不同缩放倍数与 DPI 下的定位漂移。`MOD-ANALYZER@v1` 保持 PDF IR 契约（`ir:{sha256}:v1`）与既有 pt 单位 `bbox` 字段不变，结合视觉页宽高同步输出归一化 `normalized_bbox: {x0, y0, x1, y1}` 至 PDF 渲染块与自动 Issue 锚点，兼顾 v1/S4 零破坏与历史已提交版本回退归一化。原版 PDF 仅由 `MOD-SPACE@v1` 提供支持单范围 `Range`（`206 Partial Content`）与私有缓存头的受鉴权流接口，配合前端 `pdfjs-dist` 与 `IntersectionObserver` 视口 ±2 页窗口虚拟化渲染及 Canvas 及时回收，确保 100 页真实 PDF 在单机 `2 vCPU / 4 GiB` 环境下首屏快启与内存可控。
+决策内容：采用零数据库迁移的双模 `Issue.anchor` 协议与受鉴权分片 PDF 流架构。`issues.anchor` 与 `issue_events.anchor` 保持现有 JSONB 结构不变：缺省 `anchor_kind` 的全部历史与段落批注统一视为 `"paragraph"`；新增 `"pdf_bbox"` 模式采用以 PDF 旋转后视觉页左上角为原点的归一化坐标（`{x0, y0, x1, y1}`，全部满足 `0 <= x0 < x1 <= 1`、`0 <= y0 < y1 <= 1`），支持可选多行划词矩形数组 `quads`（上限 64 条）与可选 `paragraph_index`（图表/空白区允许为 `null`），消除不同缩放倍数与 DPI 下的定位漂移。`MOD-ANALYZER@v2` 保持 PDF IR 契约（`ir:{sha256}:v1`）与既有 pt 单位 `bbox` 字段不变，结合视觉页宽高同步输出归一化 `normalized_bbox: {x0, y0, x1, y1}` 至 PDF 渲染块与自动 Issue 锚点，兼顾 v1/S4 零破坏与历史已提交版本回退归一化。原版 PDF 仅由 `MOD-SPACE@v1` 提供支持单范围 `Range`（`206 Partial Content`）与私有缓存头的受鉴权流接口，配合前端 `pdfjs-dist` 与 `IntersectionObserver` 视口 ±2 页窗口虚拟化渲染及 Canvas 及时回收，确保 100 页真实 PDF 在单机 `2 vCPU / 4 GiB` 环境下首屏快启与内存可控。
 
 决策问题：明确工作空间模块、分析子系统与问题模块在原版 PDF 分片流、归一化坐标透传与双模锚点校验中的写权与向后兼容边界
-绑定模块路径：MOD-SPACE@v1,MOD-ANALYZER@v1,MOD-ISSUE@v1
-关联边界规则：PR-02@v1,PR-03@v1,PR-07@v1
+绑定模块路径：MOD-SPACE@v1,MOD-ANALYZER@v2,MOD-ISSUE@v2
+关联边界规则：PR-02@v1,PR-03@v2,PR-07@v1
 ```mermaid
 flowchart LR
     S["MOD-SPACE@v1\n鉴权分片 PDF 流与版本守卫"] -->|"Range 206 原版 PDF 流"| U["前端原生 PDF 批注画布\n视口窗口虚拟化渲染"]
-    A["MOD-ANALYZER@v1\n视觉页 bbox 归一化透传"] -->|"normalized_bbox 只读投影"| S
-    A -->|"自动违规归一化坐标"| I["MOD-ISSUE@v1\n双模锚点校验与持久写者"]
+    A["MOD-ANALYZER@v2\n视觉页 bbox 归一化透传"] -->|"normalized_bbox 只读投影"| S
+    A -->|"自动违规归一化坐标"| I["MOD-ISSUE@v2\n双模锚点校验与持久写者"]
     U -->|"框选或划词 pdf_bbox 建 Issue"| I
     I -->|"paragraph / pdf_bbox 双轨叠加"| U
 ```
@@ -755,10 +761,10 @@ flowchart LR
 {
   "kind": "dto",
   "owner_ref": "ADR-004@v1",
-  "rule_refs": ["PR-03@v1", "PR-07@v1"],
+  "rule_refs": ["PR-03@v2", "PR-07@v1"],
   "body": {
-    "from_mod": "MOD-ANALYZER@v1",
-    "to_mod": "MOD-ISSUE@v1",
+    "from_mod": "MOD-ANALYZER@v2",
+    "to_mod": "MOD-ISSUE@v2",
     "public_entry": "app.modules.issues.anchor.validate_and_normalize_anchor",
     "allowed_fields": [
       "anchor_kind",
@@ -779,7 +785,7 @@ flowchart LR
       "app.modules.reviews",
       "app.modules.tasks"
     ],
-    "authoritative_writer": "MOD-ISSUE@v1 为 issues.anchor 与 issue_events.anchor 的唯一校验与写入者；MOD-ANALYZER@v1 仅输出只读视觉页坐标与 normalized_bbox 投影，不直接修改人工或自动 Issue 关系记录",
+    "authoritative_writer": "MOD-ISSUE@v2 为 issues.anchor 与 issue_events.anchor 的唯一校验与写入者；MOD-ANALYZER@v2 仅输出只读视觉页坐标与 normalized_bbox 投影，不直接修改人工或自动 Issue 关系记录",
     "error_map": {
       "INVALID_ANCHOR_KIND": "anchor_kind 非 paragraph/pdf_bbox 时返回 HTTP 422",
       "NON_PDF_BBOX": "对非 .pdf 版本提交 anchor_kind=pdf_bbox 时返回 HTTP 409",
@@ -795,7 +801,7 @@ flowchart LR
 ## PR-07@v1 原生 PDF 鉴权分片流与归一化坐标批注边界承诺
 <a id="pr-07-v1"></a>
 状态：frozen
-依赖：REQ-010@v1,FLOW-006@v1,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
+依赖：REQ-010@v2,FLOW-006@v2,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ISSUE@v2,MOD-ANALYZER@v2
 承诺：原版 PDF 流读口强制执行工作空间角色归属鉴权、文件完整性校验与私有防嗅探响应头（`Cache-Control: private, max-age=3600`、`X-Content-Type-Options: nosniff`、`Accept-Ranges: bytes`），完整支持 `HEAD` 与单范围 `Range` 分片传输（`206 Partial Content`）；双模 `Issue.anchor` 100% 兼容既有 `paragraph` 锚点并严格校验 `pdf_bbox` 页码、归一化区间 `[0, 1]`、`quads` 与摘录边界，同时向前端透传自动违规 PDF 归一化坐标；前端以视口窗口虚拟化渲染大页数 PDF，严格隔离跨版本几何坐标，并在三档视口保持零横向溢出
 普通反例：未登录（401）、非 `.pdf` 版本（409）、非法或越界 `Range`（416）、非法 `pdf_bbox` 坐标/页码/摘录/段落索引（422）或过期 `run_id`（409）返回明确 4xx 拒绝（退出码 1）
 核心击穿：跨学生/非负责导师/教秘越权下载未提交草稿 PDF、学生创建人工批注成功、非法 `pdf_bbox` 入库、破坏既有 `paragraph` 锚点或 v2.0 回归、或跨版本伪造旧 `bbox` 对齐返回退出码 2
@@ -804,7 +810,7 @@ flowchart LR
 ## API-009@v1 原版 PDF 分片鉴权流与双模 pdf_bbox 批注扩展 API
 <a id="api-009-v1"></a>
 状态：frozen
-依赖：REQ-010@v1,FLOW-006@v1,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1,API-004@v1,ADR-004@v1,PR-02@v1,PR-03@v1,PR-07@v1
+依赖：REQ-010@v2,FLOW-006@v2,CON-001@v1,NFR-001@v1,MOD-SPACE@v1,MOD-ISSUE@v2,MOD-ANALYZER@v2,API-004@v1,ADR-004@v1,PR-02@v1,PR-03@v2,PR-07@v1
 
 在 100% 向后兼容既有 `API-003@v1`、`API-004@v1` 与工作空间问题接口的前提下，新增受鉴权原版 PDF 分片流读口（`GET`/`HEAD /source-pdf`），扩展人工创建 Issue 接口以支持 `anchor_kind = "pdf_bbox"`，并在自动 Issue 锚点与 PDF 渲染块读口补充归一化坐标 `normalized_bbox: {x0, y0, x1, y1}`，支撑前端原生 PDF 虚拟化阅读与双轨批注叠加。
 
@@ -813,7 +819,7 @@ flowchart LR
 {
   "kind": "api",
   "owner_ref": "API-009@v1",
-  "rule_refs": ["PR-02@v1", "PR-03@v1", "PR-07@v1"],
+  "rule_refs": ["PR-02@v1", "PR-03@v2", "PR-07@v1"],
   "body": {
     "operation": "GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/source-pdf | HEAD /api/v2/workspaces/{workspace_id}/versions/{version_id}/source-pdf | POST /api/v2/workspaces/{workspace_id}/issues (extended: anchor_kind=paragraph|pdf_bbox) | GET /api/v2/workspaces/{workspace_id}/issues (extended: normalized_bbox) | GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/blocks (extended: normalized_bbox)",
     "direction": "provider",
@@ -879,16 +885,16 @@ flowchart LR
 ## ADR-005@v1 零中间件多进程实时广播边界（PostgreSQL LISTEN/NOTIFY + SSE）
 <a id="adr-005-v1"></a>
 状态：frozen
-依赖：MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1,REQ-011@v1,FLOW-007@v1
+依赖：MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v2,MOD-ANALYZER@v2,REQ-011@v2,FLOW-007@v1
 
 决策内容：延续单机 `2 vCPU / 4 GiB` 零重型中间件基线（已确认决策 D-08），采用 **PostgreSQL 事务内 `pg_notify('workspace_events', payload)` + 每进程单条专用 `LISTEN workspace_events` 连接 + FastAPI `StreamingResponse`（SSE）** 支撑工作空间实时协作同步，无需新增数据库表迁移或 Redis/RabbitMQ。所有变更写路径（新建人工 Issue、Issue 评论/复核/关闭/重开、上传版本、后台分析完成/失败、免重传重判）均在提交事务内调用 `pg_notify`，由 PostgreSQL 原生保证「提交才广播、回滚零幽灵事件」及多 `uvicorn` worker 跨进程扇出。每个 worker 维护按 `workspace_id` 分桶的有界内存环形缓冲（默认保留最近 128 条轻量信号）与有界订阅队列，支持 `Last-Event-ID` 增量补发与游标过期 `resync_required` 兜底；SSE 鉴权在建流前通过短生命周期 DB 会话完成并立即归还连接池，严禁长连接占用 SQLAlchemy 连接槽位；前端采用 `fetch` + `Authorization: Bearer` 流式解析，杜绝在 URL 查询串暴露 JWT。
 
 决策问题：明确工作空间与问题模块在事务内事件发布、跨进程 LISTEN 扇出、连接池隔离与断线补偿中的职责与写权边界
-绑定模块路径：MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
-关联边界规则：PR-02@v1,PR-03@v1,PR-08@v1
+绑定模块路径：MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v2,MOD-ANALYZER@v2
+关联边界规则：PR-02@v1,PR-03@v2,PR-08@v1
 ```mermaid
 flowchart LR
-    W["MOD-ISSUE@v1 / MOD-SPACE@v1\n业务事务提交内 pg_notify"] -->|"事务提交后原子广播"| PG["PostgreSQL 18\nCHANNEL workspace_events"]
+    W["MOD-ISSUE@v2 / MOD-SPACE@v1\n业务事务提交内 pg_notify"] -->|"事务提交后原子广播"| PG["PostgreSQL 18\nCHANNEL workspace_events"]
     PG -->|"LISTEN 跨 worker 扇出"| B["Worker 事件代理\n有界环形缓冲 + 订阅队列"]
     A["MOD-AUTH@v1\n短会话鉴权后即释放 DB 连接"] -->|"仅授权订阅者入队"| B
     B -->|"SSE: connected / workspace_event / resync_required"| C["前端工作空间\nfetch SSE + Last-Event-ID 断线重连"]
@@ -928,7 +934,7 @@ flowchart LR
 ## PR-08@v1 实时事件事务一致性、多进程广播、断线不漏与权限隔离承诺
 <a id="pr-08-v1"></a>
 状态：frozen
-依赖：REQ-011@v1,FLOW-007@v1,CON-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-ANALYZER@v1
+依赖：REQ-011@v2,FLOW-007@v1,CON-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v2,MOD-ANALYZER@v2
 承诺：工作空间 SSE 实时流入口在建流前严格执行角色与教学归属鉴权（禁止 URL 传 Token）并立即释放数据库连接池会话；所有变更通知在 PostgreSQL 事务内经 `pg_notify('workspace_events', ...)` 发出，保证事务回滚零幽灵事件、跨进程/多 worker 稳定扇出；断线重连携带 `Last-Event-ID` 在缓冲窗口内按序补发遗漏事件，超出窗口或队列溢出时显式下发 `resync_required` 触发全量回源；双浏览器会话无需手动刷新即可秒级同步批注与状态变更，前端界面保持语义 Token 与三档视口零溢出底线
 普通反例：未登录（401）、跨学生/非负责导师/教秘越权订阅（403）或工作空间不存在（404）在建流前直接拒绝（退出码 1）
 核心击穿：越权用户成功订阅工作空间事件流、事务回滚仍广播幽灵事件、多 worker 隔离实例漏收 PG `NOTIFY`、`Last-Event-ID` 断线丢事件且无 `resync_required`、或长连接泄漏占满数据库连接池返回退出码 2
@@ -937,7 +943,7 @@ flowchart LR
 ## API-010@v1 工作空间受鉴权 SSE 实时事件流接口
 <a id="api-010-v1"></a>
 状态：frozen
-依赖：REQ-011@v1,FLOW-007@v1,CON-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v1,API-009@v1,ADR-005@v1,PR-02@v1,PR-08@v1
+依赖：REQ-011@v2,FLOW-007@v1,CON-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-SPACE@v1,MOD-ISSUE@v2,API-009@v1,ADR-005@v1,PR-02@v1,PR-08@v1
 
 新增面向已鉴权师生工作空间的只读 SSE 实时事件流端点 `GET /api/v2/workspaces/{workspace_id}/events/stream`，零破坏兼容全部既有 REST 读写接口；鉴权通过后立即释放关系数据库连接，以标准 `text/event-stream` 帧持续推送 `connected`、`workspace_event`、`resync_required` 与保活心跳注释。
 
@@ -983,7 +989,7 @@ flowchart LR
 ## DB-007@v1 多轮盲审轮次、指派、不可变抽签审计与终评扩展契约（Expand）
 <a id="db-007-v1"></a>
 状态：frozen
-依赖：REQ-012@v1,FLOW-008@v1,MOD-REVIEW@v1,MOD-TASK@v1,MOD-SPACE@v1,DB-002@v1,PR-04@v1
+依赖：REQ-012@v2,FLOW-008@v2,MOD-REVIEW@v1,MOD-TASK@v1,MOD-SPACE@v1,DB-002@v1,PR-04@v2
 
 在完全保留 v2.0 既有 `formal_submissions`、`final_reviews` 历史记录及防改删触发器的前提下，通过 `0015_blind_review_rounds` 迁移新增 `review_rounds`、`review_assignments` 与不可变 `review_draw_audit_logs` 三张表，并将 `final_reviews` 平滑扩展为支持同一正式交付的多评委/多轮次终评（历史记录默认 `round_no = 1`、`assignment_id = NULL`，唯一约束演进为 `(submission_id, round_no, reviewer_id)`）。
 
@@ -992,7 +998,7 @@ flowchart LR
 {
   "kind": "db",
   "owner_ref": "DB-007@v1",
-  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1"],
+  "rule_refs": ["PR-02@v1", "PR-04@v2", "PR-09@v1"],
   "body": {
     "from": "0014_grace_and_task_audit",
     "to": "0015_blind_review_rounds",
@@ -1075,13 +1081,13 @@ flowchart LR
 ## ADR-006@v1 冲突回避确定性抽签与双盲严格脱敏边界（D-09）
 <a id="adr-006-v1"></a>
 状态：frozen
-依赖：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-REVIEW@v1,REQ-012@v1,FLOW-008@v1,DB-007@v1
+依赖：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v2,MOD-REVIEW@v1,REQ-012@v2,FLOW-008@v2,DB-007@v1
 
 决策内容：延续单机 `2 vCPU / 4 GiB` 轻量架构与已确认决策 `D-09`，由 `MOD-REVIEW@v1` 统一承担多轮盲审抽签、回避改派审计与双盲脱敏投影职责。抽签算法以纯确定性顺序执行四项硬回避约束（非本人、非现导师、非 `guidance_history` 历史指导导师、非该提交当前/前置轮次已评或重复评委），并在合法候选中按「本轮已分配篇数升序 → 同任务历史总分配篇数升序 → `sha256(draw_seed:submission_id:reviewer_id)` 升序」择优分配；任一提交无法凑齐 `reviewers_per_paper` 位合法评委时立即返回结构化冲突清单并拒绝锁定。双盲模式下，服务端经独立纯函数投影器构造盲审 DTO（彻底移除学生/导师/班级/原文件名字段，仅保留 `blind_code` 与固化交付检测摘要），并复用 PyMuPDF 剥离原件 PDF Document Info 与 XMP 元数据后按 `sha256` 缓存只读脱敏副本、经 `blind_code` 文件名流式分发；同步在学生正式提交预览/确认环节提供「盲审正文脱敏自查清单」，杜绝脆弱的后端正则正文涂改。盲审评委绝不获得原工作空间过程草稿、版本链、私密人工 Issue 或 SSE 实时事件流的访问权限。
 
 决策问题：明确评审模块、工作空间模块与问题模块在冲突回避抽签、双盲响应体脱敏投影、PDF 元数据剥离流与过程协作隔离中的写权与防泄漏边界
-绑定模块路径：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-REVIEW@v1
-关联边界规则：PR-02@v1,PR-04@v1,PR-09@v1
+绑定模块路径：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v2,MOD-REVIEW@v1
+关联边界规则：PR-02@v1,PR-04@v2,PR-09@v1
 ```mermaid
 flowchart LR
     SEC["教秘\nMOD-TASK@v1 / MOD-REVIEW@v1"] -->|"1. 预览与锁定确定性抽签"| DRAW["冲突回避抽签器\n4 项硬回避 + 负载均衡"]
@@ -1097,7 +1103,7 @@ flowchart LR
 {
   "kind": "dto",
   "owner_ref": "ADR-006@v1",
-  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1"],
+  "rule_refs": ["PR-02@v1", "PR-04@v2", "PR-09@v1"],
   "body": {
     "from_mod": "MOD-SPACE@v1",
     "to_mod": "MOD-REVIEW@v1",
@@ -1162,7 +1168,7 @@ flowchart LR
 ## PR-09@v1 多轮盲审迁移兼容、硬回避抽签与双盲零泄漏承诺
 <a id="pr-09-v1"></a>
 状态：frozen
-依赖：REQ-012@v1,FLOW-008@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-006@v1
+依赖：REQ-012@v2,FLOW-008@v2,CON-001@v1,BR-001@v2,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-ISSUE@v2,MOD-REVIEW@v1,DB-007@v1,ADR-006@v1
 承诺：`0014 ↔ 0015` 迁移可往返且 100% 保留 v2.0 历史终评记录，`review_draw_audit_logs` 与已提交 `final_reviews` 不可改删；冲突回避抽签与改派严格执行 4 项硬回避约束（含 `guidance_history` 历史导师）且无解显式 409 拦截；双盲模式下接口响应体、原件下载与分片 PDF 流（含 Info/XMP 元数据）零学生/原导师/班级/原文件名泄漏，盲审评委严禁访问原工作空间过程草稿、人工 Issue 与实时事件流，学生端隐藏盲审评委身份；前端落地教秘轮次抽签、学生脱敏自查清单与双盲连续终评队列且三档视口零横向溢出
 普通反例：非教秘管理轮次/抽签/审计（403）、无解抽签或改派冲突（409）、非法轮次参数或重复锁定（422/409）、非受派评委读写指派（403）、未登录（401）返回明确 4xx 拒绝（退出码 1）
 核心击穿：`0015` 迁移破坏 v2.0 历史终评、抽签或改派将论文分配给学生本人/现导师/历史原导师、双盲队列/详情/PDF 元数据或响应头泄漏学生或导师身份信息、盲审评委成功读取工作空间过程草稿或私密 Issue、或修改/删除不可变抽签审计表成功返回退出码 2
@@ -1171,7 +1177,7 @@ flowchart LR
 ## API-011@v1 多轮盲审轮次抽签、双盲连续终评与脱敏分片流 API
 <a id="api-011-v1"></a>
 状态：frozen
-依赖：REQ-012@v1,FLOW-008@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-006@v1,API-009@v1,PR-02@v1,PR-04@v1,PR-09@v1
+依赖：REQ-012@v2,FLOW-008@v2,CON-001@v1,BR-001@v2,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-006@v1,API-009@v1,PR-02@v1,PR-04@v2,PR-09@v1
 
 新增教秘多轮盲审轮次创建、确定性冲突回避抽签预览/锁定、回避与改派及不可变审计查询接口，以及盲审评委专用双盲连续终评队列、草稿/终评提交与脱敏原件 PDF 分片流接口；同时兼容扩展学生正式提交预览（补充盲审脱敏自查清单）与工作空间终评查询（对学生隐藏盲审评委身份），100% 保持既有 v2.0 导师默认终评与工作空间接口兼容。
 
@@ -1180,7 +1186,7 @@ flowchart LR
 {
   "kind": "api",
   "owner_ref": "API-011@v1",
-  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1"],
+  "rule_refs": ["PR-02@v1", "PR-04@v2", "PR-09@v1"],
   "body": {
     "operation": "POST /api/v2/tasks/{task_id}/review-rounds | GET /api/v2/tasks/{task_id}/review-rounds | POST /api/v2/tasks/{task_id}/review-rounds/{round_id}/preview-draw | POST /api/v2/tasks/{task_id}/review-rounds/{round_id}/lock | GET /api/v2/tasks/{task_id}/review-rounds/{round_id}/audit-logs | POST /api/v2/review-assignments/{assignment_id}/recuse | POST /api/v2/review-assignments/{assignment_id}/reassign | GET /api/v2/blind-reviews/queue | GET /api/v2/blind-reviews/{assignment_id} | PUT /api/v2/blind-reviews/{assignment_id}/draft | POST /api/v2/blind-reviews/{assignment_id}/submit | HEAD /api/v2/blind-reviews/{assignment_id}/source-pdf | GET /api/v2/blind-reviews/{assignment_id}/source-pdf | GET /api/v2/blind-reviews/{assignment_id}/original",
     "direction": "provider",
@@ -1228,13 +1234,13 @@ flowchart LR
 ## ADR-007@v1 零迁移多评委分歧仲裁引擎、多轮看板导出与 PDF 边角解析增强边界
 <a id="adr-007-v1"></a>
 状态：frozen
-依赖：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v1,REQ-013@v1,DB-007@v1,ADR-003@v1,ADR-005@v1,ADR-006@v1
+依赖：MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v2,REQ-013@v1,DB-007@v1,ADR-003@v1,ADR-005@v1,ADR-006@v1
 
-决策内容：在维持 `0015_blind_review_rounds` 零新增关系表迁移的前提下，由 `MOD-REVIEW@v1` 新增纯确定性共识聚合与仲裁判定模块 `app.modules.reviews.consensus`（唯一权威口径），直接依据 `review_rounds`、`review_assignments` 与 `final_reviews` 计算每篇正式交付的聚合状态（`not_applicable | pending | agreed | disputed | arbitrated`）、最终结论、均值/仲裁加权分、分歧原因与分差，消除冗余状态列漂移风险。工作空间状态约束 `ck_paper_workspaces_status` 保持向后兼容不变：多评委轮次未完成或处于 `disputed` 分歧待仲裁时，`paper_workspaces.status` 维持 `submitted` 不提前定稿；仅当达成一致共识（`agreed`）或仲裁提交完成（`arbitrated`）时，才在提交同一事务内推进 `paper_workspaces.status` 并经 `MOD-SPACE@v1` 的 `publish_workspace_event` 发送实时通知。教秘汇总看板与 CSV/XLSX 导出（`dashboard.py`）消费同一聚合结果，在既有 18 列之后追加多轮与仲裁列以保持向后兼容与三端（页面/CSV/XLSX）逐行一致。`MOD-TASK@v1` 放开既有 `paper_tasks.rubric_config` JSONB 字段的自定义权重校验（1–8 维度、唯一键、正权重且总和严格等于 100，缺省 `FIXED_RUBRIC`）。`MOD-ANALYZER@v1` 在 `app/parsers/base.py` 与 `app/parsers/pdf_parser.py` 中对 4 类真实 PDF 边角（非编号汉字词首 `^表` 正文误认、左对齐正文续行误认图题、下置表题三线表底线 2pt 贴合容差、矢量流程图顶部短标签归入 `in_figure`）实施确定性几何/词法消歧，不修改 `DocumentIR` 结构定义。
+决策内容：在维持 `0015_blind_review_rounds` 零新增关系表迁移的前提下，由 `MOD-REVIEW@v1` 新增纯确定性共识聚合与仲裁判定模块 `app.modules.reviews.consensus`（唯一权威口径），直接依据 `review_rounds`、`review_assignments` 与 `final_reviews` 计算每篇正式交付的聚合状态（`not_applicable | pending | agreed | disputed | arbitrated`）、最终结论、均值/仲裁加权分、分歧原因与分差，消除冗余状态列漂移风险。工作空间状态约束 `ck_paper_workspaces_status` 保持向后兼容不变：多评委轮次未完成或处于 `disputed` 分歧待仲裁时，`paper_workspaces.status` 维持 `submitted` 不提前定稿；仅当达成一致共识（`agreed`）或仲裁提交完成（`arbitrated`）时，才在提交同一事务内推进 `paper_workspaces.status` 并经 `MOD-SPACE@v1` 的 `publish_workspace_event` 发送实时通知。教秘汇总看板与 CSV/XLSX 导出（`dashboard.py`）消费同一聚合结果，在既有 18 列之后追加多轮与仲裁列以保持向后兼容与三端（页面/CSV/XLSX）逐行一致。`MOD-TASK@v1` 放开既有 `paper_tasks.rubric_config` JSONB 字段的自定义权重校验（1–8 维度、唯一键、正权重且总和严格等于 100，缺省 `FIXED_RUBRIC`）。`MOD-ANALYZER@v2` 在 `app/parsers/base.py` 与 `app/parsers/pdf_parser.py` 中对 4 类真实 PDF 边角（非编号汉字词首 `^表` 正文误认、左对齐正文续行误认图题、下置表题三线表底线 2pt 贴合容差、矢量流程图顶部短标签归入 `in_figure`）实施确定性几何/词法消歧，不修改 `DocumentIR` 结构定义。
 
 决策问题：明确评审聚合与仲裁定稿的单一事实源边界、工作空间状态机兼容策略、多轮看板导出一致性与 PDF 解析边角修复的模块写权
-绑定模块路径：MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v1
-关联边界规则：PR-01@v1,PR-02@v1,PR-04@v1,PR-08@v1,PR-09@v1,PR-10@v1
+绑定模块路径：MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v2
+关联边界规则：PR-01@v2,PR-02@v1,PR-04@v2,PR-08@v1,PR-09@v1,PR-10@v1
 ```mermaid
 flowchart LR
     FR["final_reviews + review_assignments\n(0015_blind_review_rounds)"] -->|"1. 单一事实源读取"| CONS["MOD-REVIEW@v1\nconsensus.evaluate_submission_consensus"]
@@ -1249,7 +1255,7 @@ flowchart LR
 {
   "kind": "dto",
   "owner_ref": "ADR-007@v1",
-  "rule_refs": ["PR-04@v1", "PR-09@v1", "PR-10@v1"],
+  "rule_refs": ["PR-04@v2", "PR-09@v1", "PR-10@v1"],
   "body": {
     "from_mod": "MOD-REVIEW@v1",
     "to_mod": "MOD-SPACE@v1",
@@ -1294,8 +1300,8 @@ flowchart LR
 ## PR-10@v1 多评委聚合仲裁、多轮看板同源导出与 PDF 边角解析承诺
 <a id="pr-10-v1"></a>
 状态：frozen
-依赖：REQ-013@v1,FLOW-009@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v1,DB-007@v1,ADR-007@v1
-承诺：多评委盲审全员提交后确定性触发一致定稿或分歧挂起（`disputed`），分歧稿件在仲裁完成前绝不提前定稿；仲裁抽签严格硬回避学生本人、现导师、`guidance_history` 历史原导师及前置轮次全部已评/已指派评委，仲裁提交后自动最终定稿并经 `workspace_events` 实时通知；教秘实时汇总看板与 CSV/XLSX 导出在多轮盲审与仲裁场景下保持逐行口径 100% 一致且中和 CSV 公式注入；任务创建支持总权重 100% 的自定义评分表且缺省向后兼容；PDF 解析引擎在 4 份真实边角样本（`刘紫玲` p.55、`谢琳璇` p.32、`陈诚` p.33、`吴立钊` p.10）上准确消歧且既有全量回归零退化；前端落地仲裁触发、多轮看板筛选导出与自定义评分权重编辑且 `prescreen` 零硬错/Slop/Advisory、三档视口零横向溢出
+依赖：REQ-013@v1,FLOW-009@v1,CON-001@v1,BR-001@v2,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v2,DB-007@v1,ADR-007@v1
+承诺：多评委盲审全员提交后确定性触发一致定稿或分歧挂起（`disputed`），分歧稿件在仲裁完成前绝不提前定稿；仲裁抽签严格硬回避学生本人、现导师、`guidance_history` 历史原导师及前置轮次全部已评/已指派评委，仲裁提交后自动最终定稿并经 `workspace_events` 实时通知；教秘实时汇总看板与 CSV/XLSX 导出在多轮盲审与仲裁场景下保持逐行口径 100% 一致且中和 CSV 公式注入；任务创建支持总权重 100% 的自定义评分表且缺省向后兼容；PDF 解析引擎在 4 份真实边角样本（`sample_echarts` p.55、`sample_stat` p.32、`sample_table` p.33、`sample_fl` p.10）上准确消歧且既有全量回归零退化；前端落地仲裁触发、多轮看板筛选导出与自定义评分权重编辑且 `prescreen` 零硬错/Slop/Advisory、三档视口零横向溢出
 普通反例：非教秘访问仲裁聚合或导出（403）、无分歧提交时创建仲裁轮次（409）、仲裁候选池剔除前置评委后不足（409）、非法 `consensus_policy` 或总和不等于 100 的自定义评分表（422）、未登录（401）返回明确 4xx 拒绝（退出码 1）
 核心击穿：分歧稿件未仲裁即提前定稿、仲裁抽签指派给前置盲审评委或指导教师、看板与 CSV/XLSX 聚合数据不一致、CSV 未防公式注入、自定义非法评分表入库、或 PDF 修复破坏既有 Golden/真实样本解析断言返回退出码 2
 缺证：PostgreSQL 18 / MongoDB 7.0 服务、真实 PDF 样本目录、前端渲染环境或探针配置缺失返回退出码 3
@@ -1303,7 +1309,7 @@ flowchart LR
 ## API-012@v1 多评委聚合仲裁、多轮看板导出与自定义评分权重扩展 API
 <a id="api-012-v1"></a>
 状态：frozen
-依赖：REQ-013@v1,FLOW-009@v1,CON-001@v1,BR-001@v1,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-007@v1,API-011@v1,PR-02@v1,PR-04@v1,PR-09@v1,PR-10@v1
+依赖：REQ-013@v1,FLOW-009@v1,CON-001@v1,BR-001@v2,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,DB-007@v1,ADR-007@v1,API-011@v1,PR-02@v1,PR-04@v2,PR-09@v1,PR-10@v1
 
 在 100% 向后兼容既有 `API-011@v1`、教秘汇总看板（`/dashboard` 与 `/dashboard/export`）及任务创建接口的前提下，新增任务级多评委聚合与分歧查询读口，扩展仲裁轮次创建/预览/锁定（按分歧提交定向抽签并硬回避前置评委）、盲审终评提交自动聚合定稿与 SSE 同步、教秘看板/CSV/XLSX 多轮字段与 `disputed`/`arbitrated` 筛选，以及任务自定义 `rubric_config` 权重校验。
 
@@ -1312,7 +1318,7 @@ flowchart LR
 {
   "kind": "api",
   "owner_ref": "API-012@v1",
-  "rule_refs": ["PR-02@v1", "PR-04@v1", "PR-09@v1", "PR-10@v1"],
+  "rule_refs": ["PR-02@v1", "PR-04@v2", "PR-09@v1", "PR-10@v1"],
   "body": {
     "operation": "GET /api/v2/tasks/{task_id}/review-rounds/consensus | POST /api/v2/tasks/{task_id}/review-rounds (extended: mode=arbitration, target_submission_ids, consensus_policy) | POST /api/v2/blind-reviews/{assignment_id}/submit (extended: consensus & auto-finalize) | GET /api/v2/tasks/{task_id}/dashboard (extended: stage=disputed|arbitrated & multi-round fields) | GET /api/v2/tasks/{task_id}/dashboard/export (extended: multi-round CSV/XLSX columns) | POST /api/v2/tasks (extended: custom rubric_config sum=100)",
     "direction": "provider",
@@ -1350,3 +1356,583 @@ flowchart LR
   }
 }
 ```
+
+## ADR-008@v1 规则检测分步退役
+<a id="adr-008-v1"></a>
+状态：frozen
+依赖：REQ-002@v2,REQ-005@v2,REQ-006@v2,REQ-007@v2,REQ-008@v2,BR-002@v1,ADR-001@v2
+
+决策内容：规则检测先停用、后删除，不修规则，也不迁入个人论文工作区。现有证据是：一篇 104 页论文报出 1116 条，估计约 17% 成立；自动修复会把符合指南的参考文献改错，而同一套规则复查仍给满分。完整证据见[反例报告](../report/detection-audit/规则检测反例.md)。
+
+### 去向
+
+| 部分 | 去向 |
+|---|---|
+| 文档解析、渲染块、DOCX 预览、批注绘制、通用文本工具 | 留在解析子系统，先与规则代码分开 |
+| 批注版 PDF 导出 | 保留，只画人工意见 |
+| 规则目录、判定、规则归并、自动修复、AI 修订建议、在线修订 | 停用后删除 |
+| 自动建单、单篇与批量重判、格式分、看板检测列 | 停用后删除 |
+| 规范模板与快照 | 保留，新快照不含检测规则 |
+| 检测记录、违规明细、自动问题单、修订会话、文档库中的检测产物 | 只读保留，不删表、不删数据 |
+
+### 规则所管的要求由谁承接
+
+| 承接处 | 数量 | 内容 |
+|---|---:|---|
+| 学校模板 | 12 | 纸张、页边距、行距、页眉文字与横线、页码，以及声明、中英文摘要、目录、标题、正文的排版 |
+| 提交前清单 | 5 | 文件名、封面要素、必备模块、模块顺序、字数 |
+| 解析提示 | 1 | 扫描版 PDF 无法定位文字 |
+| 个人论文工作区 | 3 | 图表编号与题注、参考文献、摘要字数与关键词。工作区只核对前后一致，编号与引用是否纳入留到原型验证，不沿用现有代码 |
+
+模板参数须对照规范原文核对，不得直接照抄规则参数。
+
+### 步骤
+
+```mermaid
+flowchart LR
+  A[1 解除依赖<br/>检测照常运行] --> B[2 停用<br/>上传后只解析]
+  B --> C{3 全流程验证}
+  C -- 未通过 --> A
+  C -- 通过 --> D[4 删除代码与测试]
+```
+
+| 步骤 | 完成的标志 | 能否退回 |
+|---|---|---|
+| 1 解除依赖 | 没有检测记录的版本也能提意见、提交和评审；新旧两种交付快照都能读；共用代码已分开 | 可以。没有产生无检测记录的数据前，可退回旧版本 |
+| 2 停用 | 新上传不再产生检测记录和自动问题；界面、看板、盲审和导出不再出现检测内容 | 只能退回步骤 1 的版本，更早的版本读不了新数据 |
+| 3 验证 | 上传、提意见、提交、退回、盲审、仲裁、看板导出、学生下载包各走通一次；旧交付和旧问题单仍能打开 | 同上 |
+| 4 删除 | 平台代码不再引用规则目录、判定和修复，旧版 v1 批次检测已移除 | 不提供恢复方案。版本库历史里只有已提交过的旧规则 |
+
+课程展示以[反例报告](../report/detection-audit/规则检测反例.md)代替运行演示。旧版 v1 批次检测随步骤 4 一并删除，不保留演示入口，也不另存代码归档。
+
+### 解析状态与可用操作
+
+| 解析状态 | 结构化阅读 | 提意见 | 正式提交 |
+|---|---|---|---|
+| 等待或进行中 | 不可用 | 不可用 | 可以 |
+| 失败 | 不可用，显示原因 | 不可用，提示重新解析或上传 | 可以 |
+| 完成 | 可用 | 可用 | 可以 |
+
+正式提交时单独检查原件：摘要一致、能打开、至少有一页或有正文部分。检查不通过才拒绝。评审页没有结构化阅读时提供原件。盲审原件仍须先脱敏，脱敏失败时不向评委提供，由教秘处理。
+
+### 放弃的方案
+
+| 方案 | 放弃原因 |
+|---|---|
+| 硬规则改成软规则 | 误报仍由学生和导师逐条分辨 |
+| 继续修规则 | 每种模板和学科都要调，且没有证据表明教秘因这些问题退稿 |
+| 给新版本写一条空检测记录以免改表 | 会留下“已检测、零问题”的假记录 |
+| 一次性删除 | 正式提交和意见记录强制引用检测记录，直接删除会中断提交 |
+
+重新考虑的条件：教秘确认有某类格式问题经常导致退稿，且模板和清单都防不住。届时只为该问题单独设计核对。
+
+## PR-11@v1 检测退役期间的数据与流程承诺
+<a id="pr-11-v1"></a>
+状态：frozen
+依赖：ADR-008@v1,REQ-005@v2,REQ-006@v2,REQ-007@v2,REQ-008@v2,REQ-014@v1
+承诺：退役全过程中学生随时可以上传和提交；历史检测记录、自动问题单与旧交付快照的内容和数量不变；停用后没有任何入口产生新的检测记录或自动问题
+普通反例：调用已停用的检测、重判或在线修订入口返回明确的停用说明（退出码 1）
+核心击穿：历史记录丢失或被改写、为新版本伪造检测记录、没有检测记录导致无法提交或提意见、下载包泄漏盲审评委身份返回退出码 2
+缺证：没有含历史检测记录和旧交付快照的数据库副本返回退出码 3
+
+## DB-008@v1 提交与意见记录解除检测依赖（Expand）
+<a id="db-008-v1"></a>
+状态：frozen
+依赖：ADR-008@v1,DB-004@v1,DB-006@v1,DB-007@v1,PR-04@v2,PR-11@v1
+
+只放宽两处非空约束，不新增表，不回填，不改历史行。版本表的检测引用本来就可为空，自动问题的来源约束保留给历史数据。新交付快照带格式编号 2，不含检测字段；没有格式编号的旧快照按原格式读取。
+
+### 契约 contracts/db/detection-retirement.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-008@v1",
+  "rule_refs": ["PR-04@v2", "PR-11@v1"],
+  "body": {
+    "from": "0015_blind_review_rounds", "to": "0016_detection_optional", "phase": "expand",
+    "compatible_readers": ["v2.1-s4", "v2.2-no-detection"], "compatible_writers": ["v2.1-s4", "v2.2-no-detection"],
+    "reader_limit": "v2.1-s4 仅在尚无 run_id 为空的行时可作读者",
+    "retire_after": "不进入 contract 阶段，历史检测表长期保留",
+    "rollback": "存在 run_id 为空的行时拒绝降级，不补写虚构的检测记录",
+    "operations": [
+      {"op":"drop_not_null","table":"formal_submissions","column":"run_id"},
+      {"op":"drop_not_null","table":"issue_events","column":"run_id"},
+      {"op":"keep","tables":["check_runs","check_violations","check_batches","sealed_workspace_runs","revision_sessions","rule_sets","rule_items"],"detail":"表、外键和不可变触发器不变"}
+    ]
+  }
+}
+```
+
+## API-013@v1 检测退役后的接口变化
+<a id="api-013-v1"></a>
+状态：frozen
+依赖：ADR-008@v1,DB-008@v1,PR-01@v2,PR-03@v2,PR-04@v2,PR-05@v2,PR-11@v1
+
+| 场景 | 现在 | 改为 |
+|---|---|---|
+| 发布任务、建模板、升版 | 必须有检测规则 | 可以没有；升版必须填写变更说明，清单无差异也允许 |
+| 上传完成 | 产生检测记录和自动问题 | 只有解析完成或失败 |
+| 提意见、评论、申请复核 | 必须带当前检测编号 | 只凭版本和原文位置；旧客户端传来的检测编号忽略 |
+| 提交预览与确认 | 取检测记录中的规范和结论 | 取任务当前规范、未关闭的人工意见；与上传时规范不同则列出变化 |
+| 首页待办、导师队列、看板、盲审 | 含检测结论、分数、错误数或自动问题 | 全部去掉，包括旧交付 |
+| 看板导出 | 25 列 | 去掉「自动检测结论」「未解决Error数」，共 23 列 |
+| 批注版 PDF | 检测结果与人工意见 | 只有人工意见 |
+| 历史检测记录 | 可读可重判 | 学生本人和负责导师可按旧版本查询，不可新增 |
+
+### 契约 contracts/api/detection-retirement.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-013@v1",
+  "rule_refs": ["PR-01@v2", "PR-03@v2", "PR-04@v2", "PR-05@v2", "PR-11@v1"],
+  "body": {
+    "direction": "provider",
+    "compatible_with": ["v2.1-s4"],
+    "retired_operations": [
+      "POST /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs",
+      "POST /api/v2/tasks/{task_id}/rejudge",
+      "/api/v2/workspaces/{workspace_id}/versions/{version_id}/docx-assistant 及其全部子路径"
+    ],
+    "kept_read_only": [
+      "GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs",
+      "GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/runs/{run_id}"
+    ],
+    "request_changes": {
+      "issues, questions, issue events": "run_id 改为可选且不参与校验；新锚点不再写 run_id",
+      "spec-templates, publish, spec-upgrades": "规则列表可为空；新快照 rules_payload 为空数组；summary 必填",
+      "reanalyze": "语义改为用原件重新解析，仍生成新版本"
+    },
+    "response_changes": {
+      "version_detail": "移除 verdict、score、error_count、warning_count、violations、rulebook_summary；新版本 current_run_id 为 null",
+      "issues": "历史自动问题单独返回为只读历史，不计入任何未关闭数量",
+      "submission_preview, submission_snapshot": "新增 snapshot_schema=2、uploaded_spec_snapshot_id；移除 run_id 与全部检测字段；spec_snapshot_id 取任务当前值",
+      "todos, review_queue, dashboard, export": "移除 auto_*、error_count 与自动检测列",
+      "blind_review": "allowed_fields 移除 auto_verdict、auto_score、error_count、warning_count、auto_issues，旧交付同样过滤",
+      "spec_upgrades": "移除 pending_rejudge_count，diff 只含清单差异，另附 summary"
+    },
+    "event_changes": {
+      "analysis_completed, analysis_failed": "保留名称，表示解析完成或失败；entity_id 改为 version_id",
+      "rejudge_completed": "不再发出"
+    },
+    "error_semantics": {
+      "409": "意见或规范在确认前已变化；解析未完成时提意见；对历史自动问题写入事件；原件打不开",
+      "410": "调用 retired_operations，返回停用说明；代码删除后改为 404",
+      "503": "原件缺失或摘要不一致"
+    }
+  }
+}
+```
+
+## API-014@v1 学生下载包
+<a id="api-014-v1"></a>
+状态：frozen
+依赖：REQ-014@v1,ADR-009@v1,PR-02@v1,PR-03@v2,PR-09@v1,PR-11@v1,PR-12@v1
+
+学生选一个版本下载，不选时取最新有效版本。解压后不需要专用软件就能读。
+
+| 文件 | 内容 | 不包含 |
+|---|---|---|
+| 批注版 | Word 版本为插入批注的副本；PDF 版本为现有的批注版 PDF | 未审核的意见草稿 |
+| 原件 | 该版本的原文件 | |
+| 意见 | 导师意见、学生提问及讨论；退回修改时，该次提交下学生可见的终评意见。Markdown 和 JSON 各一份 | 历史自动问题、评审草稿、抽签与仲裁内部信息 |
+| 规范 | 当前规范名称与版本、变更说明、提交前清单 | 检测规则与参数 |
+| 约束说明 | 当前规范快照中写给 Agent 的约束 | |
+| 模板 | 任务当前提供的模板原文件、导师选题建议 | 其他任务或班级的资料 |
+| 指引 | 学生指引和处理说明的格式 | |
+| 版本说明 | 版本号、原件摘要、每条意见针对的版本 | |
+
+每条意见写明编号、提出者角色、所针对的版本、页码与原文摘录、正文、讨论、状态和是否 AI 辅助。编号取自记录本身的唯一标识，重复下载不变；不使用“评审专家 A”这类按顺序生成的代号作编号，因为有人晚交时顺序会变。能看到哪些终评、怎样匿名，与页面使用同一套判断，不另写一份。
+
+### 契约 contracts/api/student-package.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-014@v1",
+  "rule_refs": [
+    "PR-02@v1",
+    "PR-03@v2",
+    "PR-09@v1",
+    "PR-11@v1",
+    "PR-12@v1"
+  ],
+  "body": {
+    "operation": "GET /api/v2/workspaces/{workspace_id}/package",
+    "direction": "provider",
+    "compatible_with": [
+      "v2.3-agent-exchange"
+    ],
+    "request": {
+      "auth": "仅该工作空间的学生本人",
+      "query": {
+        "version_id": "可选 UUID，默认最新有效版本"
+      }
+    },
+    "response": {
+      "media_type": "application/zip",
+      "files": [
+        "批注版/<原文件名>",
+        "原件/<原文件名>",
+        "意见.md",
+        "意见.json",
+        "规范.md",
+        "约束.md",
+        "模板/<原文件名>",
+        "指引.md",
+        "版本.json"
+      ],
+      "item_fields": [
+        "编号",
+        "提出者角色",
+        "论文版本",
+        "页码",
+        "段落序号",
+        "原文摘录",
+        "标题",
+        "正文",
+        "讨论",
+        "状态",
+        "AI 辅助",
+        "是否已挂到 Word"
+      ],
+      "item_id": "意见为 M- 加意见标识，终评为 R- 加终评标识",
+      "word_comment": "有段落序号的意见插入对应段落；摘录能在段内找到时只框住摘录；作者写角色与编号，不写姓名",
+      "unanchored": "只有页面坐标或段落找不到的意见不插入，在意见清单注明页码和原因",
+      "notice": "指引.md 开头和意见.md 开头均为 BR-003 固定提示",
+      "headers": {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff"
+      }
+    },
+    "consistency": "意见、终评、规范与约束说明在同一只读事务快照内读取；下载不写任何业务状态；批注版是副本，原件字节不变",
+    "error_semantics": {
+      "401": "未认证",
+      "403": "非本人，包括教秘、导师与其他学生",
+      "404": "工作空间或版本不存在",
+      "409": "PDF 版本的批注版尚未生成，提示先发起现有的批注版导出",
+      "503": "任一原件或模板文件缺失或校验失败，整体报错，不返回残缺压缩包"
+    }
+  }
+}
+```
+
+## ADR-009@v1 平台作为师生 Agent 之间的中介
+<a id="adr-009-v1"></a>
+状态：frozen
+依赖：REQ-014@v1,REQ-015@v1,REQ-016@v1,BR-001@v2,BR-003@v1,ADR-008@v1
+
+决策内容：平台用下载包和导入文件与本地 Agent 交换内容，格式公开并带版本号。平台不调用模型，也不给 Agent 发放凭据。Agent 的产出只能由登录的本人上传，先成为草稿或预览，经本人确认后才生效。
+
+```mermaid
+flowchart LR
+  A[学生下载包] --> B[学生本地改稿<br/>对比前后版本]
+  B --> C[学生确认后上传<br/>新版本和处理说明]
+  C --> D[导师下载审稿包]
+  D --> E[导师本地审稿<br/>核对处理说明]
+  E --> F[导入意见草稿]
+  F --> G{导师逐条审核}
+  G -- 通过 --> H[学生可见的正式意见]
+  G -- 驳回 --> I[只留在导入记录里]
+  H --> A
+```
+
+### 交换内容
+
+| 内容 | 方向 | 包含 | 格式 |
+|---|---|---|---|
+| 学生下载包 | 平台到学生 | 批注版、原件、意见、规范、约束说明、模板、学生指引、版本说明 | 压缩包，意见另附 JSON |
+| 处理说明 | 学生到平台 | 每条未关闭导师意见的处理结果、AI 辅助声明 | 页面填写，或上传 Agent 起草的 JSON 预填后确认 |
+| 审稿包 | 平台到导师 | 待审版本与上一版、处理说明、全部意见、约束说明、评审标准、导师指引、导入格式 | 压缩包 |
+| 脱敏审稿包 | 平台到评委 | 脱敏原件、评审标准、约束说明、评委指引 | 压缩包 |
+| 意见导入文件 | 导师到平台 | 针对某个版本的意见草稿 | JSON |
+
+### 关键规则
+
+| 问题 | 做法 |
+|---|---|
+| Word 批注 | 有段落定位的意见插入对应段落；摘录能在段内找到时只框住摘录。只有页面坐标或段落找不到的不插入，在意见清单中写明页码和原因 |
+| 批注作者 | 写角色和意见编号，盲审终评写匿名代号，不写姓名 |
+| 原件 | 批注版是副本。版本说明记录版本号和原件摘要，Agent 用原件做对比 |
+| 导入定位 | 草稿位置沿用现有锚点格式和校验。摘录在指定位置找不到即标为未定位，导师补上位置或驳回，平台不猜测 |
+| 版本一致 | 导入文件须写明所针对的版本号和原件摘要，与上传位置不符时整体拒收 |
+| 应回应的意见 | 导师提出、尚未关闭的人工意见，以首条事件的提出人判断；学生提问不要求回应 |
+| 指引 | 平台内置学生、导师、评委三份指引，随平台版本发布，只讲步骤和格式，不含评判标准。任务的约束说明来自规范快照 |
+| 固定提示 | 每份指引开头和每个确认页显示同一句提示，不可关闭（BR-003） |
+| AI 辅助 | 导入后通过的意见自动标明；手写意见、处理说明和终评由本人确认时声明 |
+| 共用代码 | 段落序号到 Word 段落的对应函数现在在线修订模块里，按 ADR-008 步骤 1 先移入解析子系统 |
+
+### 放弃的方案
+
+| 方案 | 放弃原因 |
+|---|---|
+| 给 Agent 发放令牌，直接写入平台 | Agent 可以绕过人的确认，令牌也可能泄露 |
+| 导入的意见直接写进问题表，状态标为待审 | 学生端现有的查询、待办、事件和导出都要加过滤，漏一处就泄露未审内容 |
+| 平台核对处理说明是否属实 | 等于在云端做分析，违反 BR-001 |
+| 处理说明写成一段自由文字 | 导师无法按意见查看，也无法核对条数 |
+
+## PR-12@v1 Agent 产出须经人确认的承诺
+<a id="pr-12-v1"></a>
+状态：frozen
+依赖：BR-003@v1,REQ-015@v1,REQ-016@v1,ADR-009@v1
+承诺：意见草稿在导师通过前，不出现在学生可读的任何接口、实时事件、待办和下载包中；新版本与处理说明在同一事务内写入；每项正式意见、处理结果和终评都记录确认人和 AI 辅助标记
+普通反例：学生读取草稿或导入记录、导入文件针对的版本不符、处理说明漏掉未关闭的导师意见时被拒绝（退出码 1）
+核心击穿：未审核的草稿被学生读到、版本已写入而处理说明丢失、出现没有确认人的正式意见返回退出码 2
+缺证：没有覆盖导入、审核、上传三步的端到端样例返回退出码 3
+
+## DB-009@v1 Agent 交换记录（Expand）
+<a id="db-009-v1"></a>
+状态：frozen
+依赖：ADR-009@v1,DB-008@v1,PR-12@v1
+
+新增两张表保存导入文件和草稿，草稿通过时才在问题表生成正式意见。处理说明复用意见事件：每条回应是一条事件，带新版本编号、处理结果和 AI 辅助标记。规范快照增加约束说明和确认人。旧数据的新列取默认值，不回填。
+
+### 契约 contracts/db/agent-exchange.json
+```json
+{
+  "kind": "db",
+  "owner_ref": "DB-009@v1",
+  "rule_refs": [
+    "PR-12@v1"
+  ],
+  "body": {
+    "from": "0016_detection_optional",
+    "to": "0017_agent_exchange",
+    "phase": "expand",
+    "compatible_readers": [
+      "v2.2-no-detection",
+      "v2.3-agent-exchange"
+    ],
+    "compatible_writers": [
+      "v2.3-agent-exchange"
+    ],
+    "reader_limit": "v2.2-no-detection 读不到草稿、处理结果和 AI 辅助标记，但不会误读",
+    "rollback": "存在导入记录、respond 事件或已确认的约束说明时拒绝降级",
+    "operations": [
+      {
+        "op": "create_table",
+        "table": "comment_imports",
+        "columns": [
+          "id",
+          "workspace_id",
+          "version_id",
+          "mentor_id",
+          "file_name",
+          "sha256",
+          "format",
+          "item_count",
+          "created_at"
+        ],
+        "detail": "只增不改，不可删除"
+      },
+      {
+        "op": "create_table",
+        "table": "comment_drafts",
+        "columns": [
+          "id",
+          "import_id",
+          "seq",
+          "anchor",
+          "locate_status",
+          "title",
+          "body",
+          "category",
+          "review_status",
+          "issue_id",
+          "reviewed_by",
+          "reviewed_at"
+        ],
+        "checks": [
+          "locate_status IN ('located','unlocated')",
+          "review_status IN ('pending','approved','rejected')",
+          "review_status = 'approved' 当且仅当 issue_id 非空",
+          "issue_id 唯一"
+        ],
+        "detail": "草稿保留导入时的原文；修改后通过的以问题表为准"
+      },
+      {
+        "op": "add_column",
+        "table": "issues",
+        "column": "ai_assisted",
+        "type": "boolean not null default false"
+      },
+      {
+        "op": "add_column",
+        "table": "issue_events",
+        "column": "resolution",
+        "type": "text null",
+        "check": "resolution IS NULL OR (action = 'respond' AND resolution IN ('changed','not_changed'))"
+      },
+      {
+        "op": "add_column",
+        "table": "issue_events",
+        "column": "ai_assisted",
+        "type": "boolean not null default false"
+      },
+      {
+        "op": "add_column",
+        "table": "paper_versions",
+        "column": "ai_assisted",
+        "type": "boolean null",
+        "detail": "旧版本为空，表示未声明"
+      },
+      {
+        "op": "add_column",
+        "table": "final_reviews",
+        "column": "ai_assisted",
+        "type": "boolean not null default false"
+      },
+      {
+        "op": "add_column",
+        "table": "spec_snapshots",
+        "columns": [
+          "agent_constraints text not null default ''",
+          "constraints_confirmed_by uuid null",
+          "constraints_confirmed_at timestamptz null"
+        ],
+        "detail": "旧快照约束为空、未确认，只读不受影响"
+      }
+    ]
+  }
+}
+```
+
+## API-015@v1 审稿包与意见导入
+<a id="api-015-v1"></a>
+状态：frozen
+依赖：REQ-012@v2,REQ-015@v1,ADR-009@v1,DB-009@v1,PR-12@v1
+
+| 操作 | 谁能用 | 结果 |
+|---|---|---|
+| 下载审稿包 | 负责导师 | 待审版本与上一版、处理说明、全部意见、约束说明、评审标准、导师指引、导入格式 |
+| 下载脱敏审稿包 | 受派评委 | 脱敏原件、评审标准、约束说明、评委指引 |
+| 导入意见文件 | 负责导师 | 生成一批草稿，逐条给出定位结果 |
+| 审核草稿 | 导入该文件的导师 | 通过、修改后通过或驳回；通过即成为正式意见 |
+
+### 契约 contracts/api/review-package-and-import.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-015@v1",
+  "rule_refs": [
+    "PR-03@v2",
+    "PR-09@v1",
+    "PR-12@v1"
+  ],
+  "body": {
+    "direction": "provider",
+    "compatible_with": [
+      "v2.3-agent-exchange"
+    ],
+    "operations": {
+      "GET /api/v2/workspaces/{workspace_id}/review-package": "负责导师；query version_id 必填；含待审版本与上一版原件、处理说明、全部意见、约束说明、评审标准、导师指引、导入格式说明",
+      "GET /api/v2/blind-reviews/{assignment_id}/package": "受派评委；含脱敏原件、评审标准、约束说明、评委指引；不含姓名、学号、原文件名、过程意见、处理说明与版本链",
+      "POST /api/v2/workspaces/{workspace_id}/versions/{version_id}/comment-imports": "负责导师；multipart 上传导入文件；返回导入记录与每条草稿的定位结果",
+      "GET /api/v2/workspaces/{workspace_id}/comment-imports/{import_id}": "导入该文件的导师",
+      "POST /api/v2/comment-drafts/{draft_id}/decision": "导入该文件的导师；decision 为 approve 或 reject；approve 可同时修改标题、正文、类别和位置，未定位的草稿必须给出位置"
+    },
+    "import_format": {
+      "format": "thesis-comments/1",
+      "version": {
+        "version_no": "整数",
+        "sha256": "原件摘要"
+      },
+      "items": [
+        {
+          "title": "必填",
+          "body": "必填",
+          "category": "内容 | 方法 | 逻辑 | 其他",
+          "anchor": {
+            "excerpt": "必填",
+            "paragraph_index": "可选",
+            "page": "可选",
+            "bbox": "可选，归一化坐标"
+          }
+        }
+      ],
+      "limits": {
+        "items": 200,
+        "file_bytes": 1048576
+      }
+    },
+    "locate": "沿用现有锚点校验；摘录在指定段落或页面中找不到即标为 unlocated，不猜测位置",
+    "request_changes": {
+      "final review submit, blind review submit": "新增必填 ai_assisted 布尔值，由评审人本人声明"
+    },
+    "consistency": "导入在一个事务内写入导入记录和全部草稿；通过时在同一事务内生成正式意见（ai_assisted=true）、首条事件并发出实时事件；导入记录和草稿不进入任何学生可读接口、待办、事件或下载包",
+    "error_semantics": {
+      "401": "未认证",
+      "403": "学生、教秘、非负责导师、盲审评委访问工作空间接口，或非导入者审核草稿",
+      "404": "工作空间、版本、导入记录或草稿不存在",
+      "409": "版本已作废、导入文件的版本号或摘要与上传位置不符、草稿已被处理",
+      "413": "导入文件超过大小上限",
+      "422": "格式不符、条数超限、类别非法、通过未定位的草稿却没有给出位置"
+    }
+  }
+}
+```
+
+## API-016@v1 处理说明、约束说明与 AI 辅助标记
+<a id="api-016-v1"></a>
+状态：frozen
+依赖：REQ-002@v2,REQ-016@v1,ADR-009@v1,DB-009@v1,PR-12@v1
+
+| 场景 | 现在 | 改为 |
+|---|---|---|
+| 上传新版本 | 只有文件和备注 | 须声明是否 AI 辅助；有未关闭的导师意见时须逐条附处理结果 |
+| 学生申请复核 | 逐条单独申请 | 保留；随新版本提交的“已改”等同申请复核 |
+| 发布任务、升版 | 没有约束说明 | 约束说明不能为空，且须确认已对照规范原文 |
+| 意见、事件、版本、终评 | 没有 AI 辅助信息 | 返回 AI 辅助标记，事件另返回处理结果 |
+
+### 契约 contracts/api/version-responses.json
+```json
+{
+  "kind": "api",
+  "owner_ref": "API-016@v1",
+  "rule_refs": [
+    "PR-01@v2",
+    "PR-03@v2",
+    "PR-12@v1"
+  ],
+  "body": {
+    "direction": "provider",
+    "compatible_with": [
+      "v2.3-agent-exchange"
+    ],
+    "request_changes": {
+      "POST /api/v2/workspaces/{workspace_id}/versions": "multipart 增加 ai_assisted（必填）与 responses（JSON 数组）",
+      "spec-templates, publish, spec-upgrades": "增加 agent_constraints 文本与 constraints_confirmed；发布和升版时约束说明不能为空，且必须确认已对照规范原文"
+    },
+    "responses_item": {
+      "issue_id": "UUID",
+      "resolution": "changed | not_changed",
+      "message": "必填，最多 2000 字"
+    },
+    "required_set": "导师提出且未关闭的人工意见（以首条事件的提出人判断）；学生提问不在其中；responses 必须与该集合完全一致",
+    "effects": "同一事务内：写入新版本；每条回应写一条 respond 事件，带新版本编号、处理结果、留言和 ai_assisted；changed 将意见转为待复核，not_changed 不改状态；事务提交后发出实时事件",
+    "response_changes": {
+      "issues": "意见与事件返回 ai_assisted；事件返回 resolution",
+      "version_detail": "返回 ai_assisted，旧版本为 null 表示未声明",
+      "submission_snapshot": "记录规范快照中的约束说明摘要"
+    },
+    "error_semantics": {
+      "409": "上传期间应回应的意见集合发生变化，版本与处理说明都不写入",
+      "422": "缺少 ai_assisted；responses 漏项、多项或重复；约束说明为空或未确认"
+    }
+  }
+}
+```
+
+### 验证方式
+
+| 承诺 | 怎样验证 |
+|---|---|
+| PR-11 历史不变 | 用含旧数据的数据库副本，比较迁移与停用前后各历史表的行数和内容摘要 |
+| PR-04 提交不依赖解析 | 分别用等待中、失败、完成三种版本提交同一份可打开的原件，再提交一份损坏文件 |
+| PR-01 规范绑定 | 上传后升版再提交，检查交付绑定的是新规范，旧交付仍是旧规范 |
+| PR-03 意见只由人写入 | 上传、解析失败、重新解析后，意见数量与状态不变 |
+| PR-04 不显示检测结论 | 用一份旧交付检查待办、终评、盲审、看板和两种导出文件 |
+| API-014 匿名与权限 | 双盲退回后下载，检查包内不含评委姓名和账号；另用其他角色请求 |
+| API-014 Word 批注 | 用一份 Word 版本下载，逐条核对批注所在段落；只有页面坐标的意见出现在清单里并注明原因；原件摘要不变 |
+| PR-12 草稿不外泄 | 导入后、审核前，用学生账号读取意见列表、待办、实时事件和下载包，均看不到草稿 |
+| PR-12 原子写入 | 上传过程中由导师关闭一条意见，检查版本和处理说明都没有写入 |
+| API-015 版本一致 | 把针对上一版的导入文件上传到新版本，整体拒收 |
+| API-015 盲审隔离 | 双盲下用评委账号下载脱敏审稿包，检查不含学生身份、过程意见和版本链 |

@@ -27,34 +27,34 @@
       {
         "viewport": "1440x900",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/student-realtime-pdf-1440.png"
+        "screenshot": "report/v2.1-s2/screenshots/student-realtime-pdf-1440.png"
       },
       {
         "viewport": "768x1024",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/student-realtime-pdf-768.png"
+        "screenshot": "report/v2.1-s2/screenshots/student-realtime-pdf-768.png"
       },
       {
         "viewport": "390x844",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/student-realtime-pdf-390.png"
+        "screenshot": "report/v2.1-s2/screenshots/student-realtime-pdf-390.png"
       }
     ],
     "mentor": [
       {
         "viewport": "1440x900",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/mentor-realtime-pdf-1440.png"
+        "screenshot": "report/v2.1-s2/screenshots/mentor-realtime-pdf-1440.png"
       },
       {
         "viewport": "768x1024",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/mentor-realtime-pdf-768.png"
+        "screenshot": "report/v2.1-s2/screenshots/mentor-realtime-pdf-768.png"
       },
       {
         "viewport": "390x844",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s2/screenshots/mentor-realtime-pdf-390.png"
+        "screenshot": "report/v2.1-s2/screenshots/mentor-realtime-pdf-390.png"
       }
     ]
   }

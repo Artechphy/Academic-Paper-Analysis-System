@@ -6,7 +6,7 @@
 本系统为《高级数据库开发》课程项目「论文分析系统」的 **v1 MVP**，核心目标：
 - **批量识别哪些论文格式有问题（`FAIL`），哪些论文格式没问题（`PASS`）**，并给出可定位、可解释的违规依据（规则名、严重级别、页码/段落/文本摘录、期望值 vs 实际值）。
 - 同时支持 **`.docx`**（优先高精度解析）与 **`.pdf`**（版面/字体/结构解析 + 扫描件检测）。
-- 以 **《福建师范大学研究生学位论文基本要求与书写格式（修订）》（师大研〔2019〕7号）** 为核心内置规范（提供 **硕士版 `fjnu_master_2019`（默认）** 与 **博士版 `fjnu_doctor_2019`**），同时内置 **通用学术论文规范 (`general_academic_v1`)**，所有规则模板与参数均持久化于 PostgreSQL 18，支持按模板切换、开关单条规则、调整级别与参数，并支持基于已解析快照免重解析重检。
+- 以 **《北京大学研究生手册（2026）》（PDF 49–51 页）与《北京大学研究生学位论文写作指南（2014）》** 为核心内置规范（提供 **硕士版 `pku_master_2026`（默认）** 与 **博士版 `pku_doctor_2026`**），同时内置 **通用学术论文规范 (`general_academic_v1`)**，所有规则模板与参数均持久化于 PostgreSQL 18，支持按模板切换、开关单条规则、调整级别与参数，并支持基于已解析快照免重解析重检。
 
 ---
 
@@ -233,44 +233,41 @@
 
 ---
 
-## 5. 内置规则模板（严格对齐福建师范大学 2019 规范）
+## 5. 内置规则模板（对齐北京大学规范）
 
-所有福师大规则默认 **`severity = "error"`**（用户明确要求判 `error`），并支持在数据库与前端随时按需切换 `enabled` 或 `severity`。
+除 `PAGE_MARGINS` 与 `LINE_SPACING_MIN` 默认 `warning` 外，其余规则默认 `severity = "error"`，均支持在数据库与前端随时切换 `enabled` 或 `severity`。细则与现行模板以北大研究生院官网最新版（`grs.pku.edu.cn`）为准。
 
-### 5.1 模板 1：`fjnu_master_2019`（默认，福建师范大学硕士学位论文规范）
+### 5.1 模板 1：`pku_master_2026`（默认，北京大学硕士学位论文规范）
 | `rule_code` | 类别 | 检查内容与关键参数 | `applies_to` |
 | :--- | :--- | :--- | :--- |
 | `FILE_NAME_PATTERN` | `file` | 文件名符合 `学号_姓名`（正则 `^\d+_.+\.(docx\|pdf)$`） | `both` |
 | `PDF_NOT_IMAGE_ONLY` | `file` | PDF 正文不得为纯图片转换（必须含可选中文本层） | `pdf` |
-| `PAGE_SIZE_A4` | `page` | 纸张尺寸 A4（`210×297mm`，容差 `±2.5mm`） | `both` |
-| `PAGE_MARGINS` | `page` | 上 `30mm`、下 `30mm`、左 `29mm`、右 `28mm`（docx 容差 `±1.5mm`；pdf 估算容差 `±5mm`） | `both` |
-| `LINE_SPACING_MIN` | `page` | 行距最小值 `22pt`（docx 精确校验 `>= 21.5pt`；pdf 基于基线间距校验） | `both` |
-| `HEADER_FORMAT` | `header_footer` | 奇偶页不同页眉：单数页为章及标题，双数页匹配 `福建师范大学.+硕士学位论文`；5号宋体 (`10.5pt`)、居中、距边界 `15mm`（docx 精确；pdf 校验奇偶文本与字号） | `both` |
-| `HEADER_DOUBLE_BORDER` | `header_footer` | 页眉下方双横线，硕士线粗 `0.5pt`（容差 `±0.25pt`，仅 docx OOXML 精确检测） | `docx` |
+| `PAGE_SIZE_A4` | `page` | 排版纸张 A4（`210×297mm`，容差 `±2.5mm`）；装订裁切后 `285×205mm` 列人工复核 | `both` |
+| `PAGE_MARGINS` | `page` | 上 `30mm`、下 `25mm`、左 `26mm`、右 `26mm`（`PKU-guide §1.11`，docx 容差 `±1.5mm`；pdf 估算容差 `±5mm`） | `both` |
+| `LINE_SPACING_MIN` | `page` | 行距最小值 `20pt`（`PKU-guide §1.7.2`，docx 精确校验 `>= 19.5pt`；pdf 基于基线间距校验） | `both` |
+| `HEADER_FORMAT` | `header_footer` | 奇偶页不同页眉：单数页为章/内容标题，双数页匹配 `北京大学(?:.+)?硕士学位论文`；5号宋体 (`10.5pt`)、居中、距边界 `20mm` | `both` |
+| `HEADER_DOUBLE_BORDER` | `header_footer` | 页眉下横线：单横线，线粗 `0.75pt`（容差 `±0.25pt`，仅 docx OOXML 精确检测，`PKU-guide §1.11`） | `docx` |
 | `PAGE_NUMBER_STYLE` | `header_footer` | 页码居中于底部；摘要与目录为罗马数字，绪论/正文/结论/附录/参考文献为阿拉伯数字 | `both` |
-| `REQUIRED_SECTIONS` | `structure` | 必须包含：封面、独创性和使用授权声明、学位论文答辩签名表、中文摘要、英文摘要、目录、绪论、正文、结论、参考文献、攻读学位期间科研成果、致谢、个人简历（附录可选） | `both` |
-| `SECTION_ORDER` | `structure` | 已出现各模块严格遵守规范先后顺序（若存在附录，须位于结论与参考文献之间） | `both` |
-| `COVER_ELEMENTS` | `cover` | 封面须含学校编号 `10394`、图书分类号、中英文题目、作者姓名、专业、导师、学号等关键要素；中文题目二号黑体 (`22pt`) 且 ≤ 20 汉字 | `both` |
-| `DECLARATION_TYPOGRAPHY` | `typography` | 独创性和使用授权声明：标题小二号黑体加粗居中 (`18pt`)，正文四号宋体 (`14pt`) | `both` |
-| `ABSTRACT_CN_TYPOGRAPHY` | `typography` | 中文摘要：标题小二号宋体加粗居中 (`18pt`)，正文及关键词小四号宋体 (`12pt`) | `both` |
-| `ABSTRACT_EN_TYPOGRAPHY` | `typography` | 英文摘要 (`Abstract`)：标题小二号 Times New Roman 加粗居中 (`18pt`)，正文及 Keywords 小四号 Times New Roman (`12pt`) | `both` |
-| `TOC_TYPOGRAPHY` | `typography` | 目录：标题小二号宋体加粗居中 (`18pt`)，条目小四号宋体加粗 (`12pt`)，页码小四号 TNR 加粗 (`12pt`) | `docx` |
-| `HEADING_TYPOGRAPHY` | `typography` | 绪论/章/结论/附录/参考文献/科研成果/致谢/简历标题：小二号宋体加粗居中 (`18pt`)；节标题：小三号宋体加粗居中 (`15pt`)；条标题：四号宋体加粗 (`14pt`)；款标题：小四号宋体加粗 (`12pt`) | `both` |
+| `REQUIRED_SECTIONS` | `structure` | 必须包含：封面、中文摘要、英文摘要、目录、绪论、正文、结论、参考文献、致谢、原创性声明和授权使用说明（附录、科研成果、个人简历可选） | `both` |
+| `SECTION_ORDER` | `structure` | 已出现各模块严格遵守 `PKU-2026 p.49–50` 先后顺序，原创性声明位于文末 | `both` |
+| `COVER_ELEMENTS` | `cover` | 封面须含中文题目、作者姓名、专业、导师、学号；中文题目一号黑体 (`26pt`) 且 ≤ 20 汉字（`PKU-2026 p.49`, `PKU-guide §1.1`） | `both` |
+| `DECLARATION_TYPOGRAPHY` | `typography` | 原创性声明和授权使用说明：标题三号黑体居中 (`16pt`)，正文小四号宋体 (`12pt`) | `both` |
+| `ABSTRACT_CN_TYPOGRAPHY` | `typography` | 中文摘要：标题三号黑体居中 (`16pt`)，正文及关键词小四号宋体 (`12pt`) | `both` |
+| `ABSTRACT_EN_TYPOGRAPHY` | `typography` | 英文摘要 (`ABSTRACT`)：标题小四号 Arial 居中 (`12pt`)，正文及 `KEY WORDS` 小四号 Times New Roman (`12pt`) | `both` |
+| `TOC_TYPOGRAPHY` | `typography` | 目录：标题三号黑体居中 (`16pt`)，条目小四号宋体 (`12pt`)，页码小四号 TNR (`12pt`) | `docx` |
+| `HEADING_TYPOGRAPHY` | `typography` | 章及平级标题三号黑体居中 (`16pt`)；一级节四号 (`14pt`)、二级节 `13pt`、三级节小四号 (`12pt`) 黑体居左 | `both` |
 | `BODY_TYPOGRAPHY` | `typography` | 正文、绪论、结论及附后各部分正文：小四号宋体 (`12pt`) | `both` |
-| `ABSTRACT_CONTENT_RULES` | `abstract` | 中文摘要 ≥ `500` 汉字，不出现参考文献序号 `[1]`；关键词 `3–5` 个、`；` 分隔、总汉字数 ≤ `15` | `both` |
-| `WORD_COUNT_REQUIREMENTS` | `abstract` | 硕士正文总汉字数 ≥ `30000`，绪论字数 `3000–5000` | `both` |
+| `ABSTRACT_CONTENT_RULES` | `abstract` | 中文摘要 ≤ `3000` 字（`PKU-2026 p.49`），不出现参考文献序号 `[1]`；关键词 `3–5` 个、`，` 分隔（建议篇幅不作否决） | `both` |
+| `WORD_COUNT_REQUIREMENTS` | `abstract` | 默认不设全校统一字数硬下限，可按院系要求自定义 | `both` |
 | `FIGURE_TABLE_CAPTION` | `figure_table` | 图、表采用阿拉伯数字连续或分章编号；图题位于图下方居中，表题位于表上方居中 | `both` |
-| `REFERENCE_GBT7714` | `reference` | 参考文献按 `[1][2]...` 顺序连续编号；符合 GB/T 7714-2015 文献类型标识码（`M/C/G/N/J/D/R/S/P/DB/CP/EB/A/CM/DS/Z` 及 `/OL`, `/CD`, `/MT`, `/DK`）；电子文献须含检索日期与网址 | `both` |
+| `REFERENCE_GBT7714` | `reference` | 参考文献集中列于正文后，默认按顺序编码制检查；学科采用著者-出版年制等体例时人工确认 | `both` |
 
-### 5.2 模板 2：`fjnu_doctor_2019`（福建师范大学博士学位论文规范）
-复用全部 21 条规则代码，仅参数不同：
-- `HEADER_FORMAT`：双数页匹配 `福建师范大学.+博士学位论文`
-- `HEADER_DOUBLE_BORDER`：线粗 `1.5pt`
-- `ABSTRACT_CONTENT_RULES`：中文摘要 ≥ `800` 汉字
-- `WORD_COUNT_REQUIREMENTS`：正文总汉字数 ≥ `50000`，绪论 ≤ `10000`
+### 5.2 模板 2：`pku_doctor_2026`（北京大学博士学位论文规范）
+复用全部 21 条规则代码，差异参数：
+- `HEADER_FORMAT`：双数页匹配 `北京大学(?:.+)?博士学位论文`
 
 ### 5.3 模板 3：`general_academic_v1`（通用中文学术论文基础规范）
-用于非福师大论文的通用检查：A4 纸张、基础页边距、非扫描件 PDF、必备基础结构（标题/摘要/关键词/正文/参考文献）、正文字号一致性、参考文献连续编号与类型标识。
+用于通用中文学术论文检查：A4 纸张、基础页边距、非扫描件 PDF、必备基础结构（标题/摘要/关键词/正文/参考文献）、正文字号一致性、参考文献连续编号与类型标识。
 
 ### 5.4 人工复核清单（`manual_checklist`，不触发自动 `FAIL`）
 展示在详情页底部供人工二次把关：
@@ -307,7 +304,7 @@
 
 ## 8. 轻量 Web 前端设计（React + Vite + TypeScript）
 核心围绕「快速上传 → 一眼分辨合格/有问题 → 点开看精准定位原因 → 灵活调规则重检」：
-1. **顶部工作栏**：系统标题、当前规则模板下拉选择器（默认「福建师范大学硕士学位论文规范 2019」）、**「规则配置」**抽屉按钮（可查看每条规范参数、实时开关规则或调整 `error/warning`）。
+1. **顶部工作栏**：系统标题、当前规则模板下拉选择器（默认「北京大学硕士学位论文规范 2026」）、**「规则配置」**抽屉按钮（可查看每条规范参数、实时开关规则或调整 `error/warning`）。
 2. **批量上传区**：支持拖拽/多选 `.docx` 与 `.pdf` 文件，一键开始检测（展示解析与检测进度）。
 3. **结果总览与筛选**：
    - 4 个指标卡：总论文数、格式没问题（`PASS`，绿色）、格式有问题（`FAIL`，红色）、解析异常（`ERROR`，琥珀色）。
@@ -323,6 +320,6 @@
 
 ## 9. 里程碑拆分（Codex 调度计划）
 - **M1（基础设施与数据层）**：`docker-compose.yml`、Python `uv` 项目配置、PostgreSQL 18 SQLAlchemy 模型、Alembic 初始迁移（含触发器、索引、分析视图）、3 套规则模板种子数据、FastAPI 骨架与 `/health`。
-- **M2（核心解析器与规则引擎）**：`.docx` 与 `.pdf` 解析器（产出统一 `DocumentIR`）、21 条数据驱动规则引擎、合成测试样本生成器（生成 100% 合规及逐项违规的福师大 `.docx`/`.pdf` 样本）+ `pytest` 单元测试全部通过。
+- **M2（核心解析器与规则引擎）**：`.docx` 与 `.pdf` 解析器（产出统一 `DocumentIR`）、21 条数据驱动规则引擎、合成测试样本生成器（生成 100% 合规及逐项违规的 `.docx`/`.pdf` 样本）+ `pytest` 单元测试全部通过。
 - **M3（业务服务与 REST API）**：完整 API 接口（规则模板管理、批量上传检测、批次查询、单篇详情、免重解析重检、统计视图接口）+ 集成测试全通过。
 - **M4（React 前端与端到端联调）**：轻量简洁的 React + Vite + Tailwind UI、连接真实后端、启动前后端及 Docker PG 18 做全流程端到端验证。

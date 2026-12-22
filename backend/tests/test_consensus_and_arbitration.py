@@ -631,21 +631,21 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
 
 
 def test_pdf_parser_echarts_and_edge_cases():
-    """PR-10@v1: synthetic caption disambiguation + 4 real-PDF edge cases (刘紫玲 p.55, 谢琳璇 p.32, 陈诚 p.33, 吴立钊 p.10)."""
+    """PR-10@v1: synthetic caption disambiguation + 4 real-PDF edge cases (sample_echarts p.55, sample_stat p.32, sample_table p.33, sample_fl p.10)."""
     # Always-on unit assertions (even in CI without real PDFs)
-    assert caption_parts("表现、领导力和团队参与等多个方面。", pdf=True) is None
-    assert caption_parts("表现、领导力和团队参与等多个方面。", pdf=False) is None
-    assert caption_parts("图5-7 即可创建站点。", pdf=True) is None
-    assert caption_parts("表3-1 访谈提纲问题设置（节选）", pdf=True) == ("table", "3-1")
-    assert caption_parts("图5-7 网站域名配置", pdf=True) == ("figure", "5-7")
+    assert caption_parts("表达、协作力和时间安排等多个方面。", pdf=True) is None
+    assert caption_parts("表达、协作力和时间安排等多个方面。", pdf=False) is None
+    assert caption_parts("图5-7 即可完成配置。", pdf=True) is None
+    assert caption_parts("表3-1 问卷题目内容示例（节选）", pdf=True) == ("table", "3-1")
+    assert caption_parts("图5-7 系统参数配置", pdf=True) == ("figure", "5-7")
     assert caption_parts("表A 附录数据", pdf=False) == ("table", "A")
 
     require_real = os.getenv("TEST_REQUIRE_REAL_PDFS") == "1"
     targets = {
-        "liuziling": REAL_PDF_DIR / "基于ECharts的海洋数据可视化平台设计_刘紫玲.pdf",
-        "xielinxuan": REAL_PDF_DIR / "教练员服务型领导行为对大学生运动员投入的影响研究——CAR与训练比赛满意感的链式中介作用_谢琳璇.pdf",
-        "chencheng": REAL_PDF_DIR / "政务服务创新消解行政负担的作用机制研究——以福建省“税悦工作室”创新项目为例_陈诚.pdf",
-        "wulizhao": REAL_PDF_DIR / "数据异质与设备异构下的可信联邦学习方法研究_吴立钊.pdf",
+        "echarts": REAL_PDF_DIR / "sample_echarts.pdf",
+        "stat": REAL_PDF_DIR / "sample_stat.pdf",
+        "table": REAL_PDF_DIR / "sample_table.pdf",
+        "fl": REAL_PDF_DIR / "sample_fl.pdf",
     }
     missing = [str(p) for p in targets.values() if not p.is_file()]
     if missing:
@@ -653,36 +653,36 @@ def test_pdf_parser_echarts_and_edge_cases():
             pytest.fail(f"TEST_REQUIRE_REAL_PDFS=1 but real PDF samples missing: {missing}")
         pytest.skip(f"Real PDF samples not present in CI workspace: {missing}")
 
-    # 1. 刘紫玲.pdf (ECharts): p.55 prose continuation no longer misclassified; 100% figure-caption pairing
-    ir_lzl = parse_pdf(targets["liuziling"])
-    figs_lzl = [ft for ft in ir_lzl.figures_tables if ft.kind == "figure"]
-    orphan_figs_lzl = [ft for ft in figs_lzl if ft.object_bbox is None]
-    p55_caps = [par.text for par in ir_lzl.paragraphs if par.page_no == 55 and par.role == "figure_caption"]
-    assert len(figs_lzl) == 56
-    assert len(orphan_figs_lzl) == 0
-    assert all("即可创建站点" not in c for c in p55_caps)
-    assert any("图5-7" in c and "网站域名配置" in c for c in p55_caps)
+    # 1. sample_echarts.pdf (ECharts): p.55 prose continuation no longer misclassified; 100% figure-caption pairing
+    ir_echarts = parse_pdf(targets["echarts"])
+    figs_echarts = [ft for ft in ir_echarts.figures_tables if ft.kind == "figure"]
+    orphan_figs_echarts = [ft for ft in figs_echarts if ft.object_bbox is None]
+    p55_caps = [par.text for par in ir_echarts.paragraphs if par.page_no == 55 and par.role == "figure_caption"]
+    assert len(figs_echarts) == 56
+    assert len(orphan_figs_echarts) == 0
+    assert all("即可完成配置" not in c for c in p55_caps)
+    assert any("图5-7" in c and "系统参数配置" in c for c in p55_caps)
 
-    # 2. 谢琳璇.pdf p.32: prose starting with ^表 is not misclassified as table_caption
-    ir_xlx = parse_pdf(targets["xielinxuan"])
-    p32_tbl_caps = [par.text for par in ir_xlx.paragraphs if par.page_no == 32 and par.role == "table_caption"]
-    assert not any("表现、领导力" in c for c in p32_tbl_caps)
+    # 2. sample_stat.pdf p.32: prose starting with ^表 is not misclassified as table_caption
+    ir_stat = parse_pdf(targets["stat"])
+    p32_tbl_caps = [par.text for par in ir_stat.paragraphs if par.page_no == 32 and par.role == "table_caption"]
+    assert not any("表达、协作力" in c for c in p32_tbl_caps)
 
-    # 3. 陈诚.pdf p.33: bottom-captioned three-line table captures bottom-most row 激励长效机制探讨
-    raw_cc = targets["chencheng"].read_bytes()
-    ir_cc = parse_pdf(targets["chencheng"])
-    rb_cc = extract_render_blocks(raw_cc, "pdf", ir_cc)
-    p33_in_tbl = [par.text for par in ir_cc.paragraphs if par.page_no == 33 and par.in_table]
-    assert any("激励长效机制探讨" in t for t in p33_in_tbl)
-    p33_rb_tbls = [b for b in rb_cc.blocks if b["page_no"] == 33 and b["kind"] == "table"]
+    # 3. sample_table.pdf p.33: bottom-captioned three-line table captures bottom-most row 第三类问题的示例
+    raw_table = targets["table"].read_bytes()
+    ir_table = parse_pdf(targets["table"])
+    rb_table = extract_render_blocks(raw_table, "pdf", ir_table)
+    p33_in_tbl = [par.text for par in ir_table.paragraphs if par.page_no == 33 and par.in_table]
+    assert any("第三类问题的示例" in t for t in p33_in_tbl)
+    p33_rb_tbls = [b for b in rb_table.blocks if b["page_no"] == 33 and b["kind"] == "table"]
     assert len(p33_rb_tbls) >= 1
     rb_cells = " ".join(c.get("text", "") for r in p33_rb_tbls[0]["table"]["rows"] for c in r)
-    assert "激励长效机制探讨" in rb_cells
+    assert "第三类问题的示例" in rb_cells
 
-    # 4. 吴立钊.pdf p.10: flowchart top-row short label 模型聚合阶段： absorbed into in_figure (no body_text leak)
-    ir_wlz = parse_pdf(targets["wulizhao"])
+    # 4. sample_fl.pdf p.10: flowchart top-row short label 数据整理阶段： absorbed into in_figure (no body_text leak)
+    ir_fl = parse_pdf(targets["fl"])
     p10_body_leaks = [
-        par for par in ir_wlz.paragraphs
+        par for par in ir_fl.paragraphs
         if par.page_no == 10 and par.role == "body_text" and "模型聚合阶段" in par.text
     ]
     assert len(p10_body_leaks) == 0

@@ -44,9 +44,9 @@ from tests.test_s0_platform_core import API, _actors_and_tasks, _claim, _publish
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
 SAMPLE_DIR = Path(os.getenv("TEST_PDF_SAMPLE_DIR", str(ROOT / "input" / "pdf")))
-NUL_PDF = "数据异质与设备异构下的可信联邦学习方法研究_吴立钊.pdf"
-ECHARTS_PDF = "基于ECharts的海洋数据可视化平台设计_刘紫玲.pdf"
-STAT_PDF = "教练员服务型领导行为对大学生运动员投入的影响研究——CAR与训练比赛满意感的链式中介作用_谢琳璇.pdf"
+NUL_PDF = "sample_fl.pdf"
+ECHARTS_PDF = "sample_echarts.pdf"
+STAT_PDF = "sample_stat.pdf"
 
 
 def _missing_evidence(message):
