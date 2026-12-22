@@ -1,24 +1,27 @@
 """Render source PDF pages with a XeLaTeX annotation margin."""
 from bisect import bisect_right
 from collections import defaultdict
+from contextlib import contextmanager
+import fcntl
 from hashlib import sha256
 from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
+import time
 import unicodedata
 
 import pymupdf
 
 from app.config import settings
-from app.engine.utils import mm_to_pt, pt_to_mm
-from app.revisions.consolidator import select_pdf_annotations
-from app.schemas.revisions import AnchorLocation
+from app.parsers.utils import mm_to_pt, pt_to_mm
 
 _PAPER_MM = 297
 _SOURCE_MM = 210
 _CARD_LEFT = 215
 _CARD_GAP = 46
+_MAX_PER_PAGE = 8
+_MAX_NOTES = 240
 _CONTROL = {"Cc", "Cf", "Cs"}
 _ESCAPES = {
     "\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"\&",
@@ -28,6 +31,31 @@ _ESCAPES = {
 
 class ExportError(RuntimeError):
     pass
+
+
+class ExportBusyError(RuntimeError):
+    """Raised when the cross-worker compile lock cannot be acquired within timeout."""
+
+
+@contextmanager
+def acquire_compile_lock(timeout_seconds: float = 5.0):
+    """Cross-worker exclusive file lock ensuring at most 1 LibreOffice/XeLaTeX process at a time."""
+    lock_path = settings.revisions_dir.resolve() / "compile.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+b") as lock_file:
+        deadline = time.monotonic() + max(0.0, timeout_seconds)
+        while True:
+            try:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise ExportBusyError("当前正在生成其他批注文档，请稍后重试")
+                time.sleep(0.1)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
 
 
 def latex_escape(value):
@@ -126,35 +154,39 @@ class _TextIndex:
         return None
 
 
-def _locate(rulebook, pdf, paragraphs):
+def _locate(notes, pdf, paragraphs):
+    """Give every note a page, and a box when its text can be found there."""
     page_count = pdf.page_count
-    needs_lookup = any(a.bbox is None and (a.excerpt or a.paragraph_index is not None)
-                       for entry in rulebook for a in entry.representative_anchors)
-    index = _TextIndex(pdf) if needs_lookup else None
     by_index = {p.index: p for p in paragraphs}
+    index = None
     located = []
-    for entry in rulebook:
-        anchors = []
-        minimum_page = 1
-        for anchor in entry.representative_anchors:
-            page = anchor.page if anchor.page and 1 <= anchor.page <= page_count else None
-            if page and anchor.bbox:
-                anchors.append(anchor)
-                minimum_page = page
-                continue
-            paragraph = by_index.get(anchor.paragraph_index)
-            excerpt = (paragraph.text if paragraph else None) or anchor.excerpt
-            found = index.find(excerpt, page, minimum_page) if index and excerpt else None
+    for note in notes:
+        anchor = note.anchor
+        page = anchor.page if anchor.page and 1 <= anchor.page <= page_count else None
+        bbox = anchor.bbox if page else None
+        paragraph = by_index.get(anchor.paragraph_index)
+        excerpt = (paragraph.text if paragraph else None) or anchor.excerpt
+        if bbox is None and excerpt:
+            index = index or _TextIndex(pdf)
+            found = index.find(excerpt, page)
             if found:
-                minimum_page, bbox = found
-                anchors.append(anchor.model_copy(update={"page": minimum_page, "bbox": bbox}))
-            else:
-                anchors.append(anchor.model_copy(update={"page": page or minimum_page, "bbox": None}))
-        if not anchors:
-            anchors = [AnchorLocation(page=entry.affected_pages[0] if entry.affected_pages
-                                      and 1 <= entry.affected_pages[0] <= page_count else 1)]
-        located.append(entry.model_copy(update={"representative_anchors": anchors}))
+                page, bbox = found
+        located.append(note.model_copy(update={
+            "anchor": anchor.model_copy(update={"page": page or 1, "bbox": bbox}),
+        }))
     return located
+
+
+def select_notes(notes, *, max_per_page=_MAX_PER_PAGE, max_total=_MAX_NOTES):
+    """Bound the cards on each page. Unresolved opinions with a known position come first."""
+    rank = {"open": 0, "awaiting_review": 1, "closed": 2}
+    per_page = defaultdict(int)
+    selected = []
+    for note in sorted(notes, key=lambda n: (rank[n.status], n.anchor.bbox is None)):
+        if per_page[note.anchor.page] < max_per_page and len(selected) < max_total:
+            per_page[note.anchor.page] += 1
+            selected.append(note)
+    return selected
 
 
 def _picture_layout(rect):
@@ -163,11 +195,11 @@ def _picture_layout(rect):
     return scale, (_SOURCE_MM - width) / 2, (_PAPER_MM - height) / 2, width, height
 
 
-def _page_overlay(annotations, layout):
-    if not annotations:
+def _page_overlay(notes, layout):
+    if not notes:
         return ""
     scale, left, top, width, height = layout
-    count = len(annotations)
+    count = len(notes)
     if count <= 4:
         gap, min_h, font_cmd, title_limit, note_limit, inner_sep = _CARD_GAP, 19, r"\small", 32, 60, "2mm"
     elif count <= 6:
@@ -176,7 +208,7 @@ def _page_overlay(annotations, layout):
         gap, min_h, font_cmd, title_limit, note_limit, inner_sep = 30, 11, r"\scriptsize", 24, 46, "1.3mm"
 
     targets = []
-    for slot, item in enumerate(annotations):
+    for slot, item in enumerate(notes):
         bbox = item.anchor.bbox
         if bbox:
             x = left + min(width, max(0, pt_to_mm(bbox[2] * scale)))
@@ -191,22 +223,15 @@ def _page_overlay(annotations, layout):
         upper = _PAPER_MM - 14 - (count - 1 - i) * gap
         center = min(upper, max(last + gap, y))
         last = center
-        entry = item.entry
-        if entry.category == "student_question":
-            label, color = ("已解答", "green!55!black") if entry.status == "fixed" else ("学生提问", "violet!80!black")
-        elif entry.category == "manual_issue":
-            label, color = ("已处理", "green!55!black") if entry.status == "fixed" else ("导师批注", "teal!80!black")
-        elif entry.category == "discussion_comment":
-            label, color = ("协作讨论", "blue!75!black")
+        if item.author == "student":
+            label, color = ("已解答", "green!55!black") if item.status == "closed" else ("学生提问", "violet!80!black")
         else:
-            label, color = ("FIXED", "green!55!black") if entry.status == "fixed" else (
-                ("WARN", "orange!90!black") if entry.severity == "warning" else ("ERROR", "red!70!black")
-            )
+            label, color = ("已处理", "green!55!black") if item.status == "closed" else ("导师批注", "teal!80!black")
         cards.append(
             rf"\node[anchor=west,align=left,text width=71mm,minimum height={min_h}mm,inner sep={inner_sep},"
             rf"rounded corners=1.8mm,draw={color},fill=white,text=black,font={font_cmd}] "
             rf"at ({_CARD_LEFT},{center:.2f}) {{\textcolor{{{color}}}{{\textbf{{{label}}}}} "
-            + latex_escape(entry.rule_name[:title_limit]) + r"\\ " + latex_escape(entry.bubble_note[:note_limit]) + "};"
+            + latex_escape(item.title[:title_limit]) + r"\\ " + latex_escape(item.text[:note_limit]) + "};"
         )
         leaders.append(
             rf"\draw[-{{Stealth[length=1.8mm]}},semithick,{color}] "
@@ -217,28 +242,17 @@ def _page_overlay(annotations, layout):
             + "\n".join(leaders + cards) + r"\end{scope}\end{tikzpicture}")
 
 
-def _tex(pdf, rulebook, annotations, file_name, page_mode):
+def _tex(pdf, notes, selected, file_name, page_mode):
     by_page = defaultdict(list)
-    for item in annotations:
+    for item in selected:
         by_page[item.anchor.page].append(item)
     source_pages = sorted(by_page) if page_mode == "issues_only" else range(1, pdf.page_count + 1)
-    human_categories = {"manual_issue", "student_question", "discussion_comment"}
-    auto_entries = [entry for entry in rulebook if entry.category not in human_categories]
-    mentor_entries = [entry for entry in rulebook if entry.category == "manual_issue"]
-    student_entries = [entry for entry in rulebook if entry.category == "student_question"]
-    comment_entries = [entry for entry in rulebook if entry.category == "discussion_comment"]
-
-    open_count = sum(entry.total_count for entry in auto_entries if entry.status == "open")
-    fixed_count = sum(entry.original_count for entry in auto_entries if entry.status == "fixed")
+    mentor_notes = [note for note in notes if note.author == "mentor"]
+    student_notes = [note for note in notes if note.author == "student"]
     summary_line = (
-        f"原文 {pdf.page_count} 页，附录 {len(source_pages)} 页，标注 {len(annotations)} 处。"
-        f"自动检测待处理 {open_count} 条，已修复 {fixed_count} 条。"
+        f"原文 {pdf.page_count} 页，附录 {len(source_pages)} 页，标注 {len(selected)} 处。"
+        f"导师批注 {len(mentor_notes)} 条，学生提问 {len(student_notes)} 条。"
     )
-    if mentor_entries or student_entries or comment_entries:
-        summary_line += (
-            f" 导师批注 {len(mentor_entries)} 条，学生提问 {len(student_entries)} 条"
-            + (f"，协作讨论 {len(comment_entries)} 条。" if comment_entries else "。")
-        )
     text = [
         r"\documentclass[11pt]{article}",
         r"\usepackage[paperwidth=297mm,paperheight=297mm,margin=18mm]{geometry}",
@@ -253,27 +267,17 @@ def _tex(pdf, rulebook, annotations, file_name, page_mode):
         r"{\Large " + latex_escape(file_name[:190]) + r"}\par\vspace{4mm}",
         summary_line + r"\par\vspace{6mm}",
     ]
-    if mentor_entries or student_entries or comment_entries:
+    if notes:
         text.append(r"{\large\textbf{人工批注与师生问答摘要}}\par\vspace{2mm}")
-        for entry in (mentor_entries + student_entries + comment_entries)[:12]:
-            tag = "导师批注" if entry.category == "manual_issue" else (
-                "学生提问" if entry.category == "student_question" else "协作讨论"
-            )
-            page_hint = f"（P{entry.affected_pages[0]}）" if entry.affected_pages else ""
+        for note in (mentor_notes + student_notes)[:12]:
+            tag = "导师批注" if note.author == "mentor" else "学生提问"
             text.append(
-                r"\textbf{[" + tag + "] " + latex_escape(entry.rule_name[:42]) + page_hint + r"}："
-                + latex_escape(entry.bubble_note[:70]) + r"\par"
+                r"\textbf{[" + tag + "] " + latex_escape(note.title[:42]) + f"（P{note.anchor.page}）" + r"}："
+                + latex_escape(note.text[:70]) + r"\par"
             )
         text.append(r"\vspace{4mm}")
-    grouped = defaultdict(lambda: [0, 0])
-    for entry in auto_entries:
-        stats = grouped[entry.rule_name]
-        stats[0] += entry.total_count
-        stats[1] += entry.original_count
-    for name, (current, before) in list(grouped.items())[:22]:
-        text.append(r"\textbf{" + latex_escape(name[:60]) + rf"}}\quad 原 {before} 条，现 {current} 条。\par")
-    if not grouped and not (mentor_entries or student_entries or comment_entries):
-        text.append(r"当前检测没有违规记录。\par")
+    else:
+        text.append(r"当前版本没有批注或提问。\par")
     text.append(r"\clearpage")
     for page in source_pages:
         rect = pdf[page - 1].rect
@@ -289,8 +293,7 @@ def _tex(pdf, rulebook, annotations, file_name, page_mode):
     return "\n".join(text), len(source_pages) + 1
 
 
-def compile_annotated_pdf(source_pdf, output_path, rulebook, *, file_name,
-                          page_mode="issues_only", paragraphs=(), dense=False):
+def compile_annotated_pdf(source_pdf, output_path, notes, *, file_name, page_mode="issues_only", paragraphs=()):
     if page_mode not in {"issues_only", "full"}:
         raise ValueError("不支持的 PDF 导出模式。")
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -305,18 +308,14 @@ def compile_annotated_pdf(source_pdf, output_path, rulebook, *, file_name,
                 pdf[page_index].draw_rect((0, 0, 1, 1), color=None, fill=(1, 1, 1), fill_opacity=0)
             if blank:
                 pdf.saveIncr()
-            located = _locate(rulebook, pdf, paragraphs)
-            annotations = (
-                select_pdf_annotations(located, max_per_page=8, max_total=240)
-                if dense
-                else select_pdf_annotations(located)
-            )
-            template, expected = _tex(pdf, located, annotations, file_name, page_mode)
+            located = _locate(notes, pdf, paragraphs)
+            selected = select_notes(located)
+            template, expected = _tex(pdf, located, selected, file_name, page_mode)
         (working / "annotation.tex").write_text(template, encoding="utf-8")
         command = [settings.xelatex_bin, "-interaction=nonstopmode", "-halt-on-error",
                    "-no-shell-escape", "annotation.tex"]
         _execute(command, working, "XeLaTeX", 120)
-        if annotations:
+        if selected:
             # TikZ resolves remembered page coordinates from the previous pass.
             _execute(command, working, "XeLaTeX", 120)
         compiled = working / "annotation.pdf"

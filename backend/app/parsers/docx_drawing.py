@@ -10,8 +10,8 @@ from docx.shared import Inches
 from lxml.etree import QName
 import pymupdf as fitz
 
-from app.engine.subsystem import _pdf_parse_lock
-from app.revisions.latex_annotator import convert_docx_to_pdf, ExportError
+from app.parsers.base import pdf_lock
+from app.parsers.latex_annotator import convert_docx_to_pdf, ExportError
 
 _REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 
@@ -111,7 +111,7 @@ def render_drawings(source, requests):
             path = Path(tmp) / "drawings.docx"
             target.save(path)
             rendered = convert_docx_to_pdf(path, Path(tmp))
-            with _pdf_parse_lock, fitz.open(rendered) as pdf:
+            with pdf_lock, fitz.open(rendered) as pdf:
                 if len(pdf) != len(keys):
                     return {}  # Never assign a crop from an ambiguous page.
                 for page, key in zip(pdf, keys):

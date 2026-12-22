@@ -61,7 +61,7 @@ def materials(task_id: UUID, actor: Actor, db: Database):
     return {
         "task": summary,
         "snapshot": {key: getattr(spec, key) for key in (
-            "id", "version", "name", "sha256", "manual_checklist", "rules_payload",
+            "id", "version", "name", "sha256", "manual_checklist",
         )} if spec else None,
         "templates": [item for item in entries if item["kind"] == "template"],
         "advice": [item for item in entries if item["kind"] == "advice"],

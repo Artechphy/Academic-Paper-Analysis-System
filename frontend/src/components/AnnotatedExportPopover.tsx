@@ -11,7 +11,6 @@ interface AnnotatedExportPopoverProps {
     id: string;
     version_no: number;
     file_name: string;
-    run_id?: string | null;
   }) => void;
 }
 
@@ -48,7 +47,7 @@ export function AnnotatedExportPopover({
       <div id={popoverId} popover="auto" className="export-popover-panel">
         <div className="export-popover-title">导出 v{versionDetail.version_no} 批注版 PDF</div>
         <p className="export-popover-desc">
-          汇总自动格式检测、导师批注与学生提问，按需后台单并发排版生成。
+          把导师批注与学生提问画在论文页边，在后台排队生成。
         </p>
         <div className="annotated-mode-group" role="group" aria-label="批注版导出范围">
           <button
@@ -80,7 +79,6 @@ export function AnnotatedExportPopover({
               id: versionDetail.id,
               version_no: versionDetail.version_no,
               file_name: versionDetail.file_name,
-              run_id: versionDetail.run_id,
             })
           }
         >

@@ -9,7 +9,7 @@ from docx.shared import Pt
 import pymupdf
 import pytest
 
-from app.engine.utils import (
+from app.parsers.utils import (
     chapter_number, chinese_size_to_pt, count_chinese_chars, normalize_font_name, page_number_format,
 )
 from app.parsers.base import CAPABILITIES, ParseError, cover_elements, parse_document

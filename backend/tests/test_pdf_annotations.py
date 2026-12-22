@@ -34,7 +34,6 @@ def _setup_workspace_with_pdf_and_docx(client, db_sessions, tmp_path):
     pdf_ver = _upload(client, student, workspace, pdf_path.name, pdf_bytes)
     pdf_detail = _analysis(client, student, workspace, pdf_ver)
     assert pdf_detail["analysis_status"] == "completed"
-    pdf_issues_after_upload = _json(client.get(f"{API}/workspaces/{workspace['id']}/issues", headers=student))
 
     docx_path = make_pku_docx(tmp_path / "草稿_张明.docx")
     docx_bytes = docx_path.read_bytes()
@@ -47,7 +46,6 @@ def _setup_workspace_with_pdf_and_docx(client, db_sessions, tmp_path):
         "pdf_ver": pdf_ver["version_id"],
         "pdf_detail": pdf_detail,
         "pdf_bytes": pdf_bytes,
-        "pdf_issues_after_upload": pdf_issues_after_upload,
         "docx_ver": docx_ver["version_id"],
         "docx_detail": docx_detail,
         "sec": sec,
@@ -191,34 +189,23 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
         assert 0.0 <= nb["y0"] < nb["y1"] <= 1.0
         assert isinstance(b["bbox"], list) and len(b["bbox"]) == 4
 
-    # 2. Automatic PDF issues expose normalized_bbox when geometry exists
-    auto_issues = [i for i in ctx["pdf_issues_after_upload"] if i["source"] == "auto"]
-    pdf_auto_with_box = [i for i in auto_issues if i["anchor"].get("normalized_bbox")]
-    assert pdf_auto_with_box, f"expected PDF auto issues to carry normalized_bbox, got {auto_issues}"
-    for item in pdf_auto_with_box:
-        nb = item["anchor"]["normalized_bbox"]
-        assert 0.0 <= nb["x0"] < nb["x1"] <= 1.0
-        assert 0.0 <= nb["y0"] < nb["y1"] <= 1.0
-
-    # 3. Backward-compatible paragraph manual issue (anchor_kind omitted)
+    # 2. Backward-compatible paragraph manual issue (anchor_kind omitted)
     first_para = pdf_detail["paragraphs"][0]
     para_issue = _json(client.post(issues_url, headers=ctx["mentor"], json={
         "version_id": ctx["pdf_ver"],
-        "run_id": pdf_detail["run_id"],
         "paragraph_index": first_para["index"],
         "category": "逻辑",
         "title": "段落论证补充",
         "body": "请在首段补充研究动机",
     }), 201)
-    assert para_issue["anchor"]["anchor_kind"] == "paragraph"
+    assert para_issue["anchor"]["anchor_kind"] == "paragraph" and "run_id" not in para_issue["anchor"]
     assert para_issue["anchor"]["paragraph_index"] == first_para["index"]
     assert para_issue["anchor"]["excerpt"] == first_para["text"][:120]
 
-    # 4. pdf_bbox manual issue on figure/blank region (paragraph_index=None) with quads
+    # 3. pdf_bbox manual issue on figure/blank region (paragraph_index=None) with quads
     bbox_issue = _json(client.post(issues_url, headers=ctx["mentor"], json={
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["pdf_ver"],
-        "run_id": pdf_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.12, "y0": 0.25, "x1": 0.88, "y1": 0.42},
         "quads": [[0.12, 0.25, 0.88, 0.31], [0.12, 0.34, 0.75, 0.42]],
@@ -235,11 +222,10 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
     assert bbox_issue["anchor"]["paragraph_index"] is None
     assert bbox_issue["anchor"]["excerpt"] == "图 1 架构图横轴单位缺失"
 
-    # 5. pdf_bbox manual issue with optional paragraph_index backfill
+    # 4. pdf_bbox manual issue with optional paragraph_index backfill
     linked_issue = _json(client.post(issues_url, headers=ctx["mentor"], json={
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["pdf_ver"],
-        "run_id": pdf_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.15, "y0": 0.10, "x1": 0.85, "y1": 0.20},
         "paragraph_index": first_para["index"],
@@ -254,15 +240,15 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
     # Verify DB persistence in issues & issue_events
     with db_sessions() as db:
         row = db.get(Issue, UUID(bbox_issue["id"]))
-        assert row is not None and row.anchor["anchor_kind"] == "pdf_bbox"
+        assert row is not None and row.anchor["anchor_kind"] == "pdf_bbox" and "run_id" not in row.anchor
         ev = db.query(IssueEvent).filter(IssueEvent.issue_id == row.id).one()
+        assert ev.run_id is None and ev.actor_id is not None
         assert ev.anchor["bbox"] == {"x0": 0.12, "y0": 0.25, "x1": 0.88, "y1": 0.42}
 
-    # 6. Student cannot create manual pdf_bbox issue -> 403
+    # 5. Student cannot create manual pdf_bbox issue -> 403
     _json(client.post(issues_url, headers=ctx["student"], json={
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["pdf_ver"],
-        "run_id": pdf_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
         "category": "其他",
@@ -270,12 +256,11 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
         "body": "不应成功",
     }), 403)
 
-    # 7. DOCX version: accepts pdf_bbox with coord_space="docx_preview_pdf" when preview PDF is ready,
+    # 6. DOCX version: accepts pdf_bbox with coord_space="docx_preview_pdf" when preview PDF is ready,
     # otherwise rejects with 409.
     docx_bbox_resp = client.post(issues_url, headers=ctx["mentor"], json={
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["docx_ver"],
-        "run_id": docx_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
         "category": "内容",
@@ -289,11 +274,10 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
     else:
         _json(docx_bbox_resp, 409)
 
-    # 8. Invalid pdf_bbox payloads -> 422
+    # 7. Invalid pdf_bbox payloads -> 422
     base_pdf_payload = {
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["pdf_ver"],
-        "run_id": pdf_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.2, "x1": 0.5, "y1": 0.4},
         "category": "内容",
@@ -345,7 +329,6 @@ def test_docx_graceful_fallback_without_libreoffice(s4_runtime, tmp_path, monkey
     _json(client.post(f"{API}/workspaces/{ws['id']}/questions", headers=student, json={
         "anchor_kind": "pdf_bbox",
         "version_id": up["version_id"],
-        "run_id": detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
         "category": "内容",

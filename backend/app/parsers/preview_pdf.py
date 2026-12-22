@@ -11,8 +11,7 @@ from uuid import uuid4
 import pymupdf
 
 from app.config import settings
-from app.modules.workspaces.annotated_export import ExportBusyError, acquire_compile_lock
-from app.revisions.latex_annotator import ExportError, _TextIndex, convert_docx_to_pdf
+from app.parsers.latex_annotator import ExportBusyError, ExportError, _TextIndex, acquire_compile_lock, convert_docx_to_pdf
 from app.schemas.ir import ParagraphIR
 
 logger = logging.getLogger(__name__)

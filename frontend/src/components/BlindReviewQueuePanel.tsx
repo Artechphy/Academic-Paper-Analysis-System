@@ -364,7 +364,7 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
               <div className="info-banner" role="status">
                 <ShieldCheck size={14} strokeWidth={1.65} />
                 <span>
-                  双盲保护已生效：已隐藏学生姓名、学号、班级、原导师与原始文件名，原件 PDF 已剥离文档作者与 XMP 元数据，仅展示固化正式交付自动检测摘要。
+                  双盲保护已生效：已隐藏学生姓名、学号、班级、原导师与原始文件名，原件 PDF 已剥离文档作者与 XMP 元数据，仅展示评审所需信息。
                 </span>
               </div>
 
@@ -397,14 +397,6 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
               )}
 
               <div className="prop-sheet">
-                <div className="prop-row">
-                  <span className="prop-key">固化自动检测</span>
-                  <span className="prop-val mono">
-                    {detail.auto_verdict === 'pass' ? '自动通过（辅助）' : '存在格式项（辅助）'} ·{' '}
-                    {detail.error_count} 错误 / {detail.warning_count} 警告
-                    {detail.auto_score !== null ? ` · ${detail.auto_score} 分` : ''}
-                  </span>
-                </div>
                 <div className="prop-row">
                   <span className="prop-key">交付原件</span>
                   <span className="prop-val mono">

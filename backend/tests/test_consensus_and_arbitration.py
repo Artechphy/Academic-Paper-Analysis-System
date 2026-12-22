@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db.models import GuidanceHistory, PaperWorkspace, ReviewRound, User
-from app.engine.render_blocks import extract_render_blocks
+from app.parsers.render_blocks import extract_render_blocks
 from app.modules.reviews.dashboard import EXPORT_COLUMNS
 from app.modules.workspaces.events import WorkspaceEventBroker
 from app.parsers.base import caption_parts

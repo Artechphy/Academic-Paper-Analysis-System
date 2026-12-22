@@ -34,20 +34,6 @@ export interface ImportMembersResult {
   errors: string[];
 }
 
-export interface RuleItem {
-  id: string;
-  rule_set_id: string;
-  rule_code: string;
-  category: string;
-  name: string;
-  description: string;
-  severity: 'error' | 'warning';
-  applies_to: 'docx' | 'pdf' | 'both';
-  params: Record<string, unknown>;
-  enabled: boolean;
-  sort_order: number;
-}
-
 export interface SpecTemplate {
   id: string;
   code: string;
@@ -57,14 +43,9 @@ export interface SpecTemplate {
   degree_level: DegreeLevel;
   is_default: boolean;
   is_active: boolean;
-  rule_count: number;
+  manual_checklist: string[];
   created_at: string;
   updated_at: string;
-}
-
-export interface SpecTemplateDetail extends SpecTemplate {
-  manual_checklist: string[];
-  rule_items: RuleItem[];
 }
 
 export interface SpecSnapshot {
@@ -75,8 +56,6 @@ export interface SpecSnapshot {
   name: string;
   degree_level: string;
   sha256: string;
-  rule_count: number;
-  rules_payload: RuleItem[];
   manual_checklist: string[];
   created_at: string;
 }
@@ -99,18 +78,6 @@ export interface PaperTask {
   published_at: string | null;
 }
 
-export interface RulebookEntry {
-  rule_code: string;
-  rule_name?: string;
-  category?: string;
-  tier?: string;
-  severity?: string;
-  status?: string;
-  total_count?: number;
-  affected_pages?: number[];
-  summary?: string;
-}
-
 export interface VersionSummary {
   id: string;
   version_no: number;
@@ -118,12 +85,7 @@ export interface VersionSummary {
   file_ext: 'docx' | 'pdf';
   spec_snapshot_id: string;
   analysis_status: 'pending' | 'running' | 'completed' | 'failed';
-  verdict: 'pass' | 'fail' | 'error' | null;
-  score: number | null;
-  error_count: number;
-  warning_count: number;
   parse_error: string | null;
-  rulebook_summary: RulebookEntry[];
   note: string | null;
   created_at: string;
 }
@@ -139,29 +101,10 @@ export interface WorkspaceSummary {
   reviewer_id: string | null;
   status: 'in_progress' | 'submitted' | 'revision_requested' | 'reviewed';
   active_spec_snapshot_id: string | null;
-  needs_rejudge?: boolean;
+  spec_changed: boolean;
   latest_version_no: number;
   latest_valid_version_id: string | null;
   versions: VersionSummary[];
-}
-
-export interface ViolationItem {
-  id: string;
-  rule_code: string;
-  category: string;
-  rule_name: string;
-  severity: 'error' | 'warning';
-  location: {
-    page?: number;
-    paragraph_index?: number;
-    section?: string;
-    excerpt?: string;
-    confidence?: 'exact' | 'heuristic' | 'low';
-    confidence_note?: string;
-  };
-  expected: string;
-  actual: string;
-  message: string;
 }
 
 export interface DocumentParagraph {
@@ -278,11 +221,6 @@ export interface RenderBlocksPage {
 }
 
 export interface VersionDetail extends VersionSummary {
-  run_id: string | null;
-  current_run_id: string | null;
-  upload_snapshot_id: string;
-  runs: { id: string; name: string; sha256: string; checked_at: string }[];
-  violations: ViolationItem[];
   paragraphs: DocumentParagraph[];
   ir_summary: {
     page_count?: number | null;
@@ -323,7 +261,7 @@ export interface TaskMaterials {
     submission_policy: SubmissionPolicy;
     rubric_config: {id: string; label: string; weight: number}[];
   };
-  snapshot: Pick<SpecSnapshot, 'id' | 'name' | 'version' | 'sha256' | 'manual_checklist' | 'rules_payload'> | null;
+  snapshot: Pick<SpecSnapshot, 'id' | 'name' | 'version' | 'sha256' | 'manual_checklist'> | null;
   templates: TaskMaterial[];
   advice: TaskMaterial[];
 }
@@ -333,13 +271,11 @@ export interface IssueAnchor {
   coord_space?: 'source_pdf' | 'docx_preview_pdf';
   authored_by_role?: 'student' | 'mentor';
   version_id: string;
-  run_id: string;
   paragraph_index?: number | null;
   page?: number | null;
   section?: string | null;
   excerpt?: string | null;
   bbox?: NormalizedBbox | number[] | null;
-  normalized_bbox?: NormalizedBbox | null;
   quads?: [number, number, number, number][];
 }
 
@@ -347,7 +283,6 @@ export type CreateIssuePayload =
   | {
       anchor_kind?: 'paragraph';
       version_id: string;
-      run_id: string;
       paragraph_index: number;
       category: string;
       title: string;
@@ -356,7 +291,6 @@ export type CreateIssuePayload =
   | {
       anchor_kind: 'pdf_bbox';
       version_id: string;
-      run_id: string;
       page: number;
       bbox: NormalizedBbox;
       quads?: [number, number, number, number][];
@@ -374,7 +308,6 @@ export type WorkspaceEventKind =
   | 'version_uploaded'
   | 'analysis_completed'
   | 'analysis_failed'
-  | 'rejudge_completed'
   | 'review_finalized';
 
 export interface WorkspaceRealtimeEvent {
@@ -398,25 +331,21 @@ export type RealtimeConnectionState = 'connecting' | 'live' | 'reconnecting' | '
 
 export interface WorkspaceIssue {
   id: string;
-  source: 'manual' | 'auto';
-  status: 'open' | 'awaiting_review' | 'pending_confirmation' | 'closed';
+  source: 'manual';
+  status: 'open' | 'awaiting_review' | 'closed';
   title: string;
   body: string;
   category: string;
-  rule_code: string | null;
-  remaining: number | null;
   anchor: IssueAnchor;
   events: {
     id: number;
     version_no: number;
     version_id: string;
-    run_id: string;
-    action: IssueAction | 'create' | 'update' | 'uncertain';
+    action: IssueAction | 'create';
     message: string;
     author: string;
     role?: string;
     created_at: string;
-    remaining: number | null;
     anchor: IssueAnchor;
   }[];
 }
@@ -427,11 +356,18 @@ export interface RubricDimension {
   weight: number;
 }
 
+export interface SubmissionIssue {
+  id: string;
+  title: string;
+  category: string;
+  status: WorkspaceIssue['status'];
+}
+
 export interface SubmissionSnapshot {
   version_id: string;
   version_no: number;
-  run_id: string;
   spec_snapshot_id: string;
+  uploaded_spec_snapshot_id: string;
   spec_version: string;
   spec_name: string;
   spec_sha256: string;
@@ -439,14 +375,8 @@ export interface SubmissionSnapshot {
   file_ext: 'docx' | 'pdf';
   file_size: number;
   file_sha256: string;
-  verdict: 'pass' | 'fail' | 'error';
-  score: number;
-  error_count: number;
-  warning_count: number;
-  auto_open: number;
   manual_open: number;
-  auto_issues: { id: string; rule_code: string | null; title: string; status: string; remaining: number | null }[];
-  manual_issues: { id: string; title: string; category: string; status: string }[];
+  manual_issues: SubmissionIssue[];
   rubric_config: RubricDimension[];
   submission_policy: SubmissionPolicy;
   is_overdue?: boolean;
@@ -459,22 +389,23 @@ export interface SubmissionSnapshot {
   } | null;
 }
 
+export interface SubmissionSpecChanges extends SpecUpgradeDiff {
+  summaries: string[];
+}
+
 export interface SubmissionPreview {
   version_id: string;
   version_no: number;
-  run_id: string;
   spec_snapshot_id: string;
+  uploaded_spec_snapshot_id: string;
+  spec_changes: SubmissionSpecChanges | null;
+  open_issues: SubmissionIssue[];
   spec_version: string;
   spec_name: string;
   file_name: string;
   file_ext: 'docx' | 'pdf';
   file_size: number;
   file_sha256: string;
-  verdict: 'pass' | 'fail' | 'error';
-  score: number;
-  error_count: number;
-  warning_count: number;
-  auto_open: number;
   manual_open: number;
   rubric_config: RubricDimension[];
   submission_policy: SubmissionPolicy;
@@ -501,7 +432,6 @@ export interface FormalSubmission {
   student_id: string;
   sequence: number;
   version_id: string;
-  run_id: string;
   spec_snapshot_id: string;
   confirmation: string;
   file_name: string;
@@ -603,18 +533,14 @@ export interface ReviewQueueDetail {
   previous_reviews: FinalReview[];
   previous_submissions: FormalSubmission[];
   issues_summary: {
-    auto_open: number;
-    auto_closed: number;
     manual_open: number;
     manual_closed: number;
     items: {
       id: string;
-      source: 'auto' | 'manual';
-      rule_code: string | null;
+      source: 'manual';
       title: string;
       category: string;
       status: string;
-      remaining: number | null;
       anchor: IssueAnchor;
     }[];
   };
@@ -664,9 +590,6 @@ export interface TaskDashboardRow {
   is_overdue: boolean;
   file_name: string | null;
   spec_version: string | null;
-  auto_verdict: 'pass' | 'fail' | 'error' | null;
-  auto_score: number | null;
-  error_count: number | null;
   manual_open: number | null;
   review_status: 'not_ready' | 'pending' | 'draft' | 'disputed' | 'reviewed';
   review_verdict: FinalVerdict | null;
@@ -707,12 +630,6 @@ export interface TaskDashboardResponse {
     submitted_count: number;
     not_submitted_count: number;
     overdue_count: number;
-    compliance: {
-      pass: number;
-      fail: number;
-      error: number;
-      unsubmitted: number;
-    };
     review_progress: {
       not_ready: number;
       pending: number;
@@ -748,22 +665,11 @@ export interface TaskDashboardResponse {
   rows: TaskDashboardRow[];
 }
 
-export interface SpecDiffChange {
-  rule_code: string;
-  rule_name: string;
-  changes: Record<string, { before: unknown; after: unknown }>;
-}
-
 export interface SpecUpgradeDiff {
-  previous_version: string;
-  new_version: string;
-  added: { rule_code: string; rule_name: string; severity?: string; enabled?: boolean }[];
-  removed: { rule_code: string; rule_name: string }[];
-  changed: SpecDiffChange[];
+  previous_version: string | null;
+  new_version: string | null;
   checklist_added: string[];
   checklist_removed: string[];
-  total_changes: number;
-  has_changes: boolean;
 }
 
 export interface SpecUpgradeRecord {
@@ -782,31 +688,9 @@ export interface SpecUpgradeRecord {
 
 export interface SpecUpgradeResponse {
   upgrade: SpecUpgradeRecord;
-  previous_snapshot: Omit<SpecSnapshot, 'rules_payload'>;
-  new_snapshot: Omit<SpecSnapshot, 'rules_payload'>;
+  previous_snapshot: SpecSnapshot;
+  new_snapshot: SpecSnapshot;
   diff: SpecUpgradeDiff;
-  pending_rejudge_count: number;
-}
-
-export interface BatchRejudgeResponse {
-  task_id: string;
-  spec_snapshot_id: string;
-  spec_version: string;
-  total_eligible: number;
-  rejudged_count: number;
-  skipped_count: number;
-  failed_count: number;
-  items: {
-    workspace_id: string;
-    student_name: string;
-    version_id: string;
-    version_no: number;
-    status: 'rejudged' | 'skipped' | 'failed';
-    run_id?: string;
-    verdict?: string;
-    error_count?: number;
-    error?: string;
-  }[];
 }
 
 export interface GraceGrant {
@@ -968,17 +852,6 @@ export interface BlindReviewItem {
   file_size: number;
   spec_version: string | null;
   spec_name: string | null;
-  auto_verdict: 'pass' | 'fail' | 'error' | null;
-  auto_score: number | null;
-  error_count: number;
-  warning_count: number;
-  auto_issues: {
-    id: string;
-    rule_code: string | null;
-    title: string;
-    status: string;
-    remaining: number | null;
-  }[];
   rubric_config: RubricDimension[];
   review_state: 'unstarted' | 'draft' | 'submitted';
   review: {

@@ -9,9 +9,9 @@ from sqlalchemy import select
 from app.db.models import Issue, IssueEvent, PaperVersion, User
 from app.modules.auth.router import Actor, Database, require_role
 from app.modules.issues.anchor import AnchorValidationError, validate_and_normalize_anchor
-from app.modules.issues.service import record_event
+from app.modules.issues.service import public_anchor, record_event
 from app.modules.workspaces.events import emit_workspace_event
-from app.modules.workspaces.preview_pdf import get_preview_pdf_page_count, has_preview_pdf
+from app.parsers.preview_pdf import get_preview_pdf_page_count, has_preview_pdf
 from app.modules.workspaces.router import _document_store, _version_for_actor, _workspace
 
 router = APIRouter(tags=["论文问题"])
@@ -20,7 +20,6 @@ router = APIRouter(tags=["论文问题"])
 class Basis(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     version_id: UUID
-    run_id: UUID
 
     @field_validator("*", mode="before")
     @classmethod
@@ -48,12 +47,12 @@ class Action(Basis):
 
 
 def _threads(db, workspace_id, issue_id=None):
-    query = select(Issue).where(Issue.workspace_id == workspace_id)
+    query = select(Issue).where(Issue.workspace_id == workspace_id, Issue.source == "manual")
     if issue_id:
         query = query.where(Issue.id == issue_id)
     threads = {i.id: {k: getattr(i, k) for k in (
-        "id", "source", "rule_code", "title", "body", "category", "status", "anchor", "remaining",
-    )} | {"events": []} for i in db.scalars(query.order_by(Issue.created_at.desc(), Issue.id))}
+        "id", "source", "title", "body", "category", "status",
+    )} | {"anchor": public_anchor(i.anchor), "events": []} for i in db.scalars(query.order_by(Issue.created_at.desc(), Issue.id))}
     if threads:
         events = (select(IssueEvent, PaperVersion.version_no, User.display_name, User.role)
                   .join(PaperVersion, IssueEvent.version_id == PaperVersion.id)
@@ -61,9 +60,9 @@ def _threads(db, workspace_id, issue_id=None):
                   .where(IssueEvent.issue_id.in_(threads)).order_by(IssueEvent.id))
         for e, number, name, role in db.execute(events):
             threads[e.issue_id]["events"].append({
-                "id": e.id, "version_no": number, "version_id": e.version_id, "run_id": e.run_id,
+                "id": e.id, "version_no": number, "version_id": e.version_id,
                 "action": e.action, "message": e.message, "author": name or "系统", "role": role or "system",
-                "status": e.status, "created_at": e.created_at, "remaining": e.remaining, "anchor": e.anchor,
+                "status": e.status, "created_at": e.created_at, "anchor": public_anchor(e.anchor),
             })
     return list(threads.values())
 
@@ -83,10 +82,8 @@ def list_issues(workspace_id: UUID, actor: Actor, db: Database):
 
 def _create_manual_thread(workspace_id: UUID, data: ManualIssue, request: Request, actor: Actor, db: Database):
     _workspace(db, workspace_id, actor, lock=True)
-    version, paper, run = _version_for_actor(workspace_id, data.version_id, actor, db)
-    if data.run_id != version.check_run_id:
-        raise HTTPException(409, "分析运行已变化，请刷新后再提交")
-    if version.analysis_status != "completed" or not run:
+    version, paper = _version_for_actor(workspace_id, data.version_id, actor, db)
+    if version.analysis_status != "completed":
         raise HTTPException(409, "请先选择解析完成的版本")
     if paper.ir_doc_id:
         with _document_store(request) as store:
@@ -103,7 +100,6 @@ def _create_manual_thread(workspace_id: UUID, data: ManualIssue, request: Reques
         anchor = validate_and_normalize_anchor(
             anchor_kind=data.anchor_kind,
             version_id=version.id,
-            run_id=run.id,
             file_ext=paper.file_ext,
             page_count=paper.page_count,
             paragraphs=paragraphs,
@@ -151,16 +147,12 @@ def create_student_question(workspace_id: UUID, data: ManualIssue, request: Requ
 def add_event(workspace_id: UUID, issue_id: UUID, data: Action, actor: Actor, db: Database):
     workspace = _workspace(db, workspace_id, actor, lock=True)
     issue = db.get(Issue, issue_id)
-    if not issue or issue.workspace_id != workspace_id:
+    if not issue or issue.workspace_id != workspace_id or issue.source != "manual":
         raise HTTPException(404, "问题不存在")
     action = data.action
     if action != "comment":
         require_role(actor, "student" if action == "request_review" else "mentor")
-        if issue.source != "manual":
-            raise HTTPException(409, "自动问题由复检更新")
-    version, _, _ = _version_for_actor(workspace_id, data.version_id, actor, db)
-    if data.run_id != version.check_run_id:
-        raise HTTPException(409, "分析运行已变化，请刷新后再提交")
+    version, _ = _version_for_actor(workspace_id, data.version_id, actor, db)
     if version.analysis_status != "completed":
         raise HTTPException(409, "所选版本尚未完成解析")
     if action == "comment":
@@ -178,7 +170,7 @@ def add_event(workspace_id: UUID, issue_id: UUID, data: Action, actor: Actor, db
         issue.status = "open"
     else:
         raise HTTPException(409, "问题状态已变化，请刷新")
-    record_event(db, issue, version, action, data.message, actor)
+    record_event(db, issue, version, action, data.message, actor=actor)
     emit_workspace_event(
         db,
         workspace_id=workspace_id,

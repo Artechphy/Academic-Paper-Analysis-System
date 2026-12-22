@@ -1,6 +1,5 @@
 import type {
   Account,
-  BatchRejudgeResponse,
   BlindConsensusSummary,
   BlindReviewItem,
   BlindReviewQueueResponse,
@@ -39,10 +38,8 @@ import type {
   PendingGuidance,
   RenderBlockKind,
   RenderBlocksPage,
-  RuleItem,
   SpecSnapshot,
   SpecTemplate,
-  SpecTemplateDetail,
   VersionDetail,
   WorkspaceSummary,
 } from '../types/v2';
@@ -160,9 +157,6 @@ export const apiV2 = {
   listSpecTemplates() {
     return request<SpecTemplate[]>('/spec-templates');
   },
-  getSpecTemplate(templateId: string) {
-    return request<SpecTemplateDetail>(`/spec-templates/${templateId}`);
-  },
   cloneSpecTemplate(payload: {
     code: string;
     version: string;
@@ -170,15 +164,9 @@ export const apiV2 = {
     degree_level: DegreeLevel;
     source_rule_set_id: string;
   }) {
-    return request<SpecTemplateDetail>('/spec-templates', {
+    return request<SpecTemplate>('/spec-templates', {
       method: 'POST',
       body: JSON.stringify(payload),
-    });
-  },
-  patchTemplateRule(templateId: string, ruleItemId: string, patch: Partial<Pick<RuleItem, 'enabled' | 'severity' | 'params'>>) {
-    return request<RuleItem>(`/spec-templates/${templateId}/rules/${ruleItemId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
     });
   },
   getSpecSnapshot(snapshotId: string) {
@@ -245,13 +233,10 @@ export const apiV2 = {
       body: form,
     });
   },
-  reanalyzeDocx(workspaceId: string, versionId: string) {
+  reanalyzeVersion(workspaceId: string, versionId: string) {
     return request<{ version_id: string; version_no: number }>(
       `/workspaces/${workspaceId}/versions/${versionId}/reanalyze`, { method: 'POST' },
     );
-  },
-  rejudgeVersion(workspaceId: string, versionId: string) {
-    return request<{ id: string }>(`/workspaces/${workspaceId}/versions/${versionId}/runs`, { method: 'POST' });
   },
   listIssues(workspaceId: string) {
     return request<WorkspaceIssue[]>(`/workspaces/${workspaceId}/issues`);
@@ -274,7 +259,6 @@ export const apiV2 = {
     versionId: string,
     options: {
       pageMode?: 'issues_only' | 'full';
-      runId?: string | null;
       signal?: AbortSignal;
       onStatus?: (status: 'queued' | 'running') => void;
     } = {},
@@ -309,9 +293,8 @@ export const apiV2 = {
         signal?.addEventListener('abort', onAbort, { once: true });
       });
 
-    const query = options.runId ? `?run_id=${encodeURIComponent(options.runId)}` : '';
     const baseUrl = `/api/v2/workspaces/${workspaceId}/versions/${versionId}/annotated-pdf`;
-    const response = await fetch(`${baseUrl}${query}`, {
+    const response = await fetch(baseUrl, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${getStoredToken()}`,
@@ -388,14 +371,13 @@ export const apiV2 = {
   workspaceEventsUrl(workspaceId: string) {
     return `/api/v2/workspaces/${workspaceId}/events/stream`;
   },
-  issueEvent(workspaceId: string, id: string, version_id: string, run_id: string, action: IssueAction, message: string) {
+  issueEvent(workspaceId: string, id: string, version_id: string, action: IssueAction, message: string) {
     return request<WorkspaceIssue>(`/workspaces/${workspaceId}/issues/${id}/events`, {
-      method: 'POST', body: JSON.stringify({ version_id, run_id, action, message }),
+      method: 'POST', body: JSON.stringify({ version_id, action, message }),
     });
   },
-  getVersion(workspaceId: string, versionId: string, runId?: string | null) {
-    const query = runId ? `?run_id=${encodeURIComponent(runId)}` : '';
-    return request<VersionDetail>(`/workspaces/${workspaceId}/versions/${versionId}${query}`);
+  getVersion(workspaceId: string, versionId: string) {
+    return request<VersionDetail>(`/workspaces/${workspaceId}/versions/${versionId}`);
   },
   listVersionBlocks(
     workspaceId: string,
@@ -541,7 +523,7 @@ export const apiV2 = {
     }
     return response.blob();
   },
-  // P3.1 Spec upgrades & batch IR rejudge
+  // Spec upgrades
   upgradeTaskSpec(
     taskId: string,
     payload: {
@@ -549,7 +531,7 @@ export const apiV2 = {
       summary: string;
       base?: 'current_snapshot' | 'template';
       source_rule_set_id?: string | null;
-      rule_overrides?: { rule_code: string; enabled?: boolean; severity?: 'error' | 'warning'; params?: Record<string, unknown> }[];
+      manual_checklist?: string[] | null;
     },
   ) {
     return request<SpecUpgradeResponse>(`/tasks/${taskId}/spec-upgrades`, {
@@ -559,9 +541,6 @@ export const apiV2 = {
   },
   listTaskSpecUpgrades(taskId: string) {
     return request<SpecUpgradeRecord[]>(`/tasks/${taskId}/spec-upgrades`);
-  },
-  batchRejudgeTask(taskId: string) {
-    return request<BatchRejudgeResponse>(`/tasks/${taskId}/rejudge`, { method: 'POST' });
   },
   // P3.2 Task lifecycle, grace grants, audit logs
   updateTaskLifecycle(

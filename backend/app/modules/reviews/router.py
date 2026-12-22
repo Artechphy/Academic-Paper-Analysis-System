@@ -12,13 +12,15 @@ from sqlalchemy import func, select
 
 from app.config import settings
 from app.db.models import (
-    CheckRun, FinalReview, FormalSubmission, Issue, Paper, PaperTask, PaperVersion,
-    ReviewAssignment, ReviewRound, SpecSnapshot, SubmissionGraceGrant, User,
+    FinalReview, FormalSubmission, Issue, Paper, PaperTask, PaperVersion,
+    ReviewAssignment, ReviewRound, SpecSnapshot, SubmissionGraceGrant, TaskSpecUpgrade, User,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
 from app.modules.reviews.blind import BLIND_SELF_CHECKLIST, active_blind_round_mode
 from app.modules.tasks.router import FIXED_RUBRIC, SubmissionPolicy
+from app.modules.tasks.upgrades import compute_spec_diff
 from app.modules.workspaces.router import _version_for_actor, _workspace
+from app.parsers.entry import can_open
 from app.services.paper_service import _store
 
 router = APIRouter(tags=["正式交付"])
@@ -50,7 +52,6 @@ def _submission_payload(item: FormalSubmission) -> dict:
         "student_id": item.student_id,
         "sequence": item.sequence,
         "version_id": item.version_id,
-        "run_id": item.run_id,
         "spec_snapshot_id": item.spec_snapshot_id,
         "confirmation": item.confirmation,
         "file_name": item.file_name,
@@ -79,7 +80,7 @@ def _active_grace_grant(db, task_id: UUID, student_id: UUID, ts: datetime) -> Su
     )
 
 
-def _ensure_submittable(db, workspace, task: PaperTask, version: PaperVersion, paper: Paper, run: CheckRun | None):
+def _ensure_submittable(db, workspace, task: PaperTask, version: PaperVersion, paper: Paper):
     if task.status not in {"published", "closed"}:
         raise HTTPException(409, "任务不在提交期")
     ts = now()
@@ -90,8 +91,8 @@ def _ensure_submittable(db, workspace, task: PaperTask, version: PaperVersion, p
         if grace_grant is None:
             raise HTTPException(409, "已超过提交截止时间")
         is_overdue = True
-    if version.is_void or version.analysis_status != "completed" or run is None:
-        raise HTTPException(409, "请先选择已完成分析的有效版本")
+    if version.is_void:
+        raise HTTPException(409, "该版本已作废，请选择其他版本")
     policy = _policy(task)
     if paper.file_ext not in policy["formats"]:
         raise HTTPException(409, "当前任务不支持提交该文件格式")
@@ -106,27 +107,46 @@ def _ensure_submittable(db, workspace, task: PaperTask, version: PaperVersion, p
     return policy, is_overdue, grace_grant
 
 
+def _read_original(paper: Paper) -> bytes:
+    """The original is checked on its own. Whether it has been parsed, or could be, does not matter here."""
+    try:
+        raw = Path(paper.storage_path).read_bytes()
+    except OSError as exc:
+        raise HTTPException(503, "论文原件暂不可用") from exc
+    if sha256(raw).hexdigest() != paper.sha256:
+        raise HTTPException(503, "论文原件校验失败")
+    if not can_open(raw, paper.file_ext):
+        raise HTTPException(409, "论文原件无法打开，请检查文件后重新上传")
+    return raw
+
+
+def _spec_changes(db, task: PaperTask, uploaded: SpecSnapshot, current: SpecSnapshot) -> dict | None:
+    if uploaded.id == current.id:
+        return None
+    # Walk back from the current specification to the one in force at upload.
+    summaries, cursor = [], current.id
+    upgrades = {row.new_snapshot_id: row for row in db.scalars(
+        select(TaskSpecUpgrade).where(TaskSpecUpgrade.task_id == task.id))}
+    while cursor != uploaded.id and cursor in upgrades:
+        summaries.append(upgrades[cursor].summary)
+        cursor = upgrades[cursor].previous_snapshot_id
+    return compute_spec_diff(uploaded, current) | {"summaries": summaries[::-1]}
+
+
 def _build_preview(
-    db, workspace, task: PaperTask, version: PaperVersion, paper: Paper, run: CheckRun,
+    db, workspace, task: PaperTask, version: PaperVersion, paper: Paper,
     policy: dict, *, is_overdue: bool = False, grace_grant: SubmissionGraceGrant | None = None,
 ) -> dict:
-    spec_id = run.spec_snapshot_id or version.spec_snapshot_id
-    spec = db.get(SpecSnapshot, spec_id)
-    if spec is None:
+    spec = db.get(SpecSnapshot, task.active_spec_snapshot_id) if task.active_spec_snapshot_id else None
+    uploaded_spec = db.get(SpecSnapshot, version.spec_snapshot_id)
+    if spec is None or uploaded_spec is None:
         raise HTTPException(409, "规范快照不可用")
-    issues = db.scalars(
-        select(Issue).where(Issue.workspace_id == workspace.id).order_by(Issue.source, Issue.created_at, Issue.id)
-    ).all()
-    auto_issues = [
-        {"id": str(i.id), "rule_code": i.rule_code, "title": i.title, "status": i.status, "remaining": i.remaining}
-        for i in issues if i.source == "auto"
-    ]
     manual_issues = [
         {"id": str(i.id), "title": i.title, "category": i.category, "status": i.status}
-        for i in issues if i.source == "manual"
+        for i in db.scalars(select(Issue).where(Issue.workspace_id == workspace.id, Issue.source == "manual")
+                            .order_by(Issue.created_at, Issue.id))
     ]
-    auto_open = sum(1 for i in auto_issues if i["status"] != "closed")
-    manual_open = sum(1 for i in manual_issues if i["status"] != "closed")
+    open_issues = [i for i in manual_issues if i["status"] != "closed"]
     rubric_config = _rubric(task)
     grace_info = None
     if grace_grant is not None:
@@ -141,8 +161,8 @@ def _build_preview(
     snapshot = {
         "version_id": str(version.id),
         "version_no": version.version_no,
-        "run_id": str(run.id),
         "spec_snapshot_id": str(spec.id),
+        "uploaded_spec_snapshot_id": str(uploaded_spec.id),
         "spec_version": spec.version,
         "spec_name": spec.name,
         "spec_sha256": spec.sha256,
@@ -150,13 +170,7 @@ def _build_preview(
         "file_ext": paper.file_ext,
         "file_size": paper.file_size,
         "file_sha256": paper.sha256,
-        "verdict": run.verdict,
-        "score": float(run.score),
-        "error_count": run.error_count,
-        "warning_count": run.warning_count,
-        "auto_open": auto_open,
-        "manual_open": manual_open,
-        "auto_issues": auto_issues,
+        "manual_open": len(open_issues),
         "manual_issues": manual_issues,
         "rubric_config": rubric_config,
         "submission_policy": policy,
@@ -171,20 +185,17 @@ def _build_preview(
     return {
         "version_id": version.id,
         "version_no": version.version_no,
-        "run_id": run.id,
         "spec_snapshot_id": spec.id,
+        "uploaded_spec_snapshot_id": uploaded_spec.id,
+        "spec_changes": _spec_changes(db, task, uploaded_spec, spec),
+        "open_issues": open_issues,
         "spec_version": spec.version,
         "spec_name": spec.name,
         "file_name": paper.file_name,
         "file_ext": paper.file_ext,
         "file_size": paper.file_size,
         "file_sha256": paper.sha256,
-        "verdict": run.verdict,
-        "score": float(run.score),
-        "error_count": run.error_count,
-        "warning_count": run.warning_count,
-        "auto_open": auto_open,
-        "manual_open": manual_open,
+        "manual_open": len(open_issues),
         "rubric_config": rubric_config,
         "submission_policy": policy,
         "submit_deadline": task.submit_deadline,
@@ -203,9 +214,10 @@ def preview_submission(workspace_id: UUID, actor: Actor, db: Database, version_i
     require_role(actor, "student")
     workspace = _workspace(db, workspace_id, actor)
     task = db.get(PaperTask, workspace.task_id)
-    version, paper, run = _version_for_actor(workspace_id, version_id, actor, db)
-    policy, is_overdue, grace_grant = _ensure_submittable(db, workspace, task, version, paper, run)
-    return _build_preview(db, workspace, task, version, paper, run, policy, is_overdue=is_overdue, grace_grant=grace_grant)
+    version, paper = _version_for_actor(workspace_id, version_id, actor, db)
+    policy, is_overdue, grace_grant = _ensure_submittable(db, workspace, task, version, paper)
+    _read_original(paper)
+    return _build_preview(db, workspace, task, version, paper, policy, is_overdue=is_overdue, grace_grant=grace_grant)
 
 
 @router.post("/workspaces/{workspace_id}/submissions")
@@ -222,19 +234,15 @@ def confirm_submission(workspace_id: UUID, data: ConfirmSubmission, actor: Actor
     if existing is not None:
         return _submission_payload(existing)
 
-    task = db.get(PaperTask, workspace.task_id)
-    version, paper, run = _version_for_actor(workspace_id, data.version_id, actor, db)
-    policy, is_overdue, grace_grant = _ensure_submittable(db, workspace, task, version, paper, run)
-    plan = _build_preview(db, workspace, task, version, paper, run, policy, is_overdue=is_overdue, grace_grant=grace_grant)
+    # Hold the task so its specification cannot be upgraded between this check and the commit.
+    task = db.get(PaperTask, workspace.task_id, with_for_update={"read": True}, populate_existing=True)
+    version, paper = _version_for_actor(workspace_id, data.version_id, actor, db)
+    policy, is_overdue, grace_grant = _ensure_submittable(db, workspace, task, version, paper)
+    plan = _build_preview(db, workspace, task, version, paper, policy, is_overdue=is_overdue, grace_grant=grace_grant)
     if data.confirmation != plan["confirmation"]:
-        raise HTTPException(409, "版本状态、问题或规范已变化，请重新确认后再提交")
+        raise HTTPException(409, "意见或规范已变化，请重新确认后再提交")
 
-    try:
-        raw = Path(paper.storage_path).read_bytes()
-    except OSError as exc:
-        raise HTTPException(503, "论文原件暂不可用") from exc
-    if sha256(raw).hexdigest() != paper.sha256:
-        raise HTTPException(503, "论文原件校验失败")
+    raw = _read_original(paper)
     _store(raw, settings.storage_dir / "formal-submissions" / paper.sha256)
 
     submission = FormalSubmission(
@@ -243,7 +251,6 @@ def confirm_submission(workspace_id: UUID, data: ConfirmSubmission, actor: Actor
         student_id=workspace.student_id,
         sequence=plan["next_sequence"],
         version_id=version.id,
-        run_id=run.id,
         spec_snapshot_id=plan["spec_snapshot_id"],
         confirmation=plan["confirmation"],
         file_name=paper.file_name,

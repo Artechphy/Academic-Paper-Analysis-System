@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileCheck2, Send, ShieldCheck } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
+import { ISSUE_STATUS_LABEL } from './IssuePanel';
 import { ModalDialog } from './ModalDialog';
+import { DiffSummaryBlock } from './SpecUpgradeDialog';
 import type { FinalReview, FormalSubmission, SubmissionPreview } from '../types/v2';
 
 const VERDICT_META: Record<string, { label: string; tone: 'ok' | 'warn' | 'danger' }> = {
@@ -42,13 +44,14 @@ export function FormalSubmitDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [reload, setReload] = useState(0);
   const [checkedItems, setCheckedItems] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
     if (!open || !versionId) return;
     let active = true;
     setLoading(true);
-    setError(null);
+    if (reload === 0) setError(null);
     setPreview(null);
     setCheckedItems({});
     apiV2
@@ -65,7 +68,11 @@ export function FormalSubmitDialog({
     return () => {
       active = false;
     };
-  }, [open, workspaceId, versionId]);
+  }, [open, workspaceId, versionId, reload]);
+
+  useEffect(() => {
+    if (!open) setReload(0);
+  }, [open]);
 
   async function handleConfirm() {
     if (!preview) return;
@@ -79,6 +86,8 @@ export function FormalSubmitDialog({
       const msg = err instanceof ApiError ? err.message : '正式提交失败';
       setError(msg);
       onNotify(msg);
+      // Opinions or the specification changed since this preview. Show the current state before asking again.
+      if (err instanceof ApiError && err.status === 409) setReload((n) => n + 1);
     } finally {
       setSubmitting(false);
     }
@@ -110,28 +119,17 @@ export function FormalSubmitDialog({
               <div className="prop-row">
                 <span className="prop-key">绑定规范</span>
                 <span className="prop-val">
-                  {preview.spec_name}（<span className="mono">v{preview.spec_version}</span>）
+                  {`${preview.spec_name}（v${preview.spec_version}）`}
                 </span>
               </div>
               <div className="prop-row">
-                <span className="prop-key">未解决自动错误</span>
-                <span className="prop-val mono">
-                  <span
-                    className="status-inline"
-                    data-tone={preview.error_count > 0 ? 'warn' : 'ok'}
-                  >
-                    {preview.error_count} 项 Error · {preview.warning_count} 项 Warning
-                  </span>
-                </span>
-              </div>
-              <div className="prop-row">
-                <span className="prop-key">未关闭人工 Issue</span>
+                <span className="prop-key">未关闭的意见</span>
                 <span className="prop-val mono">
                   <span
                     className="status-inline"
                     data-tone={preview.manual_open > 0 ? 'warn' : 'ok'}
                   >
-                    {preview.manual_open} 项待关闭
+                    {preview.manual_open} 项
                   </span>
                 </span>
               </div>
@@ -155,17 +153,29 @@ export function FormalSubmitDialog({
               </div>
             )}
 
-            {(preview.error_count > 0 || preview.manual_open > 0) && (
-              <div className="info-banner">
-                <span>
-                  当前任务采用软约束准入，允许携带未解决项正式提交；上述未解决计数将如实固化进正式交付快照供导师终评参考。
-                </span>
+            {preview.open_issues.length > 0 && (
+              <div className="diff-block" role="group" aria-label="未关闭的意见">
+                <div className="diff-head">仍可提交，下列未关闭的意见会随论文记录给导师</div>
+                <ul className="diff-list">
+                  {preview.open_issues.map((issue) => (
+                    <li key={issue.id}>
+                      {issue.title}（{issue.category} · {ISSUE_STATUS_LABEL[issue.status]}）
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {preview.spec_changes && (
+              <div role="group" aria-label="上传后规范的变化">
+                <p className="cell-sub">这一版上传之后规范有更新，提交后以新规范为准。</p>
+                <DiffSummaryBlock diff={preview.spec_changes} summaries={preview.spec_changes.summaries} />
               </div>
             )}
 
             <div className="info-banner">
               <span>
-                正式交付后将固化不可变原件与分析快照，后续继续上传草稿版本不会修改本次正式交付内容，并将自动进入导师终评队列。
+                正式交付后将固化不可变的原件与提交记录，后续继续上传草稿版本不会修改本次正式交付内容，并将自动进入导师终评队列。
               </span>
             </div>
 
@@ -302,10 +312,7 @@ export function SubmissionHistorySection({
                 <span>
                   <ShieldCheck size={12} strokeWidth={1.65} /> 规范 v{sub.snapshot.spec_version}
                 </span>
-                <span className="mono">
-                  自动检测：{sub.snapshot.verdict === 'pass' ? '通过' : `${sub.snapshot.error_count} 错误`}（辅助）
-                </span>
-                <span className="mono">人工未闭：{sub.snapshot.manual_open}</span>
+                <span className="mono">提交时未关闭意见：{sub.snapshot.manual_open}</span>
                 {sub.is_overdue && sub.snapshot.grace_grant?.reason && (
                   <span>宽限说明：{sub.snapshot.grace_grant.reason}</span>
                 )}
@@ -331,7 +338,7 @@ export function SubmissionHistorySection({
                 </div>
               ) : (
                 <div className="submission-pending-note">
-                  已固化交付快照，等待导师发布最终评审结论（自动格式检测不替代终评）。
+                  已固化交付快照，等待评审结论。
                 </div>
               )}
             </div>

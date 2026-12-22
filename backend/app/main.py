@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI):
                 engine.dispose()
 
 
-app = FastAPI(title="论文格式合规性分析系统", lifespan=lifespan)
+app = FastAPI(title="校园论文分析与协作平台", lifespan=lifespan)
 
 
 app.include_router(router)

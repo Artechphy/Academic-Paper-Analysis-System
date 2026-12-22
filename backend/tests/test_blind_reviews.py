@@ -449,7 +449,6 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
             json={
                 "anchor_kind": "pdf_bbox",
                 "version_id": ver["version_id"],
-                "run_id": detail["run_id"],
                 "page": 1,
                 "bbox": {"x0": 0.1, "y0": 0.2, "x1": 0.8, "y1": 0.3},
                 "category": "内容",

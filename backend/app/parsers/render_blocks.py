@@ -13,10 +13,9 @@ from docx.image.exceptions import InvalidImageStreamError, UnexpectedEndOfFileEr
 from docx.oxml.ns import qn
 from docx.text.paragraph import Paragraph
 
-from app.engine.docx_drawing import render_drawings
+from app.parsers.docx_drawing import render_drawings
 from app.parsers.docx_visuals import content_nodes
-from app.engine.subsystem import _pdf_parse_lock
-from app.parsers.base import FORMULA_NUMBER, caption_parts
+from app.parsers.base import FORMULA_NUMBER, caption_parts, pdf_lock
 from app.parsers.docx_parser import TRANSPARENT_WRAPPERS, _walk
 from app.schemas.ir import DocumentIR
 
@@ -88,7 +87,7 @@ def _docx_asset(part):
             return None
         return _Asset(part.blob, part.content_type, image.px_width, image.px_height)
     try:
-        with _pdf_parse_lock:
+        with pdf_lock:
             pixmap = fitz.Pixmap(part.blob)
             return _Asset(pixmap.tobytes("png"), "image/png", pixmap.width, pixmap.height)
     except (ValueError, RuntimeError):
@@ -480,7 +479,7 @@ def extract_render_blocks(file_bytes: bytes, file_ext: str, document: DocumentIR
     if ext != document.file_ext:
         raise ValueError("文档解析快照与渲染文件格式不一致")
     if ext == "pdf":
-        with _pdf_parse_lock:
+        with pdf_lock:
             blocks, assets = _pdf_blocks(file_bytes, document)
     elif ext == "docx":
         blocks, assets = _docx_blocks(file_bytes, document)

@@ -11,7 +11,7 @@ from app.db.models import (
     ClassGroup, FinalReview, FormalSubmission, Issue, PaperTask, PaperVersion, PaperWorkspace, User,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
-from app.modules.issues.service import record_event
+from app.modules.issues.service import public_anchor, record_event
 from app.modules.reviews.router import _rubric, _submission_payload, now
 
 router = APIRouter(tags=["连续终评"])
@@ -307,23 +307,19 @@ def review_queue_detail(submission_id: UUID, actor: Actor, db: Database):
         )
     ]
     issues = db.scalars(
-        select(Issue).where(Issue.workspace_id == workspace.id).order_by(Issue.created_at.desc(), Issue.id)
+        select(Issue).where(Issue.workspace_id == workspace.id, Issue.source == "manual")
+        .order_by(Issue.created_at.desc(), Issue.id)
     ).all()
     issues_summary = {
-        "auto_open": sum(1 for i in issues if i.source == "auto" and i.status != "closed"),
-        "auto_closed": sum(1 for i in issues if i.source == "auto" and i.status == "closed"),
-        "manual_open": sum(1 for i in issues if i.source == "manual" and i.status != "closed"),
-        "manual_closed": sum(1 for i in issues if i.source == "manual" and i.status == "closed"),
+        "manual_open": sum(1 for i in issues if i.status != "closed"),
+        "manual_closed": sum(1 for i in issues if i.status == "closed"),
         "items": [
             {
                 "id": i.id,
-                "source": i.source,
-                "rule_code": i.rule_code,
                 "title": i.title,
                 "category": i.category,
                 "status": i.status,
-                "remaining": i.remaining,
-                "anchor": i.anchor,
+                "anchor": public_anchor(i.anchor),
             }
             for i in issues
         ],
@@ -454,8 +450,7 @@ def submit_final_review(submission_id: UUID, data: ReviewSubmitInput, actor: Act
             first_excerpt = excerpts[0] if excerpts else {}
             anchor = {
                 "version_id": str(sub.version_id),
-                "run_id": str(sub.run_id),
-                "paragraph_index": first_excerpt.get("paragraph_index", 0),
+                "paragraph_index": first_excerpt.get("paragraph_index"),
                 "page": first_excerpt.get("page"),
                 "excerpt": first_excerpt.get("text", "")[:120],
             }

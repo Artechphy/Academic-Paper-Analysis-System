@@ -1,6 +1,5 @@
 """Exercise the S0 contracts through the real router, parser and persistence layer."""
 
-import ast
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 import json
@@ -22,11 +21,10 @@ from sqlalchemy.orm import sessionmaker
 from app import main
 from app.config import Settings, settings
 from app.db.models import (
-    CheckRun, ClassMembership, Paper, PaperTask, PaperVersion, PaperWorkspace, RuleItem, RuleSet, SpecSnapshot, User,
+    CheckRun, ClassMembership, Paper, PaperTask, PaperVersion, PaperWorkspace, RuleSet, SpecSnapshot, User,
 )
-from app.db.seed import PKU_RULES_BY_CODE, seed_builtin_templates, seed_s0_demo_users
+from app.db.seed import seed_builtin_templates, seed_s0_demo_users
 from app.db.session import get_db
-from app.engine.subsystem import analyze_snapshot
 from app.main import app
 from app.modules.auth import security
 from app.modules.auth.security import hash_password, issue_token
@@ -127,53 +125,33 @@ def _analysis(client, student, workspace, uploaded):
     pytest.fail("等待异步分析超时")
 
 
-def test_snapshot_immutable_and_generic_templates(s0_client, s0_db, tmp_path):
+def test_snapshot_immutable_and_generic_templates(s0_client, s0_db):
     client = s0_client
     secretary, _ = login(client, "sec_lin")
-    rule = {"rule_code": "PAGE_SIZE_A4", "category": "page", "name": "课程版式",
-            "params": {"width_mm": 210, "height_mm": 297, "tolerance_mm": 2}}
+    templates_url = f"{API}/spec-templates"
+    body = {"name": "自定义通用格式", "manual_checklist": ["附数据来源说明"]}
     for degree in ("bachelor", "course"):
-        template = _json(client.post(f"{API}/spec-templates", headers=secretary, json={
-            "code": f"other_{degree}", "name": "自定义通用格式", "degree_level": degree, "rule_items": [rule],
-        }), 201)
-        assert template["degree_level"] == degree
-    for bad_rules in ([], [rule | {"params": {"width_mm": True}}], [rule | {"rule_code": "UNKNOWN"}]):
-        _json(client.post(f"{API}/spec-templates", headers=secretary, json={
-            "code": "invalid", "name": "非法规则", "degree_level": "course", "rule_items": bad_rules,
-        }), 422)
+        template = _json(client.post(templates_url, headers=secretary, json=body | {
+            "code": f"other_{degree}", "degree_level": degree}), 201)
+        assert template["degree_level"] == degree and template["manual_checklist"] == body["manual_checklist"]
+    _json(client.post(templates_url, headers=secretary, json=body | {"code": "with_rules", "rule_items": []}), 422)
+    _json(client.post(templates_url, headers=secretary, json=body | {"code": "other_course"}), 409)
+    copied = _json(client.post(templates_url, headers=secretary, json={
+        "code": "copied", "name": "沿用", "source_rule_set_id": template["id"]}), 201)
+    assert (copied["degree_level"], copied["manual_checklist"]) == ("course", body["manual_checklist"])
+    assert _json(client.get(f"{templates_url}/{template['id']}", headers=secretary)) == template
+    _json(client.get(f"{templates_url}/{template['id']}"), 401)
+
     task = _publish(client, secretary, _task(client, secretary, source=template["id"]))
-    snapshot_id = task["active_spec_snapshot_id"]
-    url = f"{API}/spec-snapshots/{snapshot_id}"
+    url = f"{API}/spec-snapshots/{task['active_spec_snapshot_id']}"
     initial = _json(client.get(url, headers=secretary))
+    assert initial["rules_payload"] == []
     payload = {key: initial[key] for key in ("code", "version", "name", "degree_level", "manual_checklist", "rules_payload")}
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     assert initial["sha256"] == sha256(canonical).hexdigest()
-
-    rule_id = template["rule_items"][0]["id"]
-    rule_url = f"{API}/spec-templates/{template['id']}/rules/{rule_id}"
-    _json(client.patch(rule_url, headers=secretary, json={"params": {"width_mm": "bad"}}), 422)
-    changed = _json(client.patch(rule_url, headers=secretary, json={"params": {"width_mm": 220}}))
-    assert changed["params"]["width_mm"] == 220
-    assert _json(client.get(url, headers=secretary)) == initial
-    with s0_db() as db:
-        snapshot = db.get(SpecSnapshot, UUID(snapshot_id))
-        assert snapshot.rules_payload[0]["params"]["width_mm"] == 210
-
-    student, _ = login(client, "stu_zhang")
-    space = _json(_claim(client, student, task), 201)
-    # A real A4 file must be judged using the frozen width after the source template changes.
-    path = make_pku_docx(tmp_path)
-    result = _analysis(client, student, space, _upload(client, student, space, path.name, path.read_bytes()))
-    assert result["verdict"] == "pass"
     with s0_db.begin() as db:
-        version = db.get(PaperVersion, UUID(result["id"]))
-        assert db.get(CheckRun, version.check_run_id).spec_snapshot_id == UUID(snapshot_id)
-        db.delete(db.get(RuleItem, UUID(rule_id)))
-    wrong_size = make_pku_docx(tmp_path, violation="PAGE_SIZE_A4")
-    result = _analysis(client, student, space,
-                       _upload(client, student, space, wrong_size.name, wrong_size.read_bytes()))
-    assert result["analysis_status"] == "completed"
-    assert {finding["rule_code"] for finding in result["violations"]} == {"PAGE_SIZE_A4"}
+        db.get(RuleSet, UUID(template["id"])).manual_checklist = ["后来改过的清单"]
+    assert _json(client.get(url, headers=secretary)) == initial
 
 
 def test_independent_class_join_and_import(s0_client, s0_db):
@@ -254,15 +232,12 @@ def test_analyze_and_parse_error(s0_client, s0_db, tmp_path):
     _upload(client, student, workspace, "无效.txt", b"data", 422)
     _upload(client, student, workspace, "空白.pdf", b"", 422)
 
-    for index, (make, violation, verdict) in enumerate([
-        (make_pku_docx, None, "pass"), (make_pku_pdf, None, "pass"), (make_pku_docx, "BODY_TYPOGRAPHY", "fail"),
-    ], 1):
-        path = make(tmp_path, violation=violation)
+    for index, make in enumerate((make_pku_docx, make_pku_pdf), 1):
+        path = make(tmp_path)
         accepted = _upload(client, student, workspace, path.name, path.read_bytes())
         assert (accepted["analysis_status"], accepted["version_no"]) == ("pending", index)
         good = _analysis(client, student, workspace, accepted)
-        assert (good["verdict"], good["analysis_status"]) == (verdict, "completed")
-        assert bool(good["violations"]) == bool(good["rulebook_summary"]) == (verdict == "fail")
+        assert good["analysis_status"] == "completed"
         assert any(paragraph["is_heading"] for paragraph in good["paragraphs"])
         assert set(good["paragraphs"][0]) == {
             "index", "section", "page_no", "text", "is_heading", "heading_level",
@@ -270,18 +245,17 @@ def test_analyze_and_parse_error(s0_client, s0_db, tmp_path):
         }
         assert good["ir_summary"]
     retained_url = f"{API}/workspaces/{workspace['id']}/versions/{good['id']}"
-    for index, ext in enumerate(("docx", "pdf"), 4):
+    for index, ext in enumerate(("docx", "pdf"), 3):
         accepted = _upload(client, student, workspace, f"损坏.{ext}", b"invalid")
         failed = _analysis(client, student, workspace, accepted)
-        assert (failed["version_no"], failed["analysis_status"], failed["verdict"]) == (index, "failed", "error")
+        assert (failed["version_no"], failed["analysis_status"]) == (index, "failed")
         assert failed["parse_error"] and not failed["paragraphs"]
         assert _json(client.get(retained_url, headers=student)) == good
     result = _json(client.get(f"{API}/workspaces/{workspace['id']}", headers=student))
-    assert result["latest_valid_version_id"] == good["id"] and result["latest_version_no"] == 5
+    assert result["latest_valid_version_id"] == good["id"] and result["latest_version_no"] == 4
     with s0_db() as db:
-        version = db.get(PaperVersion, UUID(good["id"]))
-        run = db.get(CheckRun, version.check_run_id)
-        assert run.workspace_version_id == version.id and run.spec_snapshot_id == version.spec_snapshot_id
+        assert db.get(PaperVersion, UUID(good["id"])).check_run_id is None
+        assert db.scalar(select(func.count()).select_from(CheckRun)) == 0
 
 
 def test_role_isolation(s0_client, s0_db, monkeypatch):
@@ -313,60 +287,6 @@ def test_role_isolation(s0_client, s0_db, monkeypatch):
     _json(client.get(detail, headers=outsider), 403)
     _json(client.get(f"{API}/classes/{group['id']}/members", headers=outsider), 403)
     _json(client.get(f"{API}/workspaces/{workspace['id']}/versions/{uuid4()}", headers=zhang), 404)
-
-
-def test_analyzer_subsystem_boundary(tmp_path):
-    forbidden_imports = {
-        "app.modules.auth",
-        "app.modules.tasks",
-        "app.modules.workspaces",
-        "app.modules.issues",
-        "app.modules.reviews",
-        "app.db.seed.PKU_RULES_BY_CODE",
-    }
-    allowed_fields = {
-        "file_name",
-        "file_ext",
-        "file_bytes",
-        "parsed_ir",
-        "parse_status",
-        "parse_error",
-        "spec_snapshot_rules",
-        "verdict",
-        "score",
-        "error_count",
-        "warning_count",
-        "passed_rules_count",
-        "skipped_rules_count",
-        "duration_ms",
-        "violations",
-        "rulebook_entries",
-    }
-    for relative in ("app/engine/subsystem.py", "app/schemas/rules.py"):
-        tree = ast.parse((BACKEND_DIR / relative).read_text())
-        names = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                names.update(item.name for item in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                names.update(f"{node.module}.{item.name}" for item in node.names)
-            elif isinstance(node, ast.Name):
-                assert node.id != "PKU_RULES_BY_CODE"
-        assert not any(name.startswith("app.modules.") or name in forbidden_imports for name in names)
-    rules = [{"rule_code": "FILE_NAME_PATTERN", "name": "文件命名", "category": "file",
-              "params": {"pattern": r"^\d+_.+\.docx$"}}]
-    path = make_pku_docx(tmp_path)
-    original = analyze_snapshot(file_name=path.name, file_ext="docx", file_bytes=path.read_bytes(),
-                                spec_snapshot_rules=rules)
-    checked = analyze_snapshot(file_name="bad.docx", file_ext="docx", parsed_ir=original.parsed_ir,
-                               spec_snapshot_rules=rules)
-    assert original.verdict == "pass" and checked.verdict == "fail"
-    assert set(checked.model_dump()) <= allowed_fields
-    with pytest.raises(ValueError, match="未注册"):
-        analyze_snapshot(file_name="bad.docx", file_ext="docx", file_bytes=b"x",
-                         spec_snapshot_rules=[{"rule_code": "UNKNOWN"}])
-    failed = analyze_snapshot(file_name="bad.docx", file_ext="docx", file_bytes=b"x", spec_snapshot_rules=rules)
-    assert failed.parse_status == "failed" and failed.verdict == "error" and failed.parse_error
 
 
 def test_postgresql_s0_immutable_trigger_and_expand_round_trip(db_engine):
@@ -426,23 +346,6 @@ def test_s0_01_demo_accounts_and_worker_jwt_settings(monkeypatch):
     assert not production.demo_accounts_enabled
 
 
-def test_s0_02_secretary_edits_task_template(s0_client):
-    secretary, _ = login(s0_client, "sec_lin")
-    template = next(item for item in _json(s0_client.get(f"{API}/spec-templates", headers=secretary))
-                    if item["code"] == "pku_master_2026")
-    detail_url = f"{API}/spec-templates/{template['id']}"
-    _json(s0_client.get(detail_url), 401)
-    detail = _json(s0_client.get(detail_url, headers=secretary))
-    assert detail["rule_count"] == len(detail["rule_items"]) == 21
-    item = next(rule for rule in detail["rule_items"] if rule["rule_code"] == "PAGE_SIZE_A4")
-    draft = _task(s0_client, secretary, source=template["id"])
-    assert draft["status"] == "draft"
-    v2_url = f"{detail_url}/rules/{item['id']}"
-    changed = _json(s0_client.patch(v2_url, headers=secretary, json={"params": {"tolerance_mm": 0}}))
-    assert changed["params"] == item["params"] | {"tolerance_mm": 0}
-    _json(s0_client.patch(v2_url, headers=secretary, json={"params": {"tolerance_mm": "invalid"}}), 422)
-
-
 def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_client, tmp_path):
     if db_engine.dialect.name != "postgresql":
         pytest.skip("降级防护需要真实 PostgreSQL")
@@ -461,15 +364,11 @@ def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_clien
 
     with db_engine.begin() as conn:
         assert conn.scalar(text("SELECT version_num FROM alembic_version")) == ScriptDirectory.from_config(config).get_current_head()
-        run_id = conn.scalar(select(CheckRun.id).where(CheckRun.workspace_version_id == UUID(uploaded["version_id"])))
-        assert run_id is not None
 
     with db_engine.begin() as conn:
         # Roll back the seal before cleaning this disposable schema for the S0 downgrade.
         config.attributes["connection"] = conn
         command.downgrade(config, "0008_workspace_run_history")
-        conn.execute(PaperVersion.__table__.update().values(check_run_id=None))
-        conn.execute(CheckRun.__table__.delete().where(CheckRun.workspace_version_id.is_not(None)))
         for model in (PaperVersion, PaperWorkspace, PaperTask):
             conn.execute(model.__table__.delete())
         conn.exec_driver_sql("ALTER TABLE spec_snapshots DISABLE TRIGGER s0_spec_snapshots_immutable")
@@ -493,12 +392,11 @@ def test_s0_04_scheduler_failure_preserves_previous_version(s0_client, tmp_path,
     stopped_executor.shutdown()
     monkeypatch.setattr(app.state, "analysis_executor", stopped_executor)
     error = _upload(s0_client, student, workspace, original.name, original.read_bytes(), 503)
-    assert error["detail"] == "分析任务调度失败，请重新上传或稍后重试"
+    assert error["detail"] == "解析任务调度失败，请重新上传或稍后重试"
     current = _json(s0_client.get(f"{API}/workspaces/{workspace['id']}", headers=student))
     assert current["latest_valid_version_id"] == upload["version_id"]
     failed = current["versions"][1]
     assert failed["analysis_status"] == "failed"
-    assert failed["verdict"] == "error"
     assert failed["parse_error"] == error["detail"]
 
 
@@ -533,59 +431,7 @@ def test_s0_04_lifespan_recovers_pending_running_and_missing_files(s0_client, s0
     with TestClient(app):
         pass
     with s0_db() as db:
-        count = db.scalar(select(func.count()).select_from(CheckRun)
-                          .where(CheckRun.workspace_version_id.in_((pending, running, missing))))
-        assert count == 3
-
-
-def _rule(code, **changes):
-    seed = PKU_RULES_BY_CODE[code]
-    return {
-        "rule_code": code, "name": seed.name, "category": seed.category,
-        "params": seed.params | changes, "applies_to": seed.applies_to,
-    }
-
-
-def test_s0_05_rule_validation_and_optional_reference_group(s0_client, tmp_path):
-    secretary, _ = login(s0_client, "sec_lin")
-    student, _ = login(s0_client, "stu_zhang")
-
-    def create(rule, status, code="audit_rule"):
-        return _json(s0_client.post(f"{API}/spec-templates", headers=secretary, json={
-            "code": code, "name": "审计用规范", "rule_items": [rule],
-        }), status)
-
-    for rule in (
-        _rule("PAGE_SIZE_A4", width_mm=-1), _rule("PAGE_SIZE_A4", height_mm=0),
-        _rule("PAGE_SIZE_A4", tolerance_mm=-1), _rule("PAGE_MARGINS", left_mm=-1),
-        _rule("LINE_SPACING_MIN", min_pt=0), _rule("COVER_ELEMENTS", title_cn_style={"font_size_pt": -1}),
-        _rule("WORD_COUNT_REQUIREMENTS", intro_min_chinese_chars=-1),
-        _rule("ABSTRACT_CONTENT_RULES", keyword_min_count=0),
-        _rule("FILE_NAME_PATTERN", pattern="a" * 257), _rule("FILE_NAME_PATTERN", pattern="(a+)+"),
-        _rule("FILE_NAME_PATTERN", pattern="(?:(.+))+"),
-    ):
-        create(rule, 422)
-
-    header = _rule("HEADER_FORMAT")
-    del header["params"]["pdf_fields"]
-    create(header, 422)
-    header["applies_to"] = "docx"
-    docx_template = create(header, 201, "docx_header")
-    _publish(s0_client, secretary, _task(s0_client, secretary, source=docx_template["id"]))
-
-    path = make_pku_docx(tmp_path)
-    header_result = analyze_snapshot(file_name=path.name, file_ext="docx", file_bytes=path.read_bytes(),
-                                     spec_snapshot_rules=[header])
-    assert header_result.parse_status == "success"
-    # The first alternative's capture does not participate for the first reference ([1]).
-    reference = _rule("REFERENCE_GBT7714", number_pattern=r"^(?:\[(9)\]|\[\d+\])")
-    template = create(reference, 201, "optional_reference")
-    task = _publish(s0_client, secretary, _task(s0_client, secretary, source=template["id"]))
-    workspace = _json(_claim(s0_client, student, task), 201)
-    result = _analysis(s0_client, student, workspace, _upload(s0_client, student, workspace, path.name, path.read_bytes()))
-    assert result["analysis_status"] == "completed" and result["verdict"] == "fail"
-    assert any(item["rule_code"] == "REFERENCE_GBT7714" and "未识别" in item["actual"]
-               for item in result["violations"])
+        assert db.scalar(select(func.count()).select_from(CheckRun)) == 0
 
 
 def test_s0_06_upload_preflight_and_transaction_cleanup(s0_client, s0_db, tmp_path):

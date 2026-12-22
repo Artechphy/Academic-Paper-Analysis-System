@@ -3,7 +3,7 @@ import re
 from statistics import median
 import pymupdf
 
-from app.engine.utils import HAN, heading_key
+from app.parsers.utils import HAN, heading_key
 from app.parsers.base import FORMULA_NUMBER, caption_parts, pdf_caption_details
 from app.parsers.pdf.extract import (
     _FIGURE_SIDE_TOP_TOLERANCE,

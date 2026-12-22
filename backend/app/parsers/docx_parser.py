@@ -10,7 +10,7 @@ from docx.opc.exceptions import PackageNotFoundError
 from docx.oxml.ns import qn
 from lxml import etree
 
-from app.engine.utils import HAN, normalize_font_name
+from app.parsers.utils import HAN, normalize_font_name
 from app.parsers.base import (
     BaseParser, CAPABILITIES, DocumentSource, ParseError, TOC_PAGE, analyze_document,
     dominant_run, read_source,

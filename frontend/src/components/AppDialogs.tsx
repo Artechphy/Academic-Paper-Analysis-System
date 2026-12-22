@@ -14,8 +14,6 @@ import type {
   PaperTask,
   SpecSnapshot,
   SpecTemplate,
-  SpecTemplateDetail,
-  VersionDetail,
   WorkspaceSummary,
 } from '../types/v2';
 
@@ -25,7 +23,6 @@ interface AppDialogsProps {
   templates: SpecTemplate[];
   activeWorkspace: WorkspaceSummary | null;
   selectedVersionId: string | null;
-  versionDetail: VersionDetail | null;
   uploading: boolean;
 
   joinOpen: boolean;
@@ -64,11 +61,9 @@ interface AppDialogsProps {
   onClassCreated: (classId: string) => void;
   onMembersImported: (classId: string) => Promise<void>;
   onTaskCreated: (created: PaperTask) => void;
-  onTemplateCloned: (created: SpecTemplateDetail) => void;
   onUploadFileSubmit: (file: File, note: string) => Promise<void>;
   onWorkspaceRefreshed: (updated: WorkspaceSummary) => void;
   onLoadWorkspaceDelivery: (workspaceId: string) => void;
-  onRejudgeNow: () => Promise<void>;
 }
 
 export function AppDialogs({
@@ -77,7 +72,6 @@ export function AppDialogs({
   templates,
   activeWorkspace,
   selectedVersionId,
-  versionDetail,
   uploading,
   joinOpen,
   onCloseJoin,
@@ -114,11 +108,9 @@ export function AppDialogs({
   onClassCreated,
   onMembersImported,
   onTaskCreated,
-  onTemplateCloned,
   onUploadFileSubmit,
   onWorkspaceRefreshed,
   onLoadWorkspaceDelivery,
-  onRejudgeNow,
 }: AppDialogsProps) {
   const [inviteCode, setInviteCode] = useState('');
   const [newClassName, setNewClassName] = useState('');
@@ -201,7 +193,6 @@ export function AppDialogs({
       setCloneCode('');
       setCloneName('');
       await onLoadRoleData(user);
-      onTemplateCloned(created);
       onNotify(`已创建规范模板「${created.name}」`);
     } catch (err) {
       onNotify(err instanceof ApiError ? err.message : '创建模板失败');
@@ -368,7 +359,7 @@ export function AppDialogs({
       <ModalDialog open={uploadOpen} title="上传新论文版本" onClose={onCloseUpload}>
         <form onSubmit={handleUploadSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div className="info-banner" role="note">
-            <span>草稿迭代推荐上传 .docx（格式检测最准，系统自动生成原版排版预览），终稿/盲审按任务要求交 .pdf。</span>
+            <span>草稿推荐上传 .docx，平台会生成排版预览；终稿与盲审按任务要求的格式提交。</span>
           </div>
           <div className="form-field">
             <label htmlFor="paper-file-input">选择论文原件（.docx 或 .pdf）</label>
@@ -395,7 +386,7 @@ export function AppDialogs({
             <button type="button" className="btn-subtle" onClick={onCloseUpload}>取消</button>
             <button type="submit" className="cta-primary" disabled={uploading || !uploadFile}>
               <Upload size={13} strokeWidth={1.65} />
-              <span>{uploading ? '上传中…' : '上传并自动检测'}</span>
+              <span>{uploading ? '上传中…' : '上传新版本'}</span>
             </button>
           </div>
         </form>
@@ -436,16 +427,6 @@ export function AppDialogs({
           open={specDiffOpen}
           taskId={activeWorkspace.task_id}
           onClose={onCloseSpecDiff}
-          canRejudge={
-            user.role === 'student' &&
-            Boolean(versionDetail) &&
-            versionDetail?.id === activeWorkspace.latest_valid_version_id &&
-            (activeWorkspace.status === 'in_progress' || activeWorkspace.status === 'revision_requested') &&
-            Boolean(activeWorkspace.active_spec_snapshot_id) &&
-            activeWorkspace.active_spec_snapshot_id !== versionDetail?.spec_snapshot_id
-          }
-          rejudging={uploading}
-          onRejudgeNow={onRejudgeNow}
         />
       )}
 
@@ -456,6 +437,7 @@ export function AppDialogs({
             task={upgradeTask}
             onClose={onCloseUpgradeTask}
             onUpgraded={() => { void onLoadRoleData(user); }}
+            templates={templates}
             onNotify={onNotify}
           />
           <TaskManageDialog

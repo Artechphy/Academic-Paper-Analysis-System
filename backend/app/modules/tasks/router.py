@@ -10,18 +10,14 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import AwareDatetime, Field, JsonValue, StrictBool, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.db.models import (
-    CheckRun, ClassGroup, FormalSubmission, PaperTask, PaperVersion, PaperWorkspace, RuleItem, RuleSet, SpecSnapshot,
-    TaskSpecUpgrade,
+    ClassGroup, FormalSubmission, PaperTask, PaperVersion, PaperWorkspace, RuleSet, SpecSnapshot, TaskSpecUpgrade,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, active_student_classes, require_role
-from app.schemas.rules import (
-    DegreeLevel, RuleItemResponse, RuleItemUpdate, RuleSetCreate, RuleSetDetail, RuleSetResponse, validate_rule_params,
-)
-from app.services.check_service import rule_items_query
+from app.schemas.spec_templates import DegreeLevel, TemplateCreate, TemplateResponse
 
 router = APIRouter(tags=["任务与规范"])
 
@@ -120,62 +116,27 @@ def _template(db, template_id, *, lock=False):
     return template
 
 
-def _template_rules(db, template):
-    return db.scalars(rule_items_query(template.id)).all()
-
-
-def _template_detail(template, items):
-    return RuleSetDetail.model_validate({
-        **{key: getattr(template, key) for key in RuleSetResponse.model_fields if key != "rule_count"},
-        "rule_count": len(items), "manual_checklist": template.manual_checklist, "rule_items": items,
-    })
-
-
-def _validated_rules(items):
-    if not items:
-        raise HTTPException(422, "规则列表不能为空")
-    rules = [RuleItemResponse.model_validate(item).model_dump(mode="json") for item in items]
-    try:
-        for rule in rules:
-            validate_rule_params(rule["rule_code"], rule["params"], applies_to=rule["applies_to"])
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    return rules
-
-
 @router.get("/spec-templates")
-def list_templates(actor: Actor, db: Database) -> list[RuleSetResponse]:
-    count = select(func.count(RuleItem.id)).where(RuleItem.rule_set_id == RuleSet.id).scalar_subquery()
-    return [RuleSetResponse.model_validate(row) for row in db.execute(
-        select(RuleSet.__table__, count.label("rule_count")).order_by(RuleSet.is_default.desc(), RuleSet.code,
-                                                                   RuleSet.version)
-    ).mappings()]
+def list_templates(actor: Actor, db: Database) -> list[TemplateResponse]:
+    return [TemplateResponse.model_validate(row) for row in db.scalars(
+        select(RuleSet).order_by(RuleSet.is_default.desc(), RuleSet.code, RuleSet.version)
+    )]
 
 
 @router.post("/spec-templates", status_code=201)
-def create_template(request: RuleSetCreate, actor: Actor, db: Database) -> RuleSetDetail:
+def create_template(request: TemplateCreate, actor: Actor, db: Database) -> TemplateResponse:
     require_role(actor, "secretary")
-    fields = request.model_dump(exclude={"rule_items", "source_rule_set_id"})
+    fields = request.model_dump(exclude={"source_rule_set_id"})
     if request.source_rule_set_id is not None:
         source = _template(db, request.source_rule_set_id, lock=True)
         for key in ("description", "degree_level", "manual_checklist"):
             if key not in request.model_fields_set:
                 fields[key] = getattr(source, key)
-        items = [RuleItemResponse.model_validate(item).model_dump(exclude={"id", "rule_set_id"})
-                 for item in _template_rules(db, source)]
-    else:
-        items = [item.model_dump() for item in request.rule_items]
-    if not items:
-        raise HTTPException(422, "规则列表不能为空")
     try:
         template = RuleSet(**fields, is_default=False)
         db.add(template)
         db.flush()
-        rules = [RuleItem(rule_set_id=template.id, **item) for item in items]
-        db.add_all(rules)
-        db.flush()
-        _validated_rules(rules)
-        response = _template_detail(template, rules)
+        response = TemplateResponse.model_validate(template)
         db.commit()
     except IntegrityError as exc:
         db.rollback()
@@ -184,34 +145,20 @@ def create_template(request: RuleSetCreate, actor: Actor, db: Database) -> RuleS
 
 
 @router.get("/spec-templates/{template_id}")
-def template_detail(template_id: UUID, actor: Actor, db: Database) -> RuleSetDetail:
-    template = _template(db, template_id)
-    return _template_detail(template, _template_rules(db, template))
+def template_detail(template_id: UUID, actor: Actor, db: Database) -> TemplateResponse:
+    return TemplateResponse.model_validate(_template(db, template_id))
 
 
-@router.patch("/spec-templates/{template_id}/rules/{rule_item_id}")
-def patch_template_rule(template_id: UUID, rule_item_id: UUID, request: RuleItemUpdate,
-                        actor: Actor, db: Database) -> RuleItemResponse:
-    require_role(actor, "secretary")
-    template = _template(db, template_id, lock=True)
-    item = db.scalar(select(RuleItem).where(RuleItem.id == rule_item_id, RuleItem.rule_set_id == template.id)
-                     .with_for_update())
-    if item is None:
-        raise HTTPException(404, "模板规则不存在")
-    changes = request.model_dump(exclude_unset=True)
-    if "params" in changes:
-        changes["params"] = item.params | changes["params"]
-        try:
-            validate_rule_params(item.rule_code, changes["params"], applies_to=item.applies_to)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-    for key, value in changes.items():
-        setattr(item, key, value)
-    if changes:
-        template.updated_at = datetime.now(timezone.utc)
-    response = RuleItemResponse.model_validate(item)
-    db.commit()
-    return response
+def freeze_snapshot(db, actor, *, source_rule_set_id, code, version, name, degree_level, manual_checklist):
+    """Write an immutable specification. It carries no detection rules, so rules_payload is always empty."""
+    payload = {"code": code, "version": version, "name": name, "degree_level": degree_level,
+               "manual_checklist": list(manual_checklist or []), "rules_payload": []}
+    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    snapshot = SpecSnapshot(source_rule_set_id=source_rule_set_id, created_by=actor.id,
+                            sha256=sha256(canonical.encode()).hexdigest(), **payload)
+    db.add(snapshot)
+    db.flush()
+    return snapshot
 
 
 def get_task(db, task_id, *, lock=False):
@@ -274,7 +221,7 @@ def get_snapshot(snapshot_id: UUID, actor: Actor, db: Database):
             tasks = db.scalars(select(PaperTask).where(PaperTask.id.in_(task_ids)))
             visible = any(_task_visible(task, actor, groups, claimed) for task in tasks)
         if not visible:
-            # Also allow reading snapshots referenced by accessible workspace versions, runs, or formal submissions.
+            # Also allow reading snapshots referenced by accessible workspace versions or formal submissions.
             ws_filter = (
                 (PaperWorkspace.student_id == actor.id)
                 if actor.role == "student"
@@ -293,26 +240,19 @@ def get_snapshot(snapshot_id: UUID, actor: Actor, db: Database):
                             FormalSubmission.workspace_id.in_(ws_ids), FormalSubmission.spec_snapshot_id == snapshot_id
                         ).limit(1)
                     )
-                    or db.scalar(
-                        select(CheckRun.id)
-                        .join(PaperVersion, PaperVersion.id == CheckRun.workspace_version_id)
-                        .where(PaperVersion.workspace_id.in_(ws_ids), CheckRun.spec_snapshot_id == snapshot_id)
-                        .limit(1)
-                    )
                 )
         if not visible:
             raise HTTPException(403, "无权查看该规范快照")
     return {key: getattr(snapshot, key) for key in (
         "id", "source_rule_set_id", "code", "version", "name", "degree_level", "sha256",
         "rules_payload", "manual_checklist", "created_at",
-    )} | {"rule_count": len(snapshot.rules_payload)}
+    )}
 
 
 @router.post("/tasks", status_code=201)
 def create_task(request: TaskCreate, actor: Actor, db: Database):
     require_role(actor, "secretary")
-    # Serialize task association with legacy template edits.
-    _template(db, request.source_rule_set_id, lock=True)
+    _template(db, request.source_rule_set_id)
     if request.target_class_ids:
         actual = set(db.scalars(select(ClassGroup.id).where(ClassGroup.id.in_(request.target_class_ids))))
         if actual != set(request.target_class_ids):
@@ -338,14 +278,10 @@ def publish_task(task_id: UUID, actor: Actor, db: Database):
     if task.status != "draft" or task.active_spec_snapshot_id is not None:
         raise HTTPException(409, "该任务已经发布或不再是草稿")
     template = _template(db, task.source_rule_set_id, lock=True)
-    rules = _validated_rules(_template_rules(db, template))
-    payload = {key: getattr(template, key) for key in ("code", "version", "name", "degree_level", "manual_checklist")}
-    payload["rules_payload"] = rules
-    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    snapshot = SpecSnapshot(source_rule_set_id=template.id, created_by=actor.id,
-                            sha256=sha256(canonical.encode()).hexdigest(), **json.loads(canonical))
-    db.add(snapshot)
-    db.flush()
+    snapshot = freeze_snapshot(
+        db, actor, source_rule_set_id=template.id, code=template.code, version=template.version, name=template.name,
+        degree_level=template.degree_level, manual_checklist=template.manual_checklist,
+    )
     task.status, task.active_spec_snapshot_id = "published", snapshot.id
     task.published_at = datetime.now(timezone.utc)
     response = _task_payload(task, snapshot.version, None)

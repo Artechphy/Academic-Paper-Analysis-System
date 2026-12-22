@@ -1,6 +1,6 @@
 """Immutable document store for workspace versions and their render assets."""
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from copy import deepcopy
 from hashlib import sha256
 import json
@@ -16,7 +16,6 @@ from app.services.paper_service import _store
 
 IR_HEADERS = "paper_ir_headers"
 IR_PARAGRAPHS = "paper_ir_paragraphs"
-ARTIFACTS = "analysis_artifacts"
 RENDER_BLOCKS = "paper_render_blocks"
 IR_SUMMARY_FIELDS = ("page_count", "stats", "sections", "capabilities", "is_image_only_pdf")
 PREVIEW_FIELDS = ("index", "page_no", "section_key", "role", "object_kind", "bbox", "text")
@@ -130,27 +129,6 @@ class DocumentStore:
             return []
         return list((record.get("header") or {}).get("page_setups") or [])
 
-    def save_artifact(self, version_id, workspace_id, version_no, ir_doc_id, spec_snapshot_sha256, result, *, run_id=None):
-        artifact_id = f"artifact:{version_id}" + (":v2" if ir_doc_id.endswith(":v2") else "")
-        if run_id is not None:
-            artifact_id = f"run:{run_id}"
-        artifact = dict(result)
-        artifact.pop("parsed_ir", None)
-        artifact.update(_id=artifact_id, version_id=str(version_id), workspace_id=str(workspace_id),
-                        version_no=version_no, ir_doc_id=ir_doc_id, spec_snapshot_sha256=spec_snapshot_sha256)
-        # Duration varies after a process restart. The first committed artifact retains its measured duration.
-        artifact["digest"] = _digest({key: val for key, val in artifact.items() if key != "duration_ms"})
-        self._insert(ARTIFACTS, artifact, ("digest",))
-        return artifact_id
-
-    def load_artifact(self, artifact_id):
-        artifact = self._one(ARTIFACTS, {"_id": artifact_id})
-        if artifact is None or artifact.get("digest") != _digest({
-            key: value for key, value in artifact.items() if key not in {"digest", "duration_ms"}
-        }):
-            raise DocumentStoreError("Missing or invalid analysis artifact")
-        return artifact
-
     def save_render_blocks(
         self,
         sha256,
@@ -245,13 +223,15 @@ class DocumentStore:
         return self._one(RENDER_BLOCKS, {"render_doc_id": render_doc_id, "record": "block",
                                          "asset_sha256": sha256}, ("_id",)) is not None
 
-    def gc_orphan_documents(self, active_ir_ids, active_artifact_ids, active_render_ids):
-        """Use committed references gathered under the workspace persistence GC lock."""
-        ir_ids, artifact_ids, render_ids = map(set, (active_ir_ids, active_artifact_ids, active_render_ids))
+    def gc_orphan_documents(self, active_ir_ids, active_render_ids):
+        """Use committed references gathered under the workspace persistence GC lock.
+
+        Detection artifacts of earlier releases stay in analysis_artifacts and are never collected.
+        """
+        ir_ids, render_ids = set(active_ir_ids), set(active_render_ids)
         return {
             IR_HEADERS: self._purge(IR_HEADERS, "_id", ir_ids),
             IR_PARAGRAPHS: self._purge(IR_PARAGRAPHS, "ir_doc_id", ir_ids),
-            ARTIFACTS: self._purge(ARTIFACTS, "_id", artifact_ids),
             RENDER_BLOCKS: self._purge(RENDER_BLOCKS, "render_doc_id", render_ids),
         }
 
@@ -280,11 +260,6 @@ class MongoDocumentStore(DocumentStore):
             paragraphs.create_index([("ir_doc_id", 1), ("index", 1)], unique=True)
             paragraphs.create_index([("ir_doc_id", 1), ("page_no", 1), ("index", 1)])
             paragraphs.create_index([("ir_doc_id", 1), ("section_key", 1), ("index", 1)])
-            artifacts = self.db[ARTIFACTS]
-            artifacts.create_index([("workspace_id", 1), ("version_no", 1)])
-            artifacts.create_index([("ir_doc_id", 1), ("spec_snapshot_sha256", 1)])
-            artifacts.create_index("violations.rule_code")
-            artifacts.create_index("version_id")
             render = self.db[RENDER_BLOCKS]
             render.create_index([("render_doc_id", 1), ("page_no", 1), ("order", 1)])
             render.create_index([("render_doc_id", 1), ("kind", 1), ("page_no", 1)])
@@ -336,24 +311,6 @@ class MongoDocumentStore(DocumentStore):
 
     def _purge(self, collection, field, active):
         return self._collection(collection).delete_many({field: {"$nin": sorted(active)}}).deleted_count
-
-    def aggregate_violation_stats(self, version_ids=None):
-        pipeline = []
-        if version_ids is not None:
-            pipeline.append({"$match": {"version_id": {"$in": [str(key) for key in version_ids]}}})
-        pipeline.extend([
-            {"$unwind": "$violations"},
-            {"$group": {
-                "_id": {key: f"$violations.{key}" for key in ("rule_code", "category", "severity")},
-                "violation_count": {"$sum": 1}, "versions": {"$addToSet": "$version_id"},
-            }},
-            {"$project": {
-                "_id": 0, "rule_code": "$_id.rule_code", "category": "$_id.category", "severity": "$_id.severity",
-                "violation_count": 1, "affected_version_count": {"$size": "$versions"},
-            }},
-            {"$sort": {"rule_code": 1, "category": 1, "severity": 1}},
-        ])
-        return list(self._collection(ARTIFACTS).aggregate(pipeline))
 
 
 class InMemoryDocumentStore(DocumentStore):
@@ -413,20 +370,6 @@ class InMemoryDocumentStore(DocumentStore):
             for key in missing:
                 del records[key]
             return len(missing)
-
-    def aggregate_violation_stats(self, version_ids=None):
-        counts, versions = Counter(), defaultdict(set)
-        active = {str(v) for v in version_ids} if version_ids is not None else None
-        for artifact in self._many(ARTIFACTS, {}):
-            if active is not None and artifact["version_id"] not in active:
-                continue
-            for finding in artifact["violations"]:
-                key = tuple(finding[field] for field in ("rule_code", "category", "severity"))
-                counts[key] += 1
-                versions[key].add(artifact["version_id"])
-        return [{"rule_code": code, "category": category, "severity": severity, "violation_count": count,
-                 "affected_version_count": len(versions[code, category, severity])}
-                for (code, category, severity), count in sorted(counts.items())]
 
 
 def render_asset_type(data):

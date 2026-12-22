@@ -43,7 +43,7 @@ GlobalWorkerOptions.workerSrc = new URL(
 interface PdfOverlayItem {
   id: string;
   issue: WorkspaceIssue;
-  track: 'auto' | 'manual' | 'student';
+  track: 'manual' | 'student';
   page: number;
   bbox: NormalizedBbox;
   quads: [number, number, number, number][];
@@ -116,7 +116,6 @@ function PdfPageSlot({
   workspaceId,
   versionId,
   versionNo,
-  runId,
   actorRole,
   activeIssueId,
   activeBubbleParaIndex,
@@ -141,7 +140,6 @@ function PdfPageSlot({
   workspaceId: string;
   versionId: string;
   versionNo: number;
-  runId: string | null;
   actorRole: 'student' | 'mentor';
   activeIssueId: string | null;
   activeBubbleParaIndex: number | null;
@@ -415,7 +413,7 @@ function PdfPageSlot({
                   data-active={active ? 'true' : undefined}
                   data-issue-id={item.id}
                   aria-label={`${
-                    item.track === 'student' ? '学生提问' : item.track === 'manual' ? '导师批注' : '自动违规'
+                    item.track === 'student' ? '学生提问' : '导师批注'
                   }：${item.title}`}
                   title={item.title}
                   style={{
@@ -431,7 +429,7 @@ function PdfPageSlot({
                 />
               );
             })}
-            {canAnnotate && !boxMode && runId && paragraphs.length > 0 && (
+            {canAnnotate && !boxMode && paragraphs.length > 0 && (
               <div className="pdf-para-triggers" aria-label={`第 ${pageNo} 页段落快捷批注`}>
                 {paragraphs.map((pin) => {
                   const isOpen = activeBubbleParaIndex === pin.index;
@@ -465,7 +463,7 @@ function PdfPageSlot({
                 })}
               </div>
             )}
-            {activePin && runId && (
+            {activePin && (
               <div
                 className="pdf-inline-bubble-anchor"
                 style={
@@ -478,7 +476,6 @@ function PdfPageSlot({
                   workspaceId={workspaceId}
                   versionId={versionId}
                   versionNo={versionNo}
-                  runId={runId}
                   actorRole={actorRole}
                   flipUp={activePin.triggerTopPct > 58}
                   target={{
@@ -702,23 +699,15 @@ export function PdfAnnotationCanvas({
     for (const issue of issues) {
       const anchor = issue.anchor;
       if (!anchor || anchor.version_id !== version.id || !anchor.page) continue;
-      let box: NormalizedBbox | null = null;
-      if (anchor.anchor_kind === 'pdf_bbox' && isNormalizedBbox(anchor.bbox)) {
-        box = anchor.bbox;
-      } else if (isNormalizedBbox(anchor.normalized_bbox)) {
-        box = anchor.normalized_bbox;
-      }
-      if (!box) continue;
-      const isStudentQ =
-        issue.source === 'manual' &&
-        (anchor.authored_by_role === 'student' || issue.events[0]?.role === 'student');
+      if (anchor.anchor_kind !== 'pdf_bbox' || !isNormalizedBbox(anchor.bbox)) continue;
+      const isStudentQ = anchor.authored_by_role === 'student' || issue.events[0]?.role === 'student';
       const list = byPage.get(anchor.page) ?? [];
       list.push({
         id: issue.id,
         issue,
-        track: isStudentQ ? 'student' : issue.source === 'manual' ? 'manual' : 'auto',
+        track: isStudentQ ? 'student' : 'manual',
         page: anchor.page,
-        bbox: box,
+        bbox: anchor.bbox,
         quads: Array.isArray(anchor.quads) ? anchor.quads : [],
         title: issue.title,
       });
@@ -823,14 +812,13 @@ export function PdfAnnotationCanvas({
 
   async function handleCreateSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!draft || !version.run_id) return;
+    if (!draft) return;
     setSubmitting(true);
     setSubmitError('');
     try {
       const payload = {
         anchor_kind: 'pdf_bbox' as const,
         version_id: version.id,
-        run_id: version.run_id,
         page: draft.page,
         bbox: draft.bbox,
         quads: draft.quads.length > 0 ? draft.quads : undefined,
@@ -998,7 +986,6 @@ export function PdfAnnotationCanvas({
               workspaceId={workspaceId}
               versionId={version.id}
               versionNo={version.version_no}
-              runId={version.run_id}
               actorRole={actorRole}
               activeIssueId={activeIssueId}
               activeBubbleParaIndex={activeBubbleParaIndex}

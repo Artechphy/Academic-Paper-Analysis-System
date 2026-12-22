@@ -197,3 +197,12 @@ class DocumentIR(IRModel):
     figures_tables: list[FigureTableIR] = Field(default_factory=list)
     references: list[ReferenceIR] = Field(default_factory=list)
     stats: DocumentStatsIR = Field(default_factory=DocumentStatsIR)
+
+
+class IRSummary(BaseModel):
+    """The part of a parsed document shown next to its text."""
+    page_count: int
+    stats: DocumentStatsIR
+    sections: list[DetectedSectionIR]
+    capabilities: dict[str, bool]
+    is_image_only_pdf: bool

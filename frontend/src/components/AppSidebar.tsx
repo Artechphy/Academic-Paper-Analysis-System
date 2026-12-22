@@ -15,7 +15,6 @@ import type {
   PaperTask,
   RoleTodosResponse,
   SpecTemplate,
-  VersionDetail,
   WorkspaceSummary,
 } from '../types/v2';
 
@@ -43,7 +42,6 @@ interface AppSidebarProps {
   activeWorkspaceId: string | null;
   activeWorkspace: WorkspaceSummary | null;
   selectedVersionId: string | null;
-  versionDetail: VersionDetail | null;
   downloadingAnnotatedVersionId: string | null;
   onSelectView: (view: ActiveView) => void;
   onRefreshTodos: () => void;
@@ -53,7 +51,6 @@ interface AppSidebarProps {
     id: string;
     version_no: number;
     file_name: string;
-    run_id?: string | null;
   }) => void;
   onCloseDrawer: () => void;
 }
@@ -70,7 +67,6 @@ export function AppSidebar({
   activeWorkspaceId,
   activeWorkspace,
   selectedVersionId,
-  versionDetail,
   downloadingAnnotatedVersionId,
   onSelectView,
   onRefreshTodos,
@@ -223,13 +219,7 @@ export function AppSidebar({
           <div className="nav-list">
             {[...activeWorkspace.versions].reverse().map((v) => {
               const tone =
-                v.analysis_status === 'failed' || v.verdict === 'error'
-                  ? 'danger'
-                  : v.verdict === 'pass'
-                    ? 'ok'
-                    : v.verdict === 'fail'
-                      ? 'warn'
-                      : 'muted';
+                v.analysis_status === 'failed' ? 'danger' : v.analysis_status === 'completed' ? 'ok' : 'muted';
               const isDownloadingThis = downloadingAnnotatedVersionId === v.id;
               return (
                 <div key={v.id} className="version-nav-row">
@@ -259,7 +249,6 @@ export function AppSidebar({
                           id: v.id,
                           version_no: v.version_no,
                           file_name: v.file_name,
-                          run_id: selectedVersionId === v.id ? versionDetail?.run_id : null,
                         })
                       }
                     >

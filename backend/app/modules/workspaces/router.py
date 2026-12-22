@@ -25,18 +25,14 @@ from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 from app.db.mongo_store import DocumentStoreError, read_render_asset, render_summary
-from app.db.models import CheckRun, CheckViolation, Issue, IssueEvent, Paper, PaperTask, PaperVersion, PaperWorkspace, SpecSnapshot, User
+from app.db.models import Issue, IssueEvent, Paper, PaperTask, PaperVersion, PaperWorkspace, User
 from app.db.session import get_db
-from app.engine.render_blocks import legacy_render_blocks
 from app.modules.auth.router import Actor, Database, active_student_classes, current_user, require_role
 from app.modules.auth.guidance import applicable, assign_group, lock_student
 from app.modules.issues.anchor import normalize_pt_bbox, page_dimensions_pt
 from app.modules.tasks.router import get_task
-from app.modules.workspaces.analysis import (
-    DISPATCH_FAILURE, StaleAnalysis, fail_analysis_dispatch, rejudge_draft, run_analysis,
-)
+from app.modules.workspaces.analysis import DISPATCH_FAILURE, fail_analysis_dispatch, run_analysis
 from app.modules.workspaces.annotated_export import (
-    ExportBusyError,
     get_annotated_export_job,
     prepare_annotated_export,
     read_annotated_export_job_pdf,
@@ -45,15 +41,11 @@ from app.modules.workspaces.annotated_export import (
 from app.modules.workspaces.events import (
     WorkspaceEventBroker, emit_workspace_event, format_sse_frame, format_sse_heartbeat, utc_now_iso,
 )
-from app.modules.workspaces.preview_pdf import (
-    get_preview_pdf_page_count,
-    has_preview_pdf,
-    preview_pdf_path,
-)
-from app.schemas.checks import IRSummary, ViolationResponse
-from app.schemas.ir import DocumentIR
-from app.schemas.revisions import AnnotatedPdfExportRequest
-from app.services.check_service import _ir_summary, _violation_order
+from app.parsers.latex_annotator import ExportBusyError
+from app.parsers.preview_pdf import get_preview_pdf_page_count, has_preview_pdf, preview_pdf_path
+from app.parsers.render_blocks import legacy_render_blocks
+from app.schemas.annotations import AnnotatedPdfExportRequest
+from app.schemas.ir import DocumentIR, IRSummary
 from app.services.paper_service import store_paper, upload_name
 
 router = APIRouter(tags=["论文工作空间"])
@@ -93,33 +85,20 @@ def _workspace(db, workspace_id, actor, *, lock=False):
 
 
 def _version_query():
-    return select(PaperVersion, Paper, CheckRun).join(Paper, Paper.id == PaperVersion.paper_id).outerjoin(
-        CheckRun, CheckRun.id == PaperVersion.check_run_id,
-    )
+    return select(PaperVersion, Paper).join(Paper, Paper.id == PaperVersion.paper_id)
 
 
-def _version_payload(version, paper, run):
+def _version_payload(version, paper):
     return {key: getattr(version, key) for key in (
-        "id", "version_no", "analysis_status", "parse_error",
-        "rulebook_summary", "note", "created_at",
-    )} | {
-        "spec_snapshot_id": run.spec_snapshot_id if run else version.spec_snapshot_id,
-        "upload_snapshot_id": version.spec_snapshot_id, "run_id": run.id if run else None,
-        "file_name": paper.file_name, "file_ext": paper.file_ext,
-        "verdict": run.verdict if run else None, "score": float(run.score) if run else None,
-        "error_count": run.error_count if run else 0, "warning_count": run.warning_count if run else 0,
-    }
+        "id", "version_no", "spec_snapshot_id", "analysis_status", "parse_error", "note", "created_at",
+    )} | {"file_name": paper.file_name, "file_ext": paper.file_ext}
 
 
 def _workspace_payload(workspace, task, student, versions):
-    latest_valid = next((v for v in versions if v["id"] == workspace.latest_valid_version_id), None)
-    needs_rejudge = bool(
-        workspace.status in {"in_progress", "revision_requested"}
-        and task.status == "published"
-        and task.active_spec_snapshot_id is not None
-        and latest_valid is not None
-        and latest_valid["analysis_status"] == "completed"
-        and latest_valid["spec_snapshot_id"] != task.active_spec_snapshot_id
+    # The newest draft was uploaded under an older specification. Students are told; nothing is re-evaluated.
+    spec_changed = bool(
+        versions and workspace.status in {"in_progress", "revision_requested"} and task.status == "published"
+        and versions[-1]["spec_snapshot_id"] != task.active_spec_snapshot_id
     )
     return {key: getattr(workspace, key) for key in (
         "id", "task_id", "student_id", "class_id", "mentor_id", "reviewer_id", "status",
@@ -127,13 +106,13 @@ def _workspace_payload(workspace, task, student, versions):
     )} | {
         "task_title": task.title, "student_name": student.display_name,
         "active_spec_snapshot_id": task.active_spec_snapshot_id,
-        "needs_rejudge": needs_rejudge,
+        "spec_changed": spec_changed,
         "versions": versions,
     }
 
 
 def _versions(db, workspace_id):
-    return [_version_payload(version, paper, run) for version, paper, run in db.execute(
+    return [_version_payload(version, paper) for version, paper in db.execute(
         _version_query().where(PaperVersion.workspace_id == workspace_id, PaperVersion.is_void.is_(False))
         .order_by(PaperVersion.version_no)
     )]
@@ -349,14 +328,12 @@ def _version_for_actor(workspace_id, version_id, actor, db):
 
 
 @router.post("/workspaces/{workspace_id}/versions/{version_id}/reanalyze", status_code=202)
-def reanalyze_docx(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
-    """Create a fresh version via the normal upload path without modifying the original."""
+def reanalyze_version(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
+    """Parse the same original again as a new version. The original version stays as it was."""
     require_role(actor, "student")
-    version, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
-    if paper.file_ext != "docx" or version.analysis_status not in {"completed", "failed"}:
-        raise HTTPException(409, "仅可重新分析已结束的 DOCX 版本")
-    if getattr(request.app.state, "document_store", None) is None:
-        raise HTTPException(503, "文档存储未启用，暂时无法生成图表预览")
+    version, paper = _version_for_actor(workspace_id, version_id, actor, db)
+    if version.analysis_status not in {"completed", "failed"}:
+        raise HTTPException(409, "该版本还在解析，请稍后再试")
     try:
         with Path(paper.storage_path).open("rb") as source:
             data = source.read(settings.s0_max_upload_bytes + 1)
@@ -365,7 +342,7 @@ def reanalyze_docx(workspace_id: UUID, version_id: UUID, request: Request, actor
     if sha256(data).hexdigest() != paper.sha256:
         raise HTTPException(409, "原件校验未通过，请重新上传")
     return _create_version(workspace_id, request, actor, db, data, paper.file_name,
-                           f"使用 v{version.version_no} 原件按当前任务规范重新分析")
+                           f"使用 v{version.version_no} 原件重新解析")
 
 
 @contextmanager
@@ -385,82 +362,9 @@ def _legacy_render(paper):
     return legacy_render_blocks(document)
 
 
-def _run_summary(run):
-    return {key: getattr(run, key) for key in (
-        "id", "workspace_version_id", "spec_snapshot_id", "checked_at", "verdict", "score",
-        "error_count", "warning_count", "passed_rules_count", "skipped_rules_count", "duration_ms",
-    )}
-
-
-@router.get("/workspaces/{workspace_id}/versions/{version_id}/runs")
-def list_runs(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database):
-    _version_for_actor(workspace_id, version_id, actor, db)
-    runs = db.scalars(select(CheckRun).where(CheckRun.workspace_version_id == version_id)
-                      .order_by(CheckRun.checked_at.desc(), CheckRun.id))
-    return [_run_summary(run) for run in runs]
-
-
-@router.get("/workspaces/{workspace_id}/versions/{version_id}/runs/{run_id}")
-def run_detail(workspace_id: UUID, version_id: UUID, run_id: UUID, request: Request, actor: Actor, db: Database):
-    version, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
-    run = db.get(CheckRun, run_id)
-    if not run or run.workspace_version_id != version.id:
-        raise HTTPException(404, "该版本没有此分析运行")
-    spec = db.get(SpecSnapshot, run.spec_snapshot_id)
-    artifact = None
-    if run.artifact_doc_id:
-        with _document_store(request) as store:
-            artifact = store.load_artifact(run.artifact_doc_id)
-            if (artifact["version_id"] != str(version_id) or artifact["workspace_id"] != str(workspace_id)
-                    or artifact["spec_snapshot_sha256"] != spec.sha256 or artifact["ir_doc_id"] != paper.ir_doc_id):
-                raise DocumentStoreError("Artifact does not match the committed evaluation")
-    findings = db.scalars(select(CheckViolation).where(CheckViolation.check_run_id == run.id))
-    return _run_summary(run) | {
-        "spec_snapshot": {key: getattr(spec, key) for key in
-                          ("id", "code", "name", "version", "sha256", "rules_payload", "manual_checklist")},
-        "rulebook_summary": run.rulebook_summary, "artifact": artifact,
-        "violations": [ViolationResponse.model_validate(v) for v in sorted(findings, key=_violation_order)],
-    }
-
-
-@router.post("/workspaces/{workspace_id}/versions/{version_id}/runs")
-def rejudge(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
-    require_role(actor, "student")
-    version, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
-    workspace = db.get(PaperWorkspace, workspace_id)
-    task = get_task(db, workspace.task_id)
-    try:
-        run = rejudge_draft(
-            db,
-            getattr(request.app.state, "document_store", None),
-            workspace,
-            version,
-            paper,
-            task,
-            actor_id=actor.id,
-        )
-        payload = _run_summary(run)
-        db.commit()
-        return payload
-    except StaleAnalysis as exc:
-        raise HTTPException(409, str(exc)) from exc
-    except (PyMongoError, DocumentStoreError) as exc:
-        raise HTTPException(503, "暂时无法读取解析快照或保存重判结果") from exc
-
-
 @router.get("/workspaces/{workspace_id}/versions/{version_id}")
-def version_detail(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database,
-                   run_id: UUID | None = None):
-    version, paper, run = _version_for_actor(workspace_id, version_id, actor, db)
-    if run_id is not None:
-        run = db.get(CheckRun, run_id)
-        if not run or run.workspace_version_id != version.id:
-            raise HTTPException(404, "该版本没有此分析运行")
-    history = db.execute(select(CheckRun.id, SpecSnapshot.name, SpecSnapshot.sha256, CheckRun.checked_at)
-                         .join(SpecSnapshot, CheckRun.spec_snapshot_id == SpecSnapshot.id)
-                         .where(CheckRun.workspace_version_id == version_id)
-                         .order_by(CheckRun.checked_at.desc(), CheckRun.id)).mappings().all()
-    findings = (db.scalars(select(CheckViolation).where(CheckViolation.check_run_id == run.id)).all() if run else [])
+def version_detail(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
+    version, paper = _version_for_actor(workspace_id, version_id, actor, db)
     if paper.ir_doc_id or version.render_doc_id:
         with _document_store(request) as store:
             summary = store.load_ir_summary(paper.ir_doc_id)
@@ -471,7 +375,8 @@ def version_detail(workspace_id: UUID, version_id: UUID, request: Request, actor
             page_dims = page_dimensions_pt(store.load_page_setups(paper.ir_doc_id))
             ir_summary = IRSummary.model_validate(summary)
     else:
-        ir_summary = _ir_summary(paper.parsed_ir)
+        ir_summary = (IRSummary.model_validate(DocumentIR.model_validate(paper.parsed_ir), from_attributes=True)
+                      if paper.parsed_ir is not None else None)
         paragraphs = (paper.parsed_ir or {}).get("paragraphs", [])
         page_dims = page_dimensions_pt((paper.parsed_ir or {}).get("page_setups"))
         legacy = _legacy_render(paper)
@@ -496,10 +401,7 @@ def version_detail(workspace_id: UUID, version_id: UUID, request: Request, actor
     else:
         preview_pdf_ready = False
         preview_page_count = None
-    return _version_payload(version, paper, run) | {
-        "runs": [dict(row) for row in history], "current_run_id": version.check_run_id,
-        "rulebook_summary": run.rulebook_summary if run and run.rulebook_summary is not None else version.rulebook_summary,
-        "violations": [ViolationResponse.model_validate(finding) for finding in sorted(findings, key=_violation_order)],
+    return _version_payload(version, paper) | {
         "ir_summary": ir_summary,
         "paragraphs": list(_paragraphs({"paragraphs": paragraphs}, page_dims=page_dims, preview_boxes=preview_boxes)),
         "render_summary": rendering,
@@ -514,7 +416,7 @@ def version_blocks(workspace_id: UUID, version_id: UUID, request: Request, actor
                    kind: Literal["paragraph", "table", "figure", "formula"] | None = None,
                    limit: Annotated[int, Query(ge=1, le=500)] = 100,
                    offset: Annotated[int, Query(ge=0)] = 0):
-    version, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    version, paper = _version_for_actor(workspace_id, version_id, actor, db)
     render_doc_id = version.render_doc_id
     if render_doc_id is not None:
         # Release the PG connection before querying MongoDB.
@@ -546,7 +448,7 @@ def version_blocks(workspace_id: UUID, version_id: UUID, request: Request, actor
 @router.get("/workspaces/{workspace_id}/versions/{version_id}/assets/{sha256}")
 def version_asset(workspace_id: UUID, version_id: UUID, sha256: Annotated[str, PathParam(pattern=r"^[0-9a-f]{64}$")],
                   request: Request, actor: Actor, db: Database):
-    version, _, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    version, _ = _version_for_actor(workspace_id, version_id, actor, db)
     render_doc_id = version.render_doc_id
     # Release the PG connection before querying MongoDB and reading asset bytes from disk.
     db.close()
@@ -678,7 +580,7 @@ def _stream_file_slice(path: Path, start: int, length: int):
 
 @router.head("/workspaces/{workspace_id}/versions/{version_id}/source-pdf")
 def head_source_pdf(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database):
-    _, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    _, paper = _version_for_actor(workspace_id, version_id, actor, db)
     meta = {
         "file_ext": paper.file_ext,
         "storage_path": paper.storage_path,
@@ -693,7 +595,7 @@ def head_source_pdf(workspace_id: UUID, version_id: UUID, actor: Actor, db: Data
 
 @router.get("/workspaces/{workspace_id}/versions/{version_id}/source-pdf")
 def get_source_pdf(workspace_id: UUID, version_id: UUID, request: Request, actor: Actor, db: Database):
-    _, paper, _ = _version_for_actor(workspace_id, version_id, actor, db)
+    _, paper = _version_for_actor(workspace_id, version_id, actor, db)
     meta = {
         "file_ext": paper.file_ext,
         "storage_path": paper.storage_path,
@@ -737,16 +639,11 @@ def export_version_annotated_pdf(
     actor: Actor,
     db: Database,
     payload: AnnotatedPdfExportRequest | None = None,
-    run_id: UUID | None = None,
 ):
     """Export an annotated PDF for any completed DOCX or PDF version (200 on cache hit, 202 async job on miss)."""
-    version, paper, run = _version_for_actor(workspace_id, version_id, actor, db)
-    if run_id is not None:
-        run = db.get(CheckRun, run_id)
-        if run is None or run.workspace_version_id != version.id:
-            raise HTTPException(404, "该版本没有此分析运行")
-    if version.analysis_status != "completed" or run is None:
-        raise HTTPException(409, "仅支持对已完成分析的论文版本导出批注版")
+    version, paper = _version_for_actor(workspace_id, version_id, actor, db)
+    if version.analysis_status != "completed":
+        raise HTTPException(409, "仅支持对解析完成的论文版本导出批注版")
     file_ext = (paper.file_ext or "").lower()
     if file_ext not in {"docx", "pdf"}:
         raise HTTPException(409, "当前文件格式不支持导出批注版 PDF")
@@ -754,7 +651,7 @@ def export_version_annotated_pdf(
     issues_list = list(
         db.scalars(
             select(Issue)
-            .where(Issue.workspace_id == workspace_id)
+            .where(Issue.workspace_id == workspace_id, Issue.source == "manual")
             .order_by(Issue.created_at.asc(), Issue.id.asc())
         )
     )
@@ -781,8 +678,6 @@ def export_version_annotated_pdf(
     workspace_issue_rows = [
         {
             "id": str(item.id),
-            "source": item.source,
-            "rule_code": item.rule_code,
             "category": item.category,
             "title": item.title,
             "body": item.body,
@@ -793,30 +688,15 @@ def export_version_annotated_pdf(
         for item in issues_list
     ]
 
-    violation_rows = [
-        {
-            "rule_code": v.rule_code,
-            "severity": v.severity,
-            "location": dict(v.location or {}),
-        }
-        for v in sorted(
-            db.scalars(select(CheckViolation).where(CheckViolation.check_run_id == run.id)),
-            key=_violation_order,
-        )
-    ]
-
     export_args = {
         "version_id": version.id,
         "version_no": version.version_no,
-        "run_id": run.id,
         "file_name": paper.file_name,
         "file_ext": file_ext,
         "paper_sha256": paper.sha256,
         "storage_path": Path(paper.storage_path),
         "ir_doc_id": paper.ir_doc_id,
         "parsed_ir": paper.parsed_ir,
-        "raw_rulebook": list(run.rulebook_summary if run.rulebook_summary is not None else (version.rulebook_summary or [])),
-        "violations": violation_rows,
         "workspace_issues": workspace_issue_rows,
         "page_mode": (payload or AnnotatedPdfExportRequest()).page_mode,
         "store": getattr(request.app.state, "document_store", None),
@@ -828,13 +708,10 @@ def export_version_annotated_pdf(
         digest, _cached_path, export_name, cached_bytes = prepare_annotated_export(
             version_id=export_args["version_id"],
             version_no=export_args["version_no"],
-            run_id=export_args["run_id"],
             file_name=export_args["file_name"],
             file_ext=export_args["file_ext"],
             paper_sha256=export_args["paper_sha256"],
             storage_path=export_args["storage_path"],
-            raw_rulebook=export_args["raw_rulebook"],
-            violations=export_args["violations"],
             workspace_issues=export_args["workspace_issues"],
             page_mode=export_args["page_mode"],
         )

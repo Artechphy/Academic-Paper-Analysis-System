@@ -1,4 +1,4 @@
-"""Phase 3 Golden Evaluation Matrix across all real PDF samples in input/pdf/ + confidence tiering."""
+"""Parser golden matrix across all real PDF samples in input/pdf/."""
 from __future__ import annotations
 
 import os
@@ -8,10 +8,7 @@ import re
 import pymupdf
 import pytest
 
-from app.db.seed import PKU_RULES_BY_CODE
-from app.engine.evaluator import evaluate
 from app.parsers.pdf_parser import parse_pdf
-from app.schemas.ir import DocumentIR, ParagraphIR
 
 ROOT = Path(__file__).resolve().parents[2]
 SAMPLE_DIR = Path(os.getenv("TEST_PDF_SAMPLE_DIR", str(ROOT / "input" / "pdf")))
@@ -80,36 +77,3 @@ def test_real_pdf_golden_evaluation_matrix():
         assert container_formula_fps == [], (
             f"{pdf_path.name}: formula inside figure/table: {container_formula_fps[:3]}"
         )
-
-
-def test_pdf_heuristic_confidence_and_optional_downgrade():
-    """PDF heuristic rules annotate location.confidence='heuristic' and support configurable warning downgrade."""
-    document = DocumentIR(
-        file_name="稿件.pdf",
-        file_ext="pdf",
-        page_count=2,
-        paragraphs=[
-            ParagraphIR(index=0, page_no=1, section_key="toc", text="目录首段"),
-            ParagraphIR(index=1, page_no=2, section_key="body", text="正文首段"),
-        ],
-    )
-    base_rule = PKU_RULES_BY_CODE["PAGE_NUMBER_STYLE"]
-    res_default = evaluate(document, [base_rule])
-    assert res_default.violations
-    assert res_default.violations[0].severity == "error"
-    assert res_default.violations[0].location["confidence"] == "heuristic"
-    assert "DOCX" in res_default.violations[0].location["confidence_note"]
-
-    downgraded_rule = {
-        "rule_code": base_rule.code,
-        "category": base_rule.category,
-        "name": base_rule.name,
-        "severity": base_rule.severity,
-        "applies_to": base_rule.applies_to,
-        "enabled": True,
-        "params": dict(base_rule.params) | {"downgrade_pdf_heuristic": True},
-    }
-    res_down = evaluate(document, [downgraded_rule])
-    assert res_down.violations
-    assert res_down.violations[0].severity == "warning"
-    assert res_down.violations[0].location["confidence"] == "heuristic"

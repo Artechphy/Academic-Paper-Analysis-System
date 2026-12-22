@@ -26,6 +26,7 @@ from app.db.models import (
     User,
 )
 from app.modules.reviews.consensus import evaluate_task_consensus
+from app.parsers.preview_pdf import ensure_docx_preview_pdf
 
 BLIND_SELF_CHECKLIST: list[str] = [
     "确认封面、致谢与页眉页脚已移除本人姓名与学号",
@@ -50,11 +51,6 @@ DOUBLE_BLIND_ALLOWED_FIELDS = frozenset({
     "file_size",
     "spec_version",
     "spec_name",
-    "auto_verdict",
-    "auto_score",
-    "error_count",
-    "warning_count",
-    "auto_issues",
     "rubric_config",
     "review_state",
     "review",
@@ -348,21 +344,6 @@ def _sanitized_review_dto(review: FinalReview | None) -> dict[str, Any] | None:
     }
 
 
-def _sanitized_auto_issues(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
-    raw_items = snapshot.get("auto_issues") or []
-    return [
-        {
-            "id": str(item.get("id", "")),
-            "rule_code": item.get("rule_code"),
-            "title": str(item.get("title", "")),
-            "status": str(item.get("status", "")),
-            "remaining": item.get("remaining"),
-        }
-        for item in raw_items
-        if isinstance(item, dict)
-    ]
-
-
 def project_blind_assignment_dto(
     *,
     assignment: ReviewAssignment,
@@ -401,11 +382,6 @@ def project_blind_assignment_dto(
         "file_size": submission.file_size,
         "spec_version": snapshot.get("spec_version"),
         "spec_name": snapshot.get("spec_name"),
-        "auto_verdict": snapshot.get("verdict"),
-        "auto_score": snapshot.get("score"),
-        "error_count": int(snapshot.get("error_count", 0)),
-        "warning_count": int(snapshot.get("warning_count", 0)),
-        "auto_issues": _sanitized_auto_issues(snapshot),
         "rubric_config": rubric_config,
         "review_state": review_state,
         "review": _sanitized_review_dto(review),
@@ -456,8 +432,6 @@ def get_or_create_redacted_pdf(submission: FormalSubmission) -> Path:
     if ext == "pdf":
         source_pdf_bytes = raw
     elif ext == "docx":
-        from app.modules.workspaces.preview_pdf import ensure_docx_preview_pdf
-
         preview_path, _, _ = ensure_docx_preview_pdf(orig_path, submission.sha256, [])
         if preview_path is None or not preview_path.is_file():
             raise FileNotFoundError("DOCX 脱敏预览 PDF 暂不可用")

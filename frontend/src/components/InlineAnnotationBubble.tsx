@@ -14,7 +14,6 @@ interface InlineAnnotationBubbleProps {
   workspaceId: string;
   versionId: string;
   versionNo: number;
-  runId: string;
   actorRole: 'student' | 'mentor';
   target: InlineBubbleTarget;
   flipUp?: boolean;
@@ -27,7 +26,6 @@ export function InlineAnnotationBubble({
   workspaceId,
   versionId,
   versionNo,
-  runId,
   actorRole,
   target,
   flipUp = false,
@@ -82,7 +80,6 @@ export function InlineAnnotationBubble({
           ? {
               anchor_kind: 'pdf_bbox' as const,
               version_id: versionId,
-              run_id: runId,
               page: target.pageNo,
               bbox: target.bbox,
               excerpt: target.text.trim().slice(0, 120) || undefined,
@@ -94,7 +91,6 @@ export function InlineAnnotationBubble({
           : {
               anchor_kind: 'paragraph' as const,
               version_id: versionId,
-              run_id: runId,
               paragraph_index: target.paragraphIndex,
               category,
               title: cleanTitle,

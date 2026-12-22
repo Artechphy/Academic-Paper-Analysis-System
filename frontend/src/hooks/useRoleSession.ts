@@ -6,9 +6,7 @@ import type {
   ClassGroup,
   PaperTask,
   RoleTodosResponse,
-  RuleItem,
   SpecTemplate,
-  SpecTemplateDetail,
   WorkspaceSummary,
 } from '../types/v2';
 
@@ -23,7 +21,6 @@ export function useRoleSession(notify: (msg: string) => void) {
   const [classMembers, setClassMembers] = useState<Account[]>([]);
   const [tasks, setTasks] = useState<PaperTask[]>([]);
   const [templates, setTemplates] = useState<SpecTemplate[]>([]);
-  const [selectedTemplateDetail, setSelectedTemplateDetail] = useState<SpecTemplateDetail | null>(null);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
   const [todos, setTodos] = useState<RoleTodosResponse | null>(null);
@@ -133,23 +130,6 @@ export function useRoleSession(notify: (msg: string) => void) {
     setTodos(null);
   }, []);
 
-  const handleToggleRule = useCallback(
-    async (templateId: string, rule: RuleItem) => {
-      try {
-        const updated = await apiV2.patchTemplateRule(templateId, rule.id, { enabled: !rule.enabled });
-        setSelectedTemplateDetail((prev) =>
-          prev && prev.id === templateId
-            ? { ...prev, rule_items: prev.rule_items.map((r) => (r.id === updated.id ? updated : r)) }
-            : prev,
-        );
-        notify(`已${updated.enabled ? '启用' : '停用'}规则 ${updated.rule_code}`);
-      } catch (err) {
-        notify(err instanceof ApiError ? err.message : '更新规则失败');
-      }
-    },
-    [notify],
-  );
-
   return {
     user,
     authChecking,
@@ -164,8 +144,6 @@ export function useRoleSession(notify: (msg: string) => void) {
     tasks,
     setTasks,
     templates,
-    selectedTemplateDetail,
-    setSelectedTemplateDetail,
     workspaces,
     setWorkspaces,
     pendingReviewsCount,
@@ -176,6 +154,5 @@ export function useRoleSession(notify: (msg: string) => void) {
     loadRoleData,
     handleAuthenticated,
     clearSession,
-    handleToggleRule,
   };
 }

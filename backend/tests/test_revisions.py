@@ -1,4 +1,4 @@
-"""Rulebook grouping, annotated PDF rendering and Word conversion on real documents."""
+"""Annotated PDF rendering, Word conversion and parser geometry on real documents."""
 from collections import Counter
 from contextlib import closing
 from io import BytesIO
@@ -8,24 +8,16 @@ import pymupdf
 import pytest
 
 from app.config import Settings
-from app.db.seed import PKU_MASTER_RULES, PKU_RULES_BY_CODE
-from app.engine.evaluator import Violation, evaluate
+from app.parsers import latex_annotator
 from app.parsers.docx_parser import parse_docx
 from app.parsers.pdf_parser import parse_pdf
-from app.revisions import latex_annotator
-from app.revisions.consolidator import consolidate, select_pdf_annotations
+from app.schemas.annotations import AnchorLocation, MarginNote
 from tests.fixtures_generator import CHAPTER, EXAMPLE, _PdfSample, _png, make_pku_docx
 
 
-def _violation(code, page=None, paragraph=None, *, expected="规范", actual="待修正", severity="error"):
-    rule = PKU_RULES_BY_CODE[code]
-    location = {}
-    if page is not None:
-        location.update(page=page, bbox=[40, 90, 130, 102], excerpt="原文")
-    if paragraph is not None:
-        location["paragraph_index"] = paragraph
-    return Violation(rule_code=code, rule_name=rule.name, category=rule.category, severity=severity,
-                     location=location, expected=expected, actual=actual, message="请修正格式。")
+def _note(text="请补充论证。", *, page=1, author="mentor", status="open", bbox=(40, 90, 130, 102)):
+    return MarginNote(author=author, status=status, title="逻辑·补充论证", text=text,
+                      anchor=AnchorLocation(page=page, bbox=bbox and list(bbox), excerpt="原文"))
 
 
 def _word_bytes(document):
@@ -34,50 +26,14 @@ def _word_bytes(document):
     return result.getvalue()
 
 
-def test_rulebook_scopes_fixed_points_and_caps():
-    current = [
-        _violation("FILE_NAME_PATTERN"),
-        *(_violation("BODY_TYPOGRAPHY", page, index) for page in range(1, 40) for index in range(2)),
-        *(_violation("REFERENCE_GBT7714", page, page + 100) for page in range(1, 40)),
-        *(_violation("FIGURE_TABLE_CAPTION", 1, index + 200) for index in range(10)),
-        _violation("LINE_SPACING_MIN", 4, 80),
-    ]
-    original = current + [_violation("REFERENCE_GBT7714", 40, 140), _violation("PAGE_MARGINS", 2)]
-    book = consolidate(current, original, PKU_MASTER_RULES)
-    global_entry = next(e for e in book if e.rule_code == "FILE_NAME_PATTERN")
-    cluster = next(e for e in book if e.rule_code == "BODY_TYPOGRAPHY")
-    fixed = [e for e in book if e.status == "fixed"]
-    assert global_entry.scope == "global"
-    assert cluster.scope == "cluster" and cluster.original_count == cluster.total_count == 78
-    assert len(cluster.representative_anchors) == 39
-    assert [(e.rule_code, e.scope, e.total_count) for e in fixed] == [
-        ("PAGE_MARGINS", "global", 0), ("REFERENCE_GBT7714", "point", 0),
-    ]
-    # Stored rulebooks may still carry entries the retired assistant marked as ignored.
-    ignored = next(e for e in book if e.rule_code == "LINE_SPACING_MIN")
-    ignored.status = "ignored"
-    annotations = select_pdf_annotations(book)
-    assert len(annotations) == 25
-    assert max(Counter(a.anchor.page for a in annotations).values()) <= 4
-    assert all(a.entry.status != "ignored" for a in annotations)
-
-
-def test_rulebook_keeps_rule_errors_and_warnings_on_separate_cards():
-    wrong_header = _violation("HEADER_FORMAT", 5, expected="章名", actual="错误页眉")
-    wrong_distance = _violation("HEADER_FORMAT", severity="warning", expected="页眉距", actual="当前距离")
-    entries = consolidate([wrong_distance], [wrong_distance, wrong_header], PKU_MASTER_RULES)
-    assert [(e.severity, e.status, e.total_count, e.original_count) for e in entries] == [
-        ("error", "fixed", 0, 1), ("warning", "open", 1, 1),
-    ]
-    assert entries[0].affected_pages == [5] and entries[1].affected_pages == []
-
-
-def test_partially_corrected_compound_finding_keeps_its_open_rulebook_entry():
-    code = "FIGURE_TABLE_CAPTION"
-    original = _violation(code, 1, 0, expected="位置正确；编号正确")
-    remaining = _violation(code, 2, 0, expected="编号正确")
-    entry, = consolidate([remaining], [original], PKU_MASTER_RULES)
-    assert (entry.status, entry.total_count, entry.original_count, entry.affected_pages) == ("open", 1, 1, [2])
+def test_notes_are_capped_per_page_and_unresolved_ones_come_first():
+    notes = [_note(status="closed") for _ in range(10)] + [_note(status="open") for _ in range(6)]
+    notes += [_note(page=page, author="student") for page in range(2, 40)]
+    selected = latex_annotator.select_notes(notes)
+    counts = Counter(n.anchor.page for n in selected)
+    assert counts[1] == 8 and set(counts) == set(range(1, 40))
+    assert Counter(n.status for n in selected if n.anchor.page == 1) == {"open": 6, "closed": 2}
+    assert len(latex_annotator.select_notes(notes, max_total=5)) == 5
 
 
 def test_docx_bilingual_captions_can_match_an_object_two_paragraphs_away():
@@ -91,7 +47,7 @@ def test_docx_bilingual_captions_can_match_an_object_two_paragraphs_away():
     assert table.caption_text == "表1 汇总结果" and table.relative_position == "above"
 
 
-def test_pdf_bboxes_for_wrapped_text_objects_headers_and_findings():
+def test_pdf_bboxes_for_wrapped_text_objects_and_headers():
     sample = _PdfSample(None)
     with closing(sample.pdf):
         sample.new_page(1, chapter=True)
@@ -117,8 +73,6 @@ def test_pdf_bboxes_for_wrapped_text_objects_headers_and_findings():
     assert document.paragraphs[reference.paragraph_index].bbox[3] > 164
     figure, = document.figures_tables
     assert figure.bbox == document.paragraphs[figure.paragraph_index].bbox
-    result = evaluate(document, [PKU_RULES_BY_CODE["FIGURE_TABLE_CAPTION"], PKU_RULES_BY_CODE["REFERENCE_GBT7714"]])
-    assert result.violations and all(len(v.location["bbox"]) == 4 for v in result.violations)
 
 
 @pytest.mark.parametrize("on_path", [True, False], ids=["path-discovery", "homebrew-fallback"])
@@ -162,19 +116,21 @@ def test_real_latex_has_source_and_balloon_at_separate_coordinates(tmp_path):
         page = document.new_page()
         page.insert_text((55, 150), "Last page")
         document.save(source)
-    issue = _violation("BODY_TYPOGRAPHY", 1, 2)
-    issues = consolidate([issue], [issue], PKU_MASTER_RULES)
-    issues[0].bubble_note = "中文，危险字符 \\{}$&#%^~_ 均转义"
+    issues = [_note("中文，危险字符 \\{}$&#%^~_ 均转义"),
+              _note("请问这样可以吗", author="student", status="closed", bbox=None)]
     output = tmp_path / "annotated.pdf"
     count = latex_annotator.compile_annotated_pdf(source, output, issues, file_name="论文_&%{}.pdf")
     assert count == 2
     with pymupdf.open(output) as document:
         assert "论文修订批注" in document[0].get_text().replace(" ", "")
         assert "Source text" in document[1].get_text()
-        error, = document[1].search_for("ERROR")
+        text = "".join(page.get_text() for page in document).replace(" ", "").replace("\n", "")
+        assert "导师批注1条" in text and "学生提问1条" in text and "已解答" in text
+        assert not any(word in text for word in ("ERROR", "WARN", "自动检测", "违规"))
+        card, = document[1].search_for("导师批注")
         source_box, = document[1].search_for("Source text")
-        assert source_box.x0 < 130 < error.x0
-        assert 70 < error.y0 < 150
+        assert source_box.x0 < 130 < card.x0
+        assert 70 < card.y0 < 150
     assert latex_annotator.compile_annotated_pdf(source, output, issues, file_name="论文.pdf", page_mode="full") == 4
 
 

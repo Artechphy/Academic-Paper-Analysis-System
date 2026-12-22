@@ -1,14 +1,12 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense } from 'react';
 import { IssuePanel, type DiscussionProps } from './IssuePanel';
-import { ReportAnalyticsPanel } from './ReportAnalyticsPanel';
+import { SelfCheckList } from './SelfCheckList';
 import { StructuredDocumentCanvas } from './StructuredDocumentCanvas';
 import { SubmissionHistorySection } from './SubmissionPanel';
 import { MaterialButton } from './TaskMaterials';
 import {
   AlertTriangle,
   CalendarClock,
-  ChevronDown,
-  ChevronUp,
   ClipboardList,
   FileText,
   Loader2,
@@ -47,26 +45,15 @@ interface WorkspaceReaderViewProps {
   workspaceReviews: FinalReview[];
   onOpenSubmit: () => void;
   onOpenSpecDiff: () => void;
-  onExportAnnotatedPdf: () => void;
   onSelectIssue: (issue: WorkspaceIssue) => void;
   onIssueCreated: (issue: WorkspaceIssue) => void;
   onNotify: (msg: string) => void;
-  onSelectRun: (runId: string | null) => void;
-  onRejudge: (versionId: string) => void;
   onSelectVersion: (versionId: string) => void;
   onOpenUpload: () => void;
   onReanalyze: (versionId: string) => void;
   reanalyzing: boolean;
   activeIssueId: string | null;
-  activeViolationId: string | null;
-  onSelectViolation: (violationId: string | null) => void;
 }
-
-const VERDICT_LABEL: Record<string, string> = {
-  pass: '自动检测通过（辅助）',
-  fail: '存在待修格式项（辅助）',
-  error: '文档解析失败',
-};
 
 function formatDeadlineInfo(iso: string | null | undefined): {
   formatted: string;
@@ -114,46 +101,28 @@ export function WorkspaceReaderView({
   workspaceReviews,
   onOpenSubmit,
   onOpenSpecDiff,
-  onExportAnnotatedPdf,
   onSelectIssue,
   onIssueCreated,
   onNotify,
-  onSelectRun,
-  onRejudge,
   onSelectVersion,
   onOpenUpload,
   onReanalyze,
   reanalyzing,
   activeIssueId,
-  activeViolationId,
-  onSelectViolation,
   issueAnchor,
   issues,
 }: WorkspaceReaderViewProps) {
-  const [showAnalytics, setShowAnalytics] = useState(false);
-
-  const selectedRun = versionDetail?.runs.find((run) => run.id === versionDetail.run_id);
-  const basis = selectedRun ?? snapshot;
   const renderSummary = versionDetail?.render_summary ?? null;
-
-  useEffect(() => {
-    setShowAnalytics(false);
-  }, [versionDetail?.id, renderSummary?.render_doc_id]);
 
   const usePdfCanvas = Boolean(
     versionDetail &&
       (versionDetail.file_ext === 'pdf' || versionDetail.preview_pdf_ready),
   );
-  const canAnnotateCanvas = Boolean(
-    versionDetail &&
-      versionDetail.analysis_status === 'completed' &&
-      versionDetail.run_id === versionDetail.current_run_id,
-  );
+  const canAnnotateCanvas = versionDetail?.analysis_status === 'completed';
 
   const isProcessing =
     versionDetail?.analysis_status === 'pending' || versionDetail?.analysis_status === 'running';
-  const isParseFailed =
-    versionDetail?.analysis_status === 'failed' || versionDetail?.verdict === 'error';
+  const isParseFailed = versionDetail?.analysis_status === 'failed';
 
   const blockCounts = renderSummary?.block_counts ?? {};
   const figureCount = blockCounts.figure ?? 0;
@@ -265,13 +234,13 @@ export function WorkspaceReaderView({
           <div className="prop-row">
             <span className="prop-key">
               <ShieldCheck size={13} strokeWidth={1.65} />
-              规范快照
+              当前规范
             </span>
             <span className="prop-val">
-              {basis ? (
+              {snapshot ? (
                 <>
-                  <span>{basis.name}</span>
-                  <span className="mono">({basis.sha256.slice(0, 8)})</span>
+                  <span>{snapshot.name}</span>
+                  <span className="mono">v{snapshot.version}</span>
                 </>
               ) : (
                 '已冻结任务规范'
@@ -304,41 +273,22 @@ export function WorkspaceReaderView({
             </span>
           </div>
 
-          {versionDetail && versionDetail.runs.length > 1 && (
-            <div className="prop-row">
-              <label className="prop-key" htmlFor="analysis-history">检测记录</label>
-              <select id="analysis-history" className="form-input" value={versionDetail.run_id ?? ''}
-                onChange={(e) => onSelectRun(e.target.value === versionDetail.current_run_id ? null : e.target.value)}>
-                {versionDetail.runs.map((run) => (
-                  <option key={run.id} value={run.id}>
-                    {run.id === versionDetail.current_run_id ? '当前' : '历史'} · {run.sha256.slice(0, 8)} · {new Date(run.checked_at).toLocaleString()}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
           <div className="prop-row">
-            <span className="prop-key">自动检测</span>
+            <span className="prop-key">文档解析</span>
             <span className="prop-val">
               {isProcessing ? (
                 <span className="status-inline">
-                  <Loader2 size={12} /> 正在后台分析…
+                  <Loader2 size={12} /> 正在解析…
                 </span>
               ) : isParseFailed ? (
                 <span className="status-inline" data-tone="danger">
                   <span className="status-dot" data-tone="danger" />
                   解析失败
                 </span>
-              ) : versionDetail?.verdict === 'pass' ? (
+              ) : versionDetail ? (
                 <span className="status-inline" data-tone="ok">
                   <span className="status-dot" data-tone="ok" />
-                  {VERDICT_LABEL.pass}
-                </span>
-              ) : versionDetail?.verdict === 'fail' ? (
-                <span className="status-inline" data-tone="warn">
-                  <span className="status-dot" data-tone="warn" />
-                  {versionDetail.error_count} 错误 · {versionDetail.warning_count} 警告（辅助）
+                  完成
                 </span>
               ) : (
                 <span className="status-inline">尚未上传版本</span>
@@ -390,7 +340,6 @@ export function WorkspaceReaderView({
               })()}
               {canUpload &&
                 versionDetail &&
-                versionDetail.analysis_status === 'completed' &&
                 workspace.status !== 'reviewed' && (
                   <button type="button" className="btn-subtle" onClick={onOpenSubmit}>
                     <Send size={12} strokeWidth={1.65} />
@@ -412,8 +361,8 @@ export function WorkspaceReaderView({
       {isProcessing && (
         <div className="info-banner" role="status">
           <span>
-            正在按已冻结的规范快照异步解析与检测 <strong className="mono">v{versionDetail?.version_no}</strong>
-            ，页面将自动刷新结果。
+            正在解析 <strong className="mono">v{versionDetail?.version_no}</strong>
+            ，完成后页面会自动刷新，届时可以阅读和提意见。{canUpload && '不必等待解析，现在就可以正式提交。'}
           </span>
         </div>
       )}
@@ -423,9 +372,10 @@ export function WorkspaceReaderView({
           <div>
             <div className="fault-banner-title">
               <AlertTriangle size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
-              当前版本文档解析失败（未覆盖先前有效版本）
+              这一版解析失败，无法在线阅读和提意见
             </div>
-            <div>{versionDetail?.parse_error || '文件可能损坏或格式不受支持，请检查后重新上传。'}</div>
+            <div>{versionDetail?.parse_error || '文件可能损坏或格式不受支持。'}</div>
+            {canUpload && <div>可以重新解析或上传新版本。文件本身能打开时，也可以直接正式提交。</div>}
           </div>
           {workspace.latest_valid_version_id &&
             workspace.latest_valid_version_id !== selectedVersionId && (
@@ -440,33 +390,30 @@ export function WorkspaceReaderView({
         </div>
       )}
 
-      {canUpload && versionDetail && versionDetail.id === workspace.latest_valid_version_id &&
-        (workspace.status === 'in_progress' || workspace.status === 'revision_requested') &&
-        versionDetail.run_id === versionDetail.current_run_id &&
-        workspace.active_spec_snapshot_id && workspace.active_spec_snapshot_id !== versionDetail.spec_snapshot_id && (
-          <div className="doc-pager" role="status">
-            <span>规范已更新：可查看变更差异，或复用已有解析快照免重传重判（不新增版本，保留历史记录）。</span>
-            <div className="action-row-ops">
-              <button type="button" className="btn-subtle" onClick={onOpenSpecDiff}>
-                查看变更
-              </button>
-              <button type="button" className="btn-subtle" disabled={reanalyzing}
-                onClick={() => onRejudge(versionDetail.id)}>按新规范免重传重判</button>
-            </div>
-          </div>
-        )}
+      {canUpload && workspace.spec_changed && (
+        <div className="doc-pager" role="status">
+          <span>规范已更新。最新一版是按旧规范上传的，正式提交时以新规范为准，请对照变更检查论文。</span>
+          <button type="button" className="btn-subtle" onClick={onOpenSpecDiff}>
+            查看变更
+          </button>
+        </div>
+      )}
 
-      {canUpload && versionDetail?.file_ext === 'docx' && !isProcessing &&
+      {canUpload && versionDetail && !isProcessing &&
         selectedVersionId === versionDetail.id &&
-        (!renderSummary?.pagination_source || isParseFailed) && (
+        (isParseFailed || (versionDetail.file_ext === 'docx' && !renderSummary?.pagination_source)) && (
           <div className="doc-pager">
-            <span>可按当前任务规范重新分析 v{versionDetail.version_no} 原件，保留历史记录。</span>
+            <span>用 v{versionDetail.version_no} 的原件重新解析，会生成一个新版本，原来的版本保留。</span>
             <button type="button" className="btn-subtle" disabled={reanalyzing}
               onClick={() => onReanalyze(versionDetail.id)}>
-              {reanalyzing ? '正在创建版本…' : '重新分析并生成新版本'}
+              {reanalyzing ? '正在创建版本…' : '重新解析'}
             </button>
           </div>
         )}
+
+      {canUpload && versionDetail && snapshot && snapshot.manual_checklist.length > 0 && (
+        <SelfCheckList key={versionDetail.id} versionId={versionDetail.id} items={snapshot.manual_checklist} />
+      )}
 
       {workspace.versions.length === 0 ? (
         <div className="empty-state">
@@ -479,49 +426,8 @@ export function WorkspaceReaderView({
           )}
         </div>
       ) : loadingVersion && !versionDetail ? (
-        <div className="empty-state">正在加载检测报告与分析结果…</div>
+        <div className="empty-state">正在加载论文…</div>
       ) : versionDetail && !isParseFailed && !isProcessing ? (
-        <>
-          <section className="structured-drawer" aria-label="格式检测分析报告折叠区">
-            <button
-              type="button"
-              className="structured-drawer-toggle"
-              aria-expanded={showAnalytics}
-              onClick={() => setShowAnalytics((open) => !open)}
-            >
-              <span className="structured-drawer-title">
-                <ClipboardList size={14} strokeWidth={1.65} aria-hidden="true" />
-                <span>检测分析仪表盘与诊断报告</span>
-                <span className="structured-drawer-meta mono">
-                  {versionDetail.error_count} 错误 · {versionDetail.warning_count} 警告
-                  {versionDetail.score !== null ? ` · ${versionDetail.score.toFixed(0)} 分` : ''}
-                </span>
-              </span>
-              <span className="structured-drawer-action">
-                <span>{showAnalytics ? '收起分析' : '展开分析'}</span>
-                {showAnalytics ? (
-                  <ChevronUp size={15} strokeWidth={1.75} aria-hidden="true" />
-                ) : (
-                  <ChevronDown size={15} strokeWidth={1.75} aria-hidden="true" />
-                )}
-              </span>
-            </button>
-
-            {showAnalytics && (
-              <div className="structured-drawer-body">
-                <ReportAnalyticsPanel
-                  workspace={workspace}
-                  snapshot={snapshot}
-                  versionDetail={versionDetail}
-                  issues={issues}
-                  onOpenAnnotatedPreview={onExportAnnotatedPdf}
-                  onSelectViolation={(vid) => onSelectViolation(vid)}
-                  onSelectVersion={onSelectVersion}
-                />
-              </div>
-            )}
-          </section>
-
           <section className="unified-reader-stage" aria-label="论文阅读与批注画布">
             {usePdfCanvas ? (
               <Suspense fallback={<div className="empty-state">正在加载 PDF 阅读与批注画布…</div>}>
@@ -546,16 +452,13 @@ export function WorkspaceReaderView({
                 actorRole={canUpload ? 'student' : 'mentor'}
                 issues={issues}
                 issueAnchor={issueAnchor}
-                activeViolationId={activeViolationId}
                 showAnnotationHint
-                onSelectViolation={onSelectViolation}
                 onSelectIssue={onSelectIssue}
                 onIssueCreated={onIssueCreated}
                 onNotify={onNotify}
               />
             )}
           </section>
-        </>
       ) : null}
     </div>
   );
@@ -564,123 +467,14 @@ export function WorkspaceReaderView({
 interface WorkspaceInspectorProps {
   discussion: DiscussionProps;
   versionDetail: VersionDetail | null;
-  activeViolationId: string | null;
-  onSelectViolation: (violationId: string | null) => void;
 }
 
-export function WorkspaceInspector({
-  versionDetail,
-  activeViolationId,
-  onSelectViolation,
-  discussion,
-}: WorkspaceInspectorProps) {
-  const [tab, setTab] = useState<'rulebook' | 'violations' | 'issues'>('rulebook');
-  useEffect(() => {
-    if (discussion.draftIndex !== null || discussion.activeIssueId) setTab('issues');
-  }, [discussion.draftIndex, discussion.activeIssueId, discussion.issueSelectTick]);
-
-  if (!versionDetail) {
-    return (
-      <div className="inspector-scroll scroller">
-        <div className="empty-state">上传论文版本后，此处显示按规则聚合的自动格式检测结果。</div>
-      </div>
-    );
-  }
-
-  const rulebook = versionDetail.rulebook_summary ?? [];
-  const violations = versionDetail.violations ?? [];
-
+export function WorkspaceInspector({ versionDetail, discussion }: WorkspaceInspectorProps) {
   return (
     <div className="inspector-scroll scroller">
-      <div className="issue-buttons">
-        <button
-          type="button"
-          className="btn-subtle"
-          aria-pressed={tab === 'rulebook'}
-          onClick={() => setTab('rulebook')}
-        >
-          规则聚合 ({rulebook.length})
-        </button>
-        <button
-          type="button"
-          className="btn-subtle"
-          aria-pressed={tab === 'violations'}
-          onClick={() => setTab('violations')}
-        >
-          逐条定位 ({violations.length})
-        </button>
-        <button type="button" className="btn-subtle" aria-pressed={tab === 'issues'}
-          onClick={() => setTab('issues')}>问题讨论</button>
-      </div>
-
-      {tab === 'issues' ? (
-        <IssuePanel {...discussion} version={versionDetail} />
-      ) : versionDetail.analysis_status === 'failed' || versionDetail.verdict === 'error' ? (
-        <div className="empty-state">当前版本解析失败，未生成自动格式检测明细。</div>
-      ) : tab === 'rulebook' ? (
-        rulebook.length === 0 ? (
-          <div className="empty-state">未发现格式违规项（自动检测仅作格式排错辅助）。</div>
-        ) : (
-          rulebook.map((entry, idx) => (
-            <div key={`${entry.rule_code}-${idx}`} className="issue-card">
-              <div className="issue-card-top">
-                <span className="issue-source">
-                  <span className="status-dot" data-tone="auto" />
-                  自动检测
-                </span>
-                <span className="mono">{entry.rule_code}</span>
-              </div>
-              <div className="issue-title">{entry.rule_name || entry.rule_code}</div>
-              {entry.summary && <div className="issue-msg">{entry.summary}</div>}
-              <div className="issue-loc mono">
-                命中 {entry.total_count ?? 1} 处
-                {entry.affected_pages && entry.affected_pages.length > 0
-                  ? ` · 页码 ${entry.affected_pages.slice(0, 6).join(', ')}`
-                  : ''}
-              </div>
-            </div>
-          ))
-        )
-      ) : violations.length === 0 ? (
-        <div className="empty-state">当前版本无逐条格式违规。</div>
-      ) : (
-        violations.map((v) => {
-          const active = v.id === activeViolationId;
-          return (
-            <button
-              key={v.id}
-              type="button"
-              className="issue-card"
-              data-active={active ? 'true' : undefined}
-              onClick={() => onSelectViolation(active ? null : v.id)}
-            >
-              <div className="issue-card-top">
-                <span className="issue-source">
-                  <span className="status-dot" data-tone={v.severity === 'error' ? 'danger' : 'warn'} />
-                  {v.severity === 'error' ? '格式错误' : '格式提示'}
-                  {(v.location?.confidence === 'heuristic' || v.location?.confidence === 'low') && (
-                    <span
-                      className="badge-pill"
-                      data-tone="warn"
-                      title={v.location.confidence_note || 'PDF 启发式估算值，建议以 DOCX 复核'}
-                    >
-                      PDF 启发式提醒
-                    </span>
-                  )}
-                </span>
-                <span className="mono">
-                  {v.location?.page ? `P${v.location.page}` : v.rule_code}
-                </span>
-              </div>
-              <div className="issue-title">{v.rule_name}</div>
-              <div className="issue-msg">{v.message}</div>
-              <div className="issue-loc">
-                期望：{v.expected} · 实际：{v.actual}
-              </div>
-            </button>
-          );
-        })
-      )}
+      {versionDetail
+        ? <IssuePanel {...discussion} version={versionDetail} />
+        : <div className="empty-state">上传论文版本后，此处显示导师批注与提问。</div>}
     </div>
   );
 }

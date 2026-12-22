@@ -629,3 +629,23 @@
   }
 }
 
+
+.self-check {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-inspector);
+}
+
+.self-check summary {
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.self-check .manual-check-list { margin-top: 10px; }
+
+/* Names being confirmed must be readable in full. */
+.submit-preview-body .prop-sheet { grid-template-columns: minmax(0, 1fr); }
+.submit-preview-body .prop-val { white-space: normal; overflow-wrap: anywhere; }

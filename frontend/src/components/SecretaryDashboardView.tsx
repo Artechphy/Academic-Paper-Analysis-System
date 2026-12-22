@@ -254,13 +254,6 @@ export function SecretaryDashboardView({
                   <span className="metric-sub mono">逾期 {data.summary.overdue_count}</span>
                 </div>
                 <div className="metric-item">
-                  <span className="metric-label">自动检测合规（辅助）</span>
-                  <strong className="metric-value mono">
-                    通过 {data.summary.compliance.pass} · 待修 {data.summary.compliance.fail}
-                  </strong>
-                  <span className="metric-sub mono">未交 {data.summary.compliance.unsubmitted}</span>
-                </div>
-                <div className="metric-item">
                   <span className="metric-label">导师终评进度</span>
                   <strong className="metric-value mono">
                     已终评 {data.summary.review_progress.reviewed}
@@ -377,7 +370,6 @@ export function SecretaryDashboardView({
                         <th>学生</th>
                         <th>班级 / 导师</th>
                         <th>交付状态</th>
-                        <th>自动检测（辅助）</th>
                         <th>终评 / 聚合进度</th>
                         <th>终评结论</th>
                         <th>异常 / 仲裁干预</th>
@@ -415,20 +407,6 @@ export function SecretaryDashboardView({
                                 <div className="cell-sub mono">
                                   宽限至 {new Date(row.active_grace_grant.expires_at).toLocaleDateString('zh-CN')}
                                 </div>
-                              )}
-                            </td>
-                            <td data-label="自动检测（辅助）" className="mono">
-                              {row.auto_verdict ? (
-                                <span
-                                  className="status-inline"
-                                  data-tone={row.auto_verdict === 'pass' ? 'ok' : 'warn'}
-                                >
-                                  {row.auto_verdict === 'pass'
-                                    ? '通过'
-                                    : `${row.error_count ?? 0} 错误`}
-                                </span>
-                              ) : (
-                                '—'
                               )}
                             </td>
                             <td data-label="终评 / 聚合进度">

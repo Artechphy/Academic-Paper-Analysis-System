@@ -116,7 +116,6 @@ def _create_pdf_bbox_issue(client, ctx, *, title="实时坐标批注"):
             json={
                 "anchor_kind": "pdf_bbox",
                 "version_id": ctx["pdf_ver"],
-                "run_id": ctx["pdf_detail"]["run_id"],
                 "page": 1,
                 "bbox": {"x0": 0.12, "y0": 0.22, "x1": 0.84, "y1": 0.34},
                 "quads": [[0.12, 0.22, 0.84, 0.28], [0.12, 0.28, 0.72, 0.34]],
@@ -232,7 +231,6 @@ def test_pg_notify_transactional_and_multiworker(s4_runtime, s4_pg, tmp_path):
                         headers=headers,
                         json={
                             "version_id": ctx["pdf_ver"],
-                            "run_id": ctx["pdf_detail"]["run_id"],
                             "action": action,
                             "message": msg,
                         },
@@ -293,7 +291,7 @@ def test_pg_notify_transactional_and_multiworker(s4_runtime, s4_pg, tmp_path):
                 emit_workspace_event(
                     db,
                     workspace_id=ws_id,
-                    kind="rejudge_completed",
+                    kind="analysis_completed",
                     entity_id=sentinel_entity,
                     version_id=ctx["pdf_ver"],
                     actor_id=ctx["mentor_user"]["id"],
@@ -302,7 +300,7 @@ def test_pg_notify_transactional_and_multiworker(s4_runtime, s4_pg, tmp_path):
 
             for sub in (sub_a, sub_b):
                 frame = sub.get(timeout=5.0)
-                assert frame["data"]["kind"] == "rejudge_completed"
+                assert frame["data"]["kind"] == "analysis_completed"
                 assert frame["data"]["entity_id"] == str(sentinel_entity)
     finally:
         worker_a.close()
@@ -334,7 +332,6 @@ def test_sse_reconnect_last_event_id(s4_runtime, s4_pg, tmp_path):
                 headers=headers,
                 json={
                     "version_id": ctx["pdf_ver"],
-                    "run_id": ctx["pdf_detail"]["run_id"],
                     "action": action,
                     "message": msg,
                 },

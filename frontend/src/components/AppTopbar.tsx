@@ -30,6 +30,13 @@ const VIEW_TITLES: Record<Exclude<ActiveView, 'workspace-reader'>, string> = {
   'secretary-specs': '规范配置库',
 };
 
+const REVIEW_STATE: Record<WorkspaceSummary['status'], { label: string; tone: string }> = {
+  in_progress: { label: '未提交', tone: 'muted' },
+  submitted: { label: '待评审', tone: 'accent' },
+  revision_requested: { label: '退回修改', tone: 'warn' },
+  reviewed: { label: '已完成', tone: 'ok' },
+};
+
 interface AppTopbarProps {
   user: Account;
   view: ActiveView;
@@ -38,6 +45,7 @@ interface AppTopbarProps {
   hasInspector: boolean;
   activeWorkspace: WorkspaceSummary | null;
   versionDetail: VersionDetail | null;
+  openIssueCount: number;
   pendingReviewsCount: number;
   annotatedPageMode: 'issues_only' | 'full';
   downloadingAnnotatedVersionId: string | null;
@@ -49,7 +57,6 @@ interface AppTopbarProps {
     id: string;
     version_no: number;
     file_name: string;
-    run_id?: string | null;
   }) => void;
   onOpenJoin: () => void;
   onOpenUpload: () => void;
@@ -67,6 +74,7 @@ export function AppTopbar({
   hasInspector,
   activeWorkspace,
   versionDetail,
+  openIssueCount,
   pendingReviewsCount,
   annotatedPageMode,
   downloadingAnnotatedVersionId,
@@ -82,6 +90,7 @@ export function AppTopbar({
   onOpenCloneSpec,
   onOpenReviewQueue,
 }: AppTopbarProps) {
+  const reviewState = REVIEW_STATE[activeWorkspace?.status ?? 'in_progress'];
   return (
     <header className="ws-topbar">
       <div className="topbar-left">
@@ -123,15 +132,14 @@ export function AppTopbar({
       <div className="topbar-right">
         {view === 'workspace-reader' && versionDetail && (
           <>
-            <div className="dual-spine" aria-label="双轨状态概要">
+            <div className="dual-spine" aria-label="论文状态概要">
               <span className="spine-segment">
-                <span className="status-dot" data-tone="auto" />
-                <span>
-                  自动检测{' '}
-                  {versionDetail.analysis_status === 'failed' || versionDetail.verdict === 'error'
-                    ? '失败'
-                    : `${versionDetail.error_count} 错误`}
-                </span>
+                <span className="status-dot" data-tone="manual" />
+                <span>意见 {openIssueCount} 未关闭</span>
+              </span>
+              <span className="spine-segment">
+                <span className="status-dot" data-tone={reviewState.tone} />
+                <span>终评 {reviewState.label}</span>
               </span>
             </div>
             <AnnotatedExportPopover

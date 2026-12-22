@@ -89,7 +89,6 @@ export default function App() {
     workspaceId: ws.activeWorkspaceId,
     user,
     selectedVersionIdRef: ws.selectedVersionIdRef,
-    selectedRunIdRef: ws.selectedRunIdRef,
     onSelectVersion: ws.selectVersion,
     onWorkspaceUpdated: handleWorkspaceUpdated,
     onVersionDetailUpdated: ws.setVersionDetail,
@@ -106,10 +105,9 @@ export default function App() {
   function draftAt(index: number | null) {
     ws.setDraftIndex(index);
     setInspectorCollapsed(false);
-    ws.setActiveViolationId(null);
     ws.setIssueAnchor(
-      index !== null && ws.versionDetail?.run_id
-        ? { version_id: ws.versionDetail.id, run_id: ws.versionDetail.run_id, paragraph_index: index }
+      index !== null && ws.versionDetail
+        ? { version_id: ws.versionDetail.id, paragraph_index: index }
         : null,
     );
   }
@@ -117,18 +115,13 @@ export default function App() {
   function locateIssue(anchor: IssueAnchor, issueId?: string) {
     if (anchor.version_id !== ws.selectedVersionId) {
       ws.setSelectedVersionId(anchor.version_id);
-      ws.setSelectedRunId(anchor.run_id);
-    } else if (anchor.run_id && anchor.run_id !== ws.selectedRunId) {
-      ws.setSelectedRunId(anchor.run_id);
     }
-    ws.setActiveViolationId(null);
     ws.setActiveIssueId(issueId ?? null);
     ws.setIssueAnchor({ ...anchor });
     if (window.matchMedia('(max-width: 759px)').matches) setInspectorCollapsed(true);
   }
 
   function handleSelectCanvasIssue(issue: WorkspaceIssue) {
-    ws.setActiveViolationId(null);
     ws.setActiveIssueId(issue.id);
     ws.setIssueSelectTick((n) => n + 1);
     ws.setIssueAnchor({ ...issue.anchor });
@@ -137,7 +130,6 @@ export default function App() {
 
   function handleCanvasIssueCreated(created: WorkspaceIssue) {
     ws.setWorkspaceIssues((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
-    ws.setActiveViolationId(null);
     ws.setActiveIssueId(created.id);
     ws.setIssueSelectTick((n) => n + 1);
     ws.setIssueAnchor({ ...created.anchor });
@@ -149,7 +141,6 @@ export default function App() {
     const existing = session.workspaces.find((w) => w.id === workspaceId);
     if (workspaceId !== ws.activeWorkspaceId) ws.setVersionDetail(null);
     ws.setActiveWorkspaceId(workspaceId);
-    ws.setActiveViolationId(null);
     ws.setSelectedVersionId(
       existing && existing.versions.length > 0 ? existing.versions[existing.versions.length - 1].id : null,
     );
@@ -218,7 +209,11 @@ export default function App() {
       setDashboardTaskId(item.task_id);
       return setView('secretary-dashboard');
     }
-    if (item.workspace_id) return openWorkspace(item.workspace_id);
+    if (item.workspace_id) {
+      openWorkspace(item.workspace_id);
+      if (item.kind === 'spec_changed') setSpecDiffOpen(true);
+      return;
+    }
     setView(user?.role === 'student' ? 'student-tasks' : user?.role === 'mentor' ? 'mentor-classes' : 'secretary-tasks');
   }
 
@@ -227,33 +222,14 @@ export default function App() {
     setUploading(true);
     try {
       const accepted = sourceId
-        ? await apiV2.reanalyzeDocx(ws.activeWorkspaceId, sourceId)
+        ? await apiV2.reanalyzeVersion(ws.activeWorkspaceId, sourceId)
         : await apiV2.uploadVersion(ws.activeWorkspaceId, file!, note ?? '');
       handleWorkspaceUpdated(await apiV2.getWorkspace(ws.activeWorkspaceId));
-      ws.setActiveViolationId(null);
-      ws.setSelectedVersionId(accepted.version_id);
+        ws.setSelectedVersionId(accepted.version_id);
       setUploadOpen(false);
-      notify(`已受理 v${accepted.version_no}，后台正在执行格式分析`);
+      notify(`已受理 v${accepted.version_no}，正在后台解析`);
     } catch (err) {
       notify(err instanceof ApiError ? err.message : '上传失败');
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  async function handleRejudge(vid: string) {
-    if (!ws.activeWorkspace) return;
-    setUploading(true);
-    try {
-      await apiV2.rejudgeVersion(ws.activeWorkspace.id, vid);
-      ws.setSelectedRunId(null);
-      ws.setActiveViolationId(null);
-      ws.setRunRefresh((n) => n + 1);
-      setSpecDiffOpen(false);
-      session.refreshTodos();
-      notify('已按当前规范重判，论文版本不变');
-    } catch (err) {
-      notify(err instanceof ApiError ? err.message : '重判失败');
     } finally {
       setUploading(false);
     }
@@ -282,12 +258,11 @@ export default function App() {
       activeWorkspaceId={ws.activeWorkspaceId}
       activeWorkspace={ws.activeWorkspace}
       selectedVersionId={ws.selectedVersionId}
-      versionDetail={ws.versionDetail}
       downloadingAnnotatedVersionId={ws.downloadingAnnotatedVersionId}
       onSelectView={setView}
       onRefreshTodos={session.refreshTodos}
       onOpenWorkspace={openWorkspace}
-      onSelectVersion={(vid) => { ws.setSelectedVersionId(vid); ws.setActiveViolationId(null); }}
+      onSelectVersion={ws.setSelectedVersionId}
       onDownloadAnnotatedPdf={ws.handleDownloadAnnotatedPdf}
       onCloseDrawer={() => drawerRef.current?.close()}
     />
@@ -334,6 +309,7 @@ export default function App() {
           hasInspector={hasInspector}
           activeWorkspace={ws.activeWorkspace}
           versionDetail={ws.versionDetail}
+          openIssueCount={ws.workspaceIssues.filter((i) => i.status !== 'closed').length}
           pendingReviewsCount={session.pendingReviewsCount}
           annotatedPageMode={ws.annotatedPageMode}
           downloadingAnnotatedVersionId={ws.downloadingAnnotatedVersionId}
@@ -373,28 +349,14 @@ export default function App() {
               workspaceReviews={ws.workspaceReviews}
               onOpenSubmit={() => setSubmitOpen(true)}
               onOpenSpecDiff={() => setSpecDiffOpen(true)}
-              onExportAnnotatedPdf={() => {
-                if (ws.versionDetail) {
-                  void ws.handleDownloadAnnotatedPdf({
-                    id: ws.versionDetail.id,
-                    version_no: ws.versionDetail.version_no,
-                    file_name: ws.versionDetail.file_name,
-                    run_id: ws.versionDetail.run_id,
-                  });
-                }
-              }}
               onSelectIssue={handleSelectCanvasIssue}
               onIssueCreated={handleCanvasIssueCreated}
               onNotify={notify}
-              onSelectRun={(id) => { ws.setIssueAnchor(null); ws.setDraftIndex(null); ws.setSelectedRunId(id); ws.setActiveViolationId(null); }}
-              onRejudge={handleRejudge}
-              onSelectVersion={(vid) => { ws.setSelectedVersionId(vid); ws.setActiveViolationId(null); }}
+              onSelectVersion={ws.setSelectedVersionId}
               onOpenUpload={() => setUploadOpen(true)}
               onReanalyze={(id) => void handleUploadVersion(undefined, undefined, id)}
               reanalyzing={uploading}
               activeIssueId={ws.activeIssueId}
-              activeViolationId={ws.activeViolationId}
-              onSelectViolation={(id) => { ws.setIssueAnchor(null); ws.setActiveIssueId(null); ws.setActiveViolationId(id); }}
             />
           )}
           {view === 'mentor-classes' && (
@@ -464,30 +426,16 @@ export default function App() {
             />
           )}
           {view === 'secretary-specs' && (
-            <SecretarySpecsView
-              templates={session.templates}
-              selectedDetail={session.selectedTemplateDetail}
-              onSelectTemplate={async (tid) => {
-                try { session.setSelectedTemplateDetail(await apiV2.getSpecTemplate(tid)); }
-                catch (err) { notify(err instanceof ApiError ? err.message : '加载模板详情失败'); }
-              }}
-              onRuleSaved={(updated) => {
-                session.setSelectedTemplateDetail((prev) =>
-                  prev && { ...prev, rule_items: prev.rule_items.map((item) => (item.id === updated.id ? updated : item)) },
-                );
-                notify('规则已更新，已发布的快照保持不变');
-              }}
-              onToggleRule={session.handleToggleRule}
-            />
+            <SecretarySpecsView templates={session.templates} />
           )}
         </div>
       </main>
 
       {hasInspector && ws.activeWorkspace && (
-        <aside className="ws-inspector" aria-label="自动检测检查器">
+        <aside className="ws-inspector" aria-label="意见与讨论">
           <div className="inspector-head">
-            <span className="inspector-title"><span className="status-dot" data-tone="auto" />自动格式检测（辅助）</span>
-            <button type="button" className="icon-btn" aria-label="收起检查器" onClick={() => setInspectorCollapsed(true)}>
+            <span className="inspector-title"><span className="status-dot" data-tone="manual" />意见与讨论</span>
+            <button type="button" className="icon-btn" aria-label="收起意见栏" onClick={() => setInspectorCollapsed(true)}>
               <X size={14} strokeWidth={1.65} />
             </button>
           </div>
@@ -505,8 +453,6 @@ export default function App() {
               onIssuesRefresh: () => ws.setIssuesRefresh((n) => n + 1),
             }}
             versionDetail={ws.versionDetail}
-            activeViolationId={ws.activeViolationId}
-            onSelectViolation={(id) => { ws.setIssueAnchor(null); ws.setActiveIssueId(null); ws.setActiveViolationId(id); }}
           />
         </aside>
       )}
@@ -527,7 +473,6 @@ export default function App() {
         templates={session.templates}
         activeWorkspace={ws.activeWorkspace}
         selectedVersionId={ws.selectedVersionId}
-        versionDetail={ws.versionDetail}
         uploading={uploading}
         joinOpen={joinOpen}
         onCloseJoin={() => setJoinOpen(false)}
@@ -567,11 +512,9 @@ export default function App() {
           if (cid === session.selectedClassId) session.setClassMembers(await apiV2.listClassMembers(cid));
         }}
         onTaskCreated={(created) => { session.setTasks((prev) => [created, ...prev]); setView('secretary-tasks'); }}
-        onTemplateCloned={session.setSelectedTemplateDetail}
         onUploadFileSubmit={(file, note) => handleUploadVersion(file, note)}
         onWorkspaceRefreshed={handleWorkspaceUpdated}
         onLoadWorkspaceDelivery={ws.loadWorkspaceDelivery}
-        onRejudgeNow={() => (ws.versionDetail ? handleRejudge(ws.versionDetail.id) : Promise.resolve())}
       />
 
       {toast && <div className="toast-region" aria-live="polite"><div className="toast">{toast}</div></div>}

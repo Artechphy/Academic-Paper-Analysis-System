@@ -1,12 +1,10 @@
-"""PDF layout regressions exercised through the parser and the seeded rules."""
+"""PDF layout regressions exercised through the parser."""
 from contextlib import closing
 
 import pymupdf
 import pytest
 
-from app.db.seed import PKU_RULES_BY_CODE
-from app.engine.evaluator import evaluate
-from app.engine.utils import heading_level, normalize_font_name
+from app.parsers.utils import heading_level, normalize_font_name
 from app.parsers.base import cover_elements
 from app.parsers.pdf_parser import parse_pdf
 from tests.fixtures_generator import CHAPTER, EXAMPLE, _PdfSample, _png
@@ -20,11 +18,7 @@ def _parse(sample):
     return parse_pdf(sample.pdf.tobytes(), "20260001_测试.pdf")
 
 
-def _violations(document, *codes):
-    return evaluate(document, [PKU_RULES_BY_CODE[code] for code in codes]).violations
-
-
-def test_pdf_baseline_tolerance_still_flags_tight_spacing():
+def test_pdf_baseline_spacing_is_measured_per_paragraph():
     sample = _PdfSample(None)
     with closing(sample.pdf):
         sample.new_page()
@@ -33,9 +27,6 @@ def test_pdf_baseline_tolerance_still_flags_tight_spacing():
             sample.text(FULL_LINE, baseline)
         document = _parse(sample)
 
-    finding, = _violations(document, "LINE_SPACING_MIN")
-    assert "18.50 pt" in finding.actual
-    assert finding.severity == "warning"
     measured = [p for p in document.paragraphs if p.line_spacing_pt is not None]
     assert [p.line_spacing_pt for p in measured] == pytest.approx([19.96, 18.5], abs=.01)
     assert [p.line_count for p in measured] == [2, 2]
@@ -53,15 +44,6 @@ def test_pdf_line_spacing_records_minimum_within_one_paragraph():
     paragraph, = [p for p in document.paragraphs if p.line_spacings_pt]
     assert paragraph.line_spacing_pt == pytest.approx(20)
     assert paragraph.line_spacings_pt == pytest.approx([20, 18, 20])
-    # Script/formula baselines are too close to measure line spacing.
-    paragraph.line_spacing_samples.insert(1, paragraph.line_spacing_samples[0].model_copy(update={"spacing_pt": 3}))
-    finding, = _violations(document, "LINE_SPACING_MIN")
-    assert finding.location["paragraph_index"] == paragraph.index
-    assert "最小基线间距约 18.00 pt" in finding.actual
-    paragraph.line_spacing_samples.clear()
-    paragraph.line_spacings_pt.insert(1, 3)
-    legacy, = _violations(document, "LINE_SPACING_MIN")
-    assert legacy.actual == finding.actual
 
 
 @pytest.mark.parametrize(("name", "family"), [
@@ -105,11 +87,10 @@ def test_pdf_descriptor_font_and_wrapped_mixed_script_typography():
     assert first.font_name == "simsun"
     assert {run.font_name for run in first.runs} == {"simsun", "times_new_roman"}
     assert "English words on a continuation" in first.text and first.line_count == 2
-    wrong_chinese, wrong_english = _violations(document, "BODY_TYPOGRAPHY")
-    assert wrong_chinese.actual == "字体为黑体"
-    wrong = document.paragraphs[wrong_chinese.location["paragraph_index"]]
+    wrong, = [p for p in document.paragraphs if p.role == "body_text" and p.font_name == "simhei"]
     assert wrong.line_count == 2
-    assert wrong_english.location["excerpt"] == "Standalone English paragraph"
+    english, = [p for p in document.paragraphs if p.text == "Standalone English paragraph"]
+    assert {run.font_name for run in english.runs} == {"times_new_roman"}
 
 
 def test_pdf_margins_use_regular_body_pages_and_retain_real_defect():
@@ -131,9 +112,8 @@ def test_pdf_margins_use_regular_body_pages_and_retain_real_defect():
     assert document.page_setups[0].top_margin_mm is None
     assert document.page_setups[1].top_margin_mm == pytest.approx(30, abs=1)
     assert document.page_setups[3].top_margin_mm is None
-    finding, = _violations(document, "PAGE_MARGINS")
-    assert finding.location["page"] == 3
-    assert "左边距" in finding.actual
+    regular, shifted = document.page_setups[1:3]
+    assert shifted.left_margin_mm - regular.left_margin_mm == pytest.approx(24 * 25.4 / 72, abs=.2)
 
 
 def test_pdf_decorations_do_not_create_figures_but_real_vector_art_does():
@@ -154,9 +134,7 @@ def test_pdf_decorations_do_not_create_figures_but_real_vector_art_does():
         document = _parse(sample)
 
     figure, = document.figures_tables
-    assert figure.kind == "figure" and not figure.caption_text
-    finding, = _violations(document, "FIGURE_TABLE_CAPTION")
-    assert finding.location["page"] == 1
+    assert figure.kind == "figure" and not figure.caption_text and figure.object_page_no == 1
 
 
 def test_pdf_horizontal_table_rules_and_translated_caption():
@@ -177,7 +155,7 @@ def test_pdf_horizontal_table_rules_and_translated_caption():
     table, = document.figures_tables
     assert (table.kind, table.relative_position, table.number_raw) == ("table", "above", "1")
     assert all(p.in_table for p in document.paragraphs if p.text in {"指标", "结果"})
-    assert not _violations(document, "FIGURE_TABLE_CAPTION")
+    assert table.caption_style_issue is None
 
 
 def test_three_line_table_keeps_staggered_columns_and_math_cells():
@@ -201,7 +179,8 @@ def test_three_line_table_keeps_staggered_columns_and_math_cells():
     table, = document.figures_tables
     assert table.kind == "table" and table.relative_position == "above"
     assert {"A1", "B2", "x + y = 2"} <= set(table.inner_texts)
-    assert not _violations(document, "FIGURE_TABLE_CAPTION", "BODY_TYPOGRAPHY")
+    assert table.caption_style_issue is None
+    assert all(p.in_table for p in document.paragraphs if p.text in {"A1", "B2", "x + y = 2"})
 
 
 def test_three_line_table_views_cells_when_caption_is_below_bottom_rule():
@@ -224,9 +203,8 @@ def test_three_line_table_views_cells_when_caption_is_below_bottom_rule():
     assert table.kind == "table" and table.relative_position == "below"
     assert table.object_bbox == (100, 166, 495, 257)
     assert len(table.inner_texts) == 6 and "对照组" in table.inner_texts
-    finding, = _violations(document, "FIGURE_TABLE_CAPTION")
-    assert finding.actual == "表题下方，居中"
-    assert not _violations(document, "BODY_TYPOGRAPHY")
+    assert table.alignment == "center"
+    assert all(p.in_table for p in document.paragraphs if p.text in table.inner_texts)
 
 
 def test_aligned_ruled_tables_on_one_page_keep_their_own_caption_orientation():
@@ -249,8 +227,6 @@ def test_aligned_ruled_tables_on_one_page_keep_their_own_caption_orientation():
         ("1", "above", (162, 245)), ("2", "below", (330, 413)),
     ]
     assert any(p.text.startswith("表1 结果显示") and p.role == "body_text" for p in document.paragraphs)
-    finding, = _violations(document, "FIGURE_TABLE_CAPTION")
-    assert finding.actual == "表题下方，居中"
 
 
 @pytest.mark.parametrize("figure_evidence", [None, "curve", "caption"])
@@ -284,7 +260,6 @@ def test_pdf_wide_questionnaire_with_single_digit_cells_respects_figure_evidence
     assert len(unit.inner_texts) == 60
     cells = [p for p in document.paragraphs if p.in_table]
     assert len(cells) == 60 and any(p.text == "5" for p in cells)
-    assert not _violations(document, "BODY_TYPOGRAPHY")
 
 
 def test_pdf_references_keep_first_location_and_merge_across_pages():
@@ -303,8 +278,6 @@ def test_pdf_references_keep_first_location_and_merge_across_pages():
     assert first.has_access_date and first.has_url
     assert document.paragraphs[first.paragraph_index].page_no == 1
     assert second.index_num == 2 and second.type_code is None
-    finding, = _violations(document, "REFERENCE_GBT7714")
-    assert finding.location["paragraph_index"] == second.paragraph_index
 
 
 def test_pdf_section_evidence_and_header_parity_with_front_matter():
@@ -351,13 +324,12 @@ def test_pdf_section_evidence_and_header_parity_with_front_matter():
     ]
     assert document.stats.abstract_cn_chars == len("中文摘要正文")
     assert any(header.page_no == 8 for header in document.headers_footers.odd_headers)
-    finding, = _violations(document, "SECTION_ORDER", "HEADER_FORMAT")
-    assert finding.rule_code == "HEADER_FORMAT" and finding.location["page"] == 9
-    required = _violations(document, "REQUIRED_SECTIONS")
-    assert "declaration" in {v.location["section"] for v in required}
+    headers = document.headers_footers
+    assert any(item.page_no == 9 and item.text == "真实错误页眉"
+               for item in headers.odd_headers + headers.even_headers + headers.default_headers)
 
 
-def test_pdf_keeps_real_order_keyword_and_length_findings():
+def test_pdf_keeps_section_order_and_wrapped_keywords():
     sample = _PdfSample(None)
     with closing(sample.pdf):
         sample.new_page()
@@ -370,11 +342,9 @@ def test_pdf_keeps_real_order_keyword_and_length_findings():
         sample.text("最后一组词", 174)
         document = parse_pdf(sample.pdf.tobytes(), "下载论文.pdf")
 
-    findings = _violations(document, "FILE_NAME_PATTERN", "ABSTRACT_CONTENT_RULES", "SECTION_ORDER")
-    assert {finding.rule_code for finding in findings} == {
-        "FILE_NAME_PATTERN", "SECTION_ORDER", "ABSTRACT_CONTENT_RULES",
-    }
-    assert any("最后一组词" in finding.actual for finding in findings if finding.rule_code == "ABSTRACT_CONTENT_RULES")
+    assert [section.key for section in document.sections] == ["abstract_en", "abstract_cn"]
+    keywords, = [p for p in document.paragraphs if p.role == "keywords_cn"]
+    assert keywords.text.endswith("最后一组词")
     assert document.stats.abstract_cn_chars == len("本研究提出新的方法")
 
 
@@ -411,12 +381,11 @@ def test_cover_rows_split_columns_and_join_multiline_titles():
     assert elements["title_en"][0] == "An English Title Across Two Separate Lines"
     title, unit = elements["title_cn"]
     assert title.endswith("以及下半部分同样参与字数校验") and unit.line_count == 2
-    findings = _violations(document, "COVER_ELEMENTS")
-    assert any("中文题目有" in finding.actual for finding in findings)
-    assert any(finding.actual == "下划线槽位未填" and "专业" in finding.message for finding in findings)
+    major, = [value for value, unit in elements.values() if "专" in unit.text and "业：" in unit.text]
+    assert not major.strip("_ ")
 
 
-def test_scan_unit_and_signature_slot_review_are_warnings():
+def test_scan_unit_and_signature_slots():
     sample = _PdfSample(None)
     with closing(sample.pdf):
         sample.new_page()
@@ -439,12 +408,6 @@ def test_scan_unit_and_signature_slot_review_are_warnings():
     signed, blank = [p for p in document.paragraphs if p.field_label == "signature"]
     assert signed.has_signature_image and not blank.has_signature_image
     assert all(p.object_kind != "figure" for p in document.paragraphs if p.page_no == 3)
-    findings = _violations(document, "COVER_ELEMENTS", "REQUIRED_SECTIONS")
-    declaration, = [f for f in findings if f.location.get("section") == "declaration"]
-    assert declaration.severity == "warning" and declaration.location["page"] == 2
-    review, = [f for f in findings if f.actual == "签名下划线为空"]
-    assert review.severity == "warning" and review.location["paragraph_index"] == blank.index
-    assert any(f.severity == "error" and f.location.get("section") == "references" for f in findings)
 
 
 def test_image_formula_subfigures_inner_text_and_wrapped_caption():
@@ -472,9 +435,7 @@ def test_image_formula_subfigures_inner_text_and_wrapped_caption():
     assert figure.object_bbox[:2] == (130, 235)
     assert document.paragraphs[figure.paragraph_index].line_count == 2
     assert figure.caption_text.endswith("的输出情况）")
-    findings = _violations(document, "FIGURE_TABLE_CAPTION")
-    style, = [f for f in findings if "题注格式不规范" in f.actual]
-    assert "外括号" in style.actual and "多余冒号" in style.actual and style.severity == "error"
+    assert "外括号" in figure.caption_style_issue and "多余冒号" in figure.caption_style_issue
 
 
 def _grid(sample, y):
@@ -505,9 +466,7 @@ def test_pdf_table_continuation_recognized_by_geometry_and_caption():
     assert not a.is_continuation and a.object_bbox and a.inner_texts
     assert b.is_continuation and not b.caption_text and b.object_bbox
     assert c.is_continuation and "缺少空格" in c.caption_style_issue
-    findings = _violations(document, "FIGURE_TABLE_CAPTION")
-    finding, = findings
-    assert finding.location["page"] == 3 and "题注格式不规范" in finding.actual
+    assert c.object_page_no == 3
 
 
 def test_single_row_table_continues_across_pages_with_different_columns():
@@ -530,7 +489,6 @@ def test_single_row_table_continues_across_pages_with_different_columns():
     assert first.kind == continued.kind == "table"
     assert continued.is_continuation and continued.object_page_no == 2
     assert continued.object_bbox == (155, 125, 450, 168)
-    assert not _violations(document, "FIGURE_TABLE_CAPTION")
 
 
 @pytest.mark.parametrize("prose_between", [False, True])
@@ -675,7 +633,7 @@ def test_pdf_nested_vector_candidates_do_not_add_figures_or_subfigure_counts(mon
     figure, = document.figures_tables
     assert figure.object_bbox == outer and figure.subfigure_count == 1
     assert figure.inner_texts == ["流程框内文字"]
-    assert not _violations(document, "FIGURE_TABLE_CAPTION")
+    assert figure.caption_style_issue is None
 
 
 @pytest.mark.parametrize("has_prose", [False, True])
@@ -716,7 +674,7 @@ def test_pdf_bottom_figure_continues_as_the_captioned_top_figure_on_next_page(ho
     continued = horizontal_offset <= 12
     assert bottom.object_page_no == 1 and bottom.is_continuation is continued
     assert top.object_page_no == 2 and top.relative_position == "below"
-    assert [v.location["page"] for v in _violations(document, "FIGURE_TABLE_CAPTION")] == ([] if continued else [1])
+    assert not bottom.caption_text and top.caption_text == "图1 跨页图示"
 
 
 @pytest.mark.parametrize(("title", "content"), [
@@ -749,7 +707,6 @@ def test_pdf_ruled_algorithm_is_not_body_text_or_an_uncaptioned_object(title, co
     assert len(pseudo) == 6 and all(p.in_table for p in pseudo)
     assert any(p.text == "正常正文保留原始段落。" and not p.in_table for p in document.paragraphs)
     assert not document.figures_tables
-    assert not _violations(document, "BODY_TYPOGRAPHY", "FIGURE_TABLE_CAPTION")
 
 
 @pytest.mark.parametrize("text", [
@@ -793,7 +750,6 @@ def test_pdf_latex_cover_math_and_hanging_reference_label():
     assert formula.number_raw == "2-1"
     reference, = document.references
     assert reference.index_num == 1 and "Smith." in reference.raw_text
-    assert not _violations(document, "BODY_TYPOGRAPHY")
 
 
 def test_white_image_print_separator_is_not_scanned_or_missing_a_page_number():
@@ -811,7 +767,7 @@ def test_white_image_print_separator_is_not_scanned_or_missing_a_page_number():
 
     assert [p.page_no for p in document.page_setups if p.is_blank] == [2]
     assert not any(p.unit_kind == "scanned_page" for p in document.paragraphs)
-    assert not _violations(document, "PAGE_NUMBER_STYLE")
+    assert [n.page_no for n in document.headers_footers.page_numbers if n.raw_text] == [1, 3]
 
 
 def test_pdf_caption_like_table_cell_stays_inside_table():
@@ -829,7 +785,6 @@ def test_pdf_caption_like_table_cell_stays_inside_table():
     table, = document.figures_tables
     assert table.kind == "table" and table.relative_position == "above"
     assert cell.text in table.inner_texts
-    assert not _violations(document, "FIGURE_TABLE_CAPTION")
 
 
 def test_pdf_body_cross_page_subscript_frame_and_footnote():
@@ -857,7 +812,6 @@ def test_pdf_body_cross_page_subscript_frame_and_footnote():
     assert footnote.text.startswith("①")
     equation = next(p for p in document.paragraphs if p.text.startswith("变量"))
     assert any(run.text.strip() == "3" and run.is_script for run in equation.runs)
-    assert not _violations(document, "BODY_TYPOGRAPHY")
 
 
 def test_pdf_chinese_heading_levels_follow_chapter_numbering_system():
@@ -904,7 +858,6 @@ def test_pdf_caption_overlapping_image_edge_stays_bound(caption, issue):
     assert figure.inner_texts == ["图内单独标注"]
     if issue:
         assert issue in figure.caption_style_issue
-        assert any(issue in f.actual for f in _violations(document, "FIGURE_TABLE_CAPTION"))
     else:
         assert figure.caption_style_issue is None
 
@@ -982,7 +935,7 @@ def test_pdf_flush_left_paragraph_boundaries_after_sentence_punctuation():
     assert units[-1].text.endswith("仍在同一段内继续排印。")
 
 
-def test_pdf_cross_page_font_finding_anchors_to_the_bad_run_on_page_two():
+def test_pdf_cross_page_run_keeps_its_own_page_and_box():
     sample = _PdfSample(None)
     with closing(sample.pdf):
         sample.new_page(1)
@@ -996,15 +949,11 @@ def test_pdf_cross_page_font_finding_anchors_to_the_bad_run_on_page_two():
 
     merged, = [p for p in document.paragraphs if (p.page_no, p.page_end) == (1, 2)]
     bad_run, = [run for run in merged.runs if run.font_name == "simhei"]
-    finding, = _violations(document, "BODY_TYPOGRAPHY")
-    assert finding.location["page"] == bad_run.page_no == 2
-    assert finding.location["bbox"] == list(bad_run.bbox)
-    assert finding.location["paragraph_index"] == merged.index
-    assert finding.location["excerpt"] == merged.text[:100]
-    assert finding.location["highlight_excerpt"] == bad_run.text
+    assert bad_run.page_no == 2 and bad_run.text == "第二页上字体异常的折行"
+    assert 100 < bad_run.bbox[1] < bad_run.bbox[3] < 130
 
 
-def test_pdf_cross_page_spacing_finding_anchors_to_the_two_lines_on_page_two():
+def test_pdf_cross_page_spacing_sample_covers_the_two_lines_on_page_two():
     sample = _PdfSample(None)
     with closing(sample.pdf):
         sample.new_page(1)
@@ -1019,11 +968,9 @@ def test_pdf_cross_page_spacing_finding_anchors_to_the_two_lines_on_page_two():
     merged, = [p for p in document.paragraphs if (p.page_no, p.page_end) == (1, 2)]
     assert merged.line_spacings_pt == pytest.approx([22, 22, 18])
     page_two = [r for r in merged.runs if r.page_no == 2]
-    issue, = _violations(document, "LINE_SPACING_MIN")
-    assert issue.location["page"] == 2 and issue.location["paragraph_index"] == merged.index
-    assert issue.location["bbox"] == [page_two[0].bbox[0], page_two[0].bbox[1],
-                                      page_two[0].bbox[2], page_two[1].bbox[3]]
-    assert "18.00 pt" in issue.actual
+    sample = merged.line_spacing_samples[-1]
+    assert sample.page_no == 2 and sample.spacing_pt == pytest.approx(18)
+    assert sample.bbox == (page_two[0].bbox[0], page_two[0].bbox[1], page_two[0].bbox[2], page_two[1].bbox[3])
 
 
 def test_pdf_scan_coverage_and_front_bound_without_chinese_abstract():
@@ -1047,15 +994,10 @@ def test_pdf_scan_coverage_and_front_bound_without_chinese_abstract():
         document = _parse(sample)
 
     assert [p.page_no for p in document.paragraphs if p.unit_kind == "scanned_page"] == [3, 5]
-    findings = _violations(document, "REQUIRED_SECTIONS")
-    checks = {f.location.get("section"): f for f in findings}
-    assert checks["abstract_cn"].severity == "error"
-    front, = [f for f in findings if f.location.get("page") == 3]
-    assert front.severity == "warning"
-    assert "第 3 页" in front.actual and "声明" in front.actual
+    assert "abstract_cn" not in {section.key for section in document.sections}
 
 
-def test_pdf_scan_after_english_abstract_is_reviewed_without_inferring_signatures():
+def test_pdf_scan_after_english_abstract_does_not_infer_signatures():
     sample = _PdfSample(None)
     with closing(sample.pdf):
         sample.new_page()
@@ -1074,12 +1016,9 @@ def test_pdf_scan_after_english_abstract_is_reviewed_without_inferring_signature
         sample.text(FULL_LINE, 130)
         document = _parse(sample)
 
-    findings = _violations(document, "REQUIRED_SECTIONS")
-    missing = {f.location.get("section"): f for f in findings if f.severity == "error"}
-    assert {"abstract_cn", "declaration"} <= missing.keys()
-    reviews = [f for f in findings if f.severity == "warning"]
-    assert [f.location["page"] for f in reviews] == [3, 5]
-    assert all("排版" in f.message and f.location["bbox"] for f in reviews)
+    scans = [p for p in document.paragraphs if p.unit_kind == "scanned_page"]
+    assert [p.page_no for p in scans] == [3, 5] and all(p.bbox for p in scans)
+    assert not {"abstract_cn", "declaration", "defense_signature"} & {section.key for section in document.sections}
 
 
 def test_pdf_cover_label_and_value_on_separate_lines_and_colonless_signature():
@@ -1103,8 +1042,6 @@ def test_pdf_cover_label_and_value_on_separate_lines_and_colonless_signature():
     signature, = [p for p in document.paragraphs if p.field_label == "signature"]
     assert signature.has_underline and not signature.field_value
     assert signature.bbox[2] == 375
-    assert any(f.severity == "warning" and f.actual == "签名下划线为空"
-               for f in _violations(document, "COVER_ELEMENTS"))
 
 
 def test_pdf_colonless_signature_slots_on_one_baseline_keep_their_own_images():
@@ -1128,8 +1065,6 @@ def test_pdf_colonless_signature_slots_on_one_baseline_keep_their_own_images():
     assert signed.has_underline and blank.has_underline
     assert signed.bbox[2] < blank.bbox[0]
     assert not any(obj.kind == "figure" for obj in document.figures_tables)
-    warning, = [f for f in _violations(document, "COVER_ELEMENTS") if f.actual == "签名下划线为空"]
-    assert warning.severity == "warning" and warning.location["paragraph_index"] == blank.index
 
 
 def test_pdf_empty_cover_field_does_not_consume_a_fragmented_label_below():
