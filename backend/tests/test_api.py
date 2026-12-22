@@ -47,7 +47,7 @@ def test_health(client):
 
 def test_list_clone_and_import_templates(client, master):
     assert len(master["rule_items"]) == master["rule_count"] == 21
-    assert len(master["manual_checklist"]) == 5
+    assert len(master["manual_checklist"]) == 6
     assert {item["rule_code"] for item in master["rule_items"] if item["severity"] == "warning"} == {
         "LINE_SPACING_MIN", "PAGE_MARGINS",
     }
@@ -121,7 +121,7 @@ def test_mixed_batch_filters_and_details(client, master, tmp_path, db_sessions):
     assert detail["manual_checklist"] == master["manual_checklist"]
     summary = detail["ir_summary"]
     assert summary["page_count"] == detail["page_count"] > 0
-    assert summary["stats"]["body_chinese_chars"] >= 30000
+    assert summary["stats"]["body_chinese_chars"] >= 1200
     assert "abstract_cn" in {item["key"] for item in summary["sections"]}
     assert summary["capabilities"]["exact_margins"] is True
 

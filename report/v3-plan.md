@@ -69,7 +69,7 @@ ADR-008「规则所管的要求由谁承接」中的学校模板与提交前清�
 
 | 编号 | 任务 | 设计条款 | 验收 | 完成定义 | 依赖 | 状态 |
 |---|---|---|---|---|---|---|
-| T-1 | 确立回归基线 | — | 工程回归 | 在隔离的 PG 18 + MongoDB 7.0 上对当前工作区（含用户未提交的修改）跑全量回归，记下通过、失败、跳过数与失败清单；失败项逐条标明是既有问题还是未提交修改引起的。不修任何失败 | — | 待办 |
+| T-1 | 确立回归基线 | — | 工程回归 | 在隔离的 PG 18 + MongoDB 7.0 上对当前工作区（含用户未提交的修改）跑全量回归，记下通过、失败、跳过数与失败清单；失败项逐条标明是既有问题还是未提交修改引起的。不修任何失败 | — | 已验证 |
 | T-2 | 共用代码移入解析子系统 | ADR-001@v2、ADR-008、ADR-009 | `v3-parser-boundary`（前半） | 渲染块、DOCX 预览、批注版 PDF 绘制、段落序号到 Word 段落的对应函数位于解析子系统；这些模块与工作空间、评审模块不再导入规则目录、判定、归并与修订模块；回归结果与 T-1 相同 | T-1 | 待办 |
 | T-3 | 解除检测依赖 | DB-008、API-013 请求变化、PR-04、PR-11 | AC-07、AC-09、AC-12①；`detection-optional-migration`、`v3-no-detection-dependency`（无检测部分） | `0015 ↔ 0016` 往返通过，存在空 `run_id` 时拒绝降级；对一个没有检测记录的版本走通提意见、正式提交、终评、退回、盲审、仲裁；解析等待、失败、完成三种状态都能提交同一份原件，损坏文件被拒；旧交付快照与新格式 2 快照都能读取；此时检测仍照常运行 | T-2 | 待办 |
 | T-4 | 上传只解析 | ADR-008 步骤 2、API-013 停用接口与事件、PR-11 | AC-14、AC-12②；`v3-parse-only`、`v3-spec-upgrade-notice` | 新上传只产生解析完成或失败，检测运行表与自动问题计数不增；单篇重判、批量重判、在线修订入口返回 410 并附停用说明；模板、发布、升版允许规则为空，升版须填写变更说明且不再计算待重判数；`rejudge_completed` 不再发出 | T-3 | 待办 |
@@ -81,6 +81,37 @@ ADR-008「规则所管的要求由谁承接」中的学校模板与提交前清�
 | T-10 | 意见导入与逐条审核 | API-015 导入与审核、PR-12 | AC-16；`import-version-and-locate`、`draft-never-leaks` | 导入在一个事务内写入导入记录与全部草稿并给出逐条定位结果；版本号或摘要不符整体 409；超 200 条 422、超 1 MiB 413；未定位草稿不补位置即通过返回 422；审核前学生侧意见列表、待办、实时事件、下载包均无草稿；通过后正式意见 `ai_assisted` 为真并发出实时事件；驳回的草稿始终不出现；非导入者审核 403 | T-9 | 待办 |
 | T-11 | 全流程验证 | ADR-008 步骤 3、PR-11、PR-12 验证方式表 | AC-01 至 AC-17（AC-05 已废弃）；CRITERIA 全部「有效」行 | 在含历史检测记录与旧交付快照的数据库副本上，上传、提意见、提交、退回、盲审、仲裁、看板导出、学生下载包、导入审核各走通一次；迁移与停用前后各历史表行数与内容摘要一致；旧交付与旧问题单仍能打开。结果写入 `report/v3/` 并交用户确认 | T-5、T-7、T-10 | 待办 |
 | T-12 | 删除检测代码 | ADR-008 步骤 4 | `v3-parser-boundary`（后半） | 平台代码与测试不再引用规则目录、判定与修复；旧版 v1 批次检测已移除；已停用入口改为 404；历史检测表与数据仍在；回归全绿 | T-11 通过且用户同意 | 待办 |
+
+**T-1 基线记录（2026-12-21，`HEAD` = `d2ec74a`，迁移头 `0015_blind_review_rounds`）**
+
+- 环境：一次性容器 PG 18（127.0.0.1:55442）与 MongoDB 7.0（127.0.0.1:57027），`TEST_REQUIRE_MONGO=1 TEST_REQUIRE_REAL_PDFS=1`。
+- 样本：主检出 `material/北京大学论文/` 的 12 份北大 PDF，只读引用，未复制进仓库。`TEST_PDF_SAMPLE_DIR` 指向该目录，`TEST_PDF_ECHARTS`、`TEST_PDF_STAT`、`TEST_PDF_FL` 依次取样本 A、样本 E、样本 D三篇；`TEST_REPO_ROOT`、`TEST_PDF_TABLE` 不设置。
+- 后端：收集 290 项，**235 通过 / 55 失败 / 0 跳过 / 0 错误**。前端 `pnpm --dir frontend build` 通过。
+- 对照：`6dcde19` 在旧样本上用其自身测试文件跑全量 291 项全部通过；少 1 项是 `d2ec74a` 删掉了 `test_engine.py` 中 `WORD_COUNT_REQUIREMENTS` 一项参数化。
+
+55 项失败分三类：
+
+| 类别 | 项数 | 内容 |
+|---|---|---|
+| (a) 北大种子引起（`d2ec74a`） | 52 | 50 项返回 422「缺少规则参数：school_code」；`test_list_clone_and_import_templates` 人工清单 6 项、断言仍是 5；`test_mixed_batch_filters_and_details` 样例正文 1200 字、断言要求不少于 30000 |
+| (b) 旧样本专属断言 | 2 | `test_pdf_parser_echarts_and_edge_cases`：真实 PDF 部分写死旧样本页码与原文，路径固定为 `input/pdf`。`test_polyglot_worm_and_nul_lossless`：断言 NUL 数等于 45，北大样本为 0 |
+| (c) 解析器在新样本上的既有问题 | 1 | `test_real_pdf_golden_evaluation_matrix`，明细见下 |
+
+- 种子引起的问题不止缺 `school_code`：两套北大种子的 `ABSTRACT_CONTENT_RULES.min_chinese_chars` 也校验不过，只补前者不会转绿。`test_polyglot_worm_and_nul_lossless` 修掉样本断言后，是否还受种子影响未验证。
+- `test_pdf_parser_echarts_and_edge_cases` 里与样本无关的 6 条 `caption_parts` 单元断言另行单独执行，全部通过（`TEST_REQUIRE_REAL_PDFS=0` 下整项会被跳过，不能用来证明）。
+- golden matrix 在第一处不成立时即中止，按它的通用条件对 12 份逐一另查，共 3 处不成立，均不修（`d2ec74a` 未改解析器）：
+  - 样本 D第 11 页：目录内容「= ∑」被认成公式。
+  - 样本 F、样本 G：没有识别出正文、引言、中文摘要、参考文献中的任何一类章节。
+- 与旧样本运行相比：55 项中 53 项是同一批测试，新增的 2 项是上面 golden matrix 和 `test_pdf_parser_echarts_and_edge_cases`。
+- 影响：之后各项任务的「回归与 T-1 相同」以这 55 项失败集合为基线比较。这批失败按 T-1 的定义不修。
+
+**种子问题修复（2026-12-21，T-1 之后、T-2 之前，用户要求）**
+
+- 原因：北大种子与规范原文一致，是 `schemas/rules.py` 的参数校验仍按旧规范要求。北大封面填写项（PKU-guide §1.1）不含学校编号；中文摘要只有 3000 字以内的硬要求（PKU-2026），600 与 800–1000 字是一般篇幅（PKU-guide §1.3）。
+- 改动：`school_code` 改为可选；`min_chinese_chars`、`keyword_max_total_chinese_chars` 允许为空；补上 `max_chinese_chars` 的校验。`test_api.py` 两条旧断言改为人工清单 6 项、正文不少于 1200 字。种子与判定代码未改。
+- 结果：全量 290 项，**287 通过 / 3 失败 / 0 跳过**。余下 3 项是 `test_pdf_parser_echarts_and_edge_cases`、`test_polyglot_worm_and_nul_lossless`（旧样本专属）和 `test_real_pdf_golden_evaluation_matrix`（解析器问题）。
+- `test_polyglot_worm_and_nul_lossless` 临时放开 NUL 数断言后单跑通过，已还原。
+- **T-2 起的比较基准改为这 3 项失败**，替代上面的 55 项。
 
 T-1 是这次拆分加上的：HANDOFF 记录本轮未重跑回归，而工作区里有 20 多个测试文件处于未提交修改状态，不先确立基线，后面每项任务的「回归全绿」都无从比较。
 
