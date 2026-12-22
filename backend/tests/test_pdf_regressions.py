@@ -4,7 +4,7 @@ from contextlib import closing
 import pymupdf
 import pytest
 
-from app.db.seed import FJNU_RULES_BY_CODE
+from app.db.seed import PKU_RULES_BY_CODE
 from app.engine.evaluator import evaluate
 from app.engine.utils import heading_level, normalize_font_name
 from app.parsers.base import cover_elements
@@ -12,7 +12,7 @@ from app.parsers.pdf_parser import parse_pdf
 from tests.fixtures_generator import CHAPTER, EXAMPLE, _PdfSample, _png
 
 
-EVEN_HEADER = "福建师范大学教育学硕士学位论文"
+EVEN_HEADER = "北京大学硕士学位论文"
 FULL_LINE = (EXAMPLE * 2)[:36]
 
 
@@ -21,7 +21,7 @@ def _parse(sample):
 
 
 def _violations(document, *codes):
-    return evaluate(document, [FJNU_RULES_BY_CODE[code] for code in codes]).violations
+    return evaluate(document, [PKU_RULES_BY_CODE[code] for code in codes]).violations
 
 
 def test_pdf_baseline_tolerance_still_flags_tight_spacing():
@@ -29,15 +29,15 @@ def test_pdf_baseline_tolerance_still_flags_tight_spacing():
     with closing(sample.pdf):
         sample.new_page()
         sample.heading(CHAPTER, 88)
-        for baseline in (112, 133.96, 177, 197.5):
+        for baseline in (112, 131.96, 177, 195.5):
             sample.text(FULL_LINE, baseline)
         document = _parse(sample)
 
     finding, = _violations(document, "LINE_SPACING_MIN")
-    assert "20.50 pt" in finding.actual
+    assert "18.50 pt" in finding.actual
     assert finding.severity == "warning"
     measured = [p for p in document.paragraphs if p.line_spacing_pt is not None]
-    assert [p.line_spacing_pt for p in measured] == pytest.approx([21.96, 20.5], abs=.01)
+    assert [p.line_spacing_pt for p in measured] == pytest.approx([19.96, 18.5], abs=.01)
     assert [p.line_count for p in measured] == [2, 2]
 
 
@@ -46,18 +46,18 @@ def test_pdf_line_spacing_records_minimum_within_one_paragraph():
     with closing(sample.pdf):
         sample.new_page()
         sample.heading(CHAPTER, 88)
-        for baseline in (112, 134, 154, 176):
+        for baseline in (112, 132, 150, 170):
             sample.text(FULL_LINE, baseline)
         document = _parse(sample)
 
     paragraph, = [p for p in document.paragraphs if p.line_spacings_pt]
-    assert paragraph.line_spacing_pt == pytest.approx(22)
-    assert paragraph.line_spacings_pt == pytest.approx([22, 20, 22])
+    assert paragraph.line_spacing_pt == pytest.approx(20)
+    assert paragraph.line_spacings_pt == pytest.approx([20, 18, 20])
     # Script/formula baselines are too close to measure line spacing.
     paragraph.line_spacing_samples.insert(1, paragraph.line_spacing_samples[0].model_copy(update={"spacing_pt": 3}))
     finding, = _violations(document, "LINE_SPACING_MIN")
     assert finding.location["paragraph_index"] == paragraph.index
-    assert "最小基线间距约 20.00 pt" in finding.actual
+    assert "最小基线间距约 18.00 pt" in finding.actual
     paragraph.line_spacing_samples.clear()
     paragraph.line_spacings_pt.insert(1, 3)
     legacy, = _violations(document, "LINE_SPACING_MIN")
@@ -121,8 +121,8 @@ def test_pdf_margins_use_regular_body_pages_and_retain_real_defect():
             sample.text(FULL_LINE, 255 + 22 * index)
         for number in (2, 3):
             sample.new_page(number, chapter=True)
-            for index in range(31):
-                sample.text(FULL_LINE, 98 + 22 * index, left=sample.left + (24 if number == 3 else 0))
+            for index in range(34):
+                sample.text(FULL_LINE + "文", 98 + 20 * index, left=sample.left + (24 if number == 3 else 0))
         sample.new_page(4, chapter=True)
         for index in range(4):
             sample.text(FULL_LINE, 175 + 22 * index)
@@ -311,7 +311,7 @@ def test_pdf_section_evidence_and_header_parity_with_front_matter():
     sample = _PdfSample(None)
     with closing(sample.pdf):
         sample.new_page()
-        sample.text("福建师范大学", 120)
+        sample.text("北京大学", 120)
         sample.new_page("I")
         sample.text("摘要", 42, 10.45, center=True)
         sample.heading("摘要")
@@ -354,7 +354,7 @@ def test_pdf_section_evidence_and_header_parity_with_front_matter():
     finding, = _violations(document, "SECTION_ORDER", "HEADER_FORMAT")
     assert finding.rule_code == "HEADER_FORMAT" and finding.location["page"] == 9
     required = _violations(document, "REQUIRED_SECTIONS")
-    assert {"declaration", "defense_signature"} <= {v.location["section"] for v in required}
+    assert "declaration" in {v.location["section"] for v in required}
 
 
 def test_pdf_keeps_real_order_keyword_and_length_findings():
@@ -370,10 +370,9 @@ def test_pdf_keeps_real_order_keyword_and_length_findings():
         sample.text("最后一组词", 174)
         document = parse_pdf(sample.pdf.tobytes(), "下载论文.pdf")
 
-    findings = _violations(document, "FILE_NAME_PATTERN", "ABSTRACT_CONTENT_RULES", "SECTION_ORDER",
-                           "WORD_COUNT_REQUIREMENTS")
+    findings = _violations(document, "FILE_NAME_PATTERN", "ABSTRACT_CONTENT_RULES", "SECTION_ORDER")
     assert {finding.rule_code for finding in findings} == {
-        "FILE_NAME_PATTERN", "SECTION_ORDER", "ABSTRACT_CONTENT_RULES", "WORD_COUNT_REQUIREMENTS",
+        "FILE_NAME_PATTERN", "SECTION_ORDER", "ABSTRACT_CONTENT_RULES",
     }
     assert any("最后一组词" in finding.actual for finding in findings if finding.rule_code == "ABSTRACT_CONTENT_RULES")
     assert document.stats.abstract_cn_chars == len("本研究提出新的方法")
@@ -384,7 +383,7 @@ def test_cover_rows_split_columns_and_join_multiline_titles():
     with closing(sample.pdf):
         sample.new_page()
         sample.text("学 校 代 码：", 110, 14, left=82)
-        sample.text("10394", 108, 10, font="tiro", left=208)
+        sample.text("10001", 108, 10, font="tiro", left=208)
         sample.page.draw_line((197, 114), (250, 114))
         sample.text("图 书 分 类 号：", 110, 14, left=337)
         sample.text("G633.6", 103, 10, font="tiro", left=474)
@@ -403,7 +402,7 @@ def test_cover_rows_split_columns_and_join_multiline_titles():
 
     elements = cover_elements(document.paragraphs)
     assert {key: elements[key][0] for key in ("school_code", "library_classification", "student_id", "author_name")} == {
-        "school_code": "10394", "library_classification": "G633.6", "student_id": "QSX20260001", "author_name": "马同学",
+        "school_code": "10001", "library_classification": "G633.6", "student_id": "QSX20260001", "author_name": "马同学",
     }
     code, classification = [elements[key][1] for key in ("school_code", "library_classification")]
     assert code.has_underline and classification.has_underline
@@ -646,9 +645,9 @@ def test_pdf_centered_chapter_title_wraps_at_narrower_heading_width():
         sample.new_page(1)
         line = "第一章 复杂模型的设计与分析方案"
         continuation, ending = "与相关应用过程", "及其验证方法"
-        sample.heading(line, 124)
-        sample.text(continuation, 155, 18, center=True)
-        sample.heading(ending, 186)
+        sample.text(line, 124, 16, center=True, bold=True, font="china-ts")
+        sample.text(continuation, 155, 16, center=True)
+        sample.text(ending, 186, 16, center=True, bold=True, font="china-ts")
         sample.text(FULL_LINE, 245)
         sample.text(FULL_LINE, 267)
         document = _parse(sample)
@@ -1014,17 +1013,17 @@ def test_pdf_cross_page_spacing_finding_anchors_to_the_two_lines_on_page_two():
             sample.text(FULL_LINE, y)
         sample.new_page(2)
         sample.text(FULL_LINE, 102)
-        sample.text("第二页换行收尾", 122)
+        sample.text("第二页换行收尾", 120)
         document = _parse(sample)
 
     merged, = [p for p in document.paragraphs if (p.page_no, p.page_end) == (1, 2)]
-    assert merged.line_spacings_pt == pytest.approx([22, 22, 20])
+    assert merged.line_spacings_pt == pytest.approx([22, 22, 18])
     page_two = [r for r in merged.runs if r.page_no == 2]
     issue, = _violations(document, "LINE_SPACING_MIN")
     assert issue.location["page"] == 2 and issue.location["paragraph_index"] == merged.index
     assert issue.location["bbox"] == [page_two[0].bbox[0], page_two[0].bbox[1],
                                       page_two[0].bbox[2], page_two[1].bbox[3]]
-    assert "20.00 pt" in issue.actual
+    assert "18.00 pt" in issue.actual
 
 
 def test_pdf_scan_coverage_and_front_bound_without_chinese_abstract():
@@ -1053,7 +1052,7 @@ def test_pdf_scan_coverage_and_front_bound_without_chinese_abstract():
     assert checks["abstract_cn"].severity == "error"
     front, = [f for f in findings if f.location.get("page") == 3]
     assert front.severity == "warning"
-    assert "第 3 页" in front.actual and "声明" in front.actual and "答辩签名" in front.actual
+    assert "第 3 页" in front.actual and "声明" in front.actual
 
 
 def test_pdf_scan_after_english_abstract_is_reviewed_without_inferring_signatures():
@@ -1077,7 +1076,7 @@ def test_pdf_scan_after_english_abstract_is_reviewed_without_inferring_signature
 
     findings = _violations(document, "REQUIRED_SECTIONS")
     missing = {f.location.get("section"): f for f in findings if f.severity == "error"}
-    assert {"abstract_cn", "declaration", "defense_signature"} <= missing.keys()
+    assert {"abstract_cn", "declaration"} <= missing.keys()
     reviews = [f for f in findings if f.severity == "warning"]
     assert [f.location["page"] for f in reviews] == [3, 5]
     assert all("排版" in f.message and f.location["bbox"] for f in reviews)
@@ -1088,7 +1087,7 @@ def test_pdf_cover_label_and_value_on_separate_lines_and_colonless_signature():
     with closing(sample.pdf):
         sample.new_page()
         sample.text("学校代码", 113, 14, left=84)
-        sample.text("10394", 136, 12, font="tiro", left=84)
+        sample.text("10001", 136, 12, font="tiro", left=84)
         sample.text("图书分类号", 113, 14, left=340)
         sample.text("G633.6", 136, 12, font="tiro", left=340)
         sample.new_page()
@@ -1098,7 +1097,7 @@ def test_pdf_cover_label_and_value_on_separate_lines_and_colonless_signature():
         document = _parse(sample)
 
     fields = cover_elements(document.paragraphs)
-    assert fields["school_code"][0] == "10394"
+    assert fields["school_code"][0] == "10001"
     assert fields["library_classification"][0] == "G633.6"
     assert fields["school_code"][1].bbox[3] >= 136
     signature, = [p for p in document.paragraphs if p.field_label == "signature"]

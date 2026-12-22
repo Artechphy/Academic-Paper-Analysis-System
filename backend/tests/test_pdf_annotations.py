@@ -5,7 +5,7 @@ from pathlib import Path
 from uuid import UUID
 
 from app.db.models import Issue, IssueEvent, Paper, PaperVersion
-from tests.fixtures_generator import make_fjnu_docx, make_fjnu_pdf
+from tests.fixtures_generator import make_pku_docx, make_pku_pdf
 from tests.test_guidance import second_mentor
 from tests.test_s0_platform_core import (
     API, _analysis, _claim, _class, _join, _json, _publish, _task, _upload, login, s0_client, s0_db,
@@ -29,14 +29,14 @@ def _setup_workspace_with_pdf_and_docx(client, db_sessions, tmp_path):
     _publish(client, sec, task)
     workspace = _json(_claim(client, student, task), 201)
 
-    pdf_path = make_fjnu_pdf(tmp_path / "pdf_case", violation="LINE_SPACING_MIN")
+    pdf_path = make_pku_pdf(tmp_path / "pdf_case", violation="LINE_SPACING_MIN")
     pdf_bytes = pdf_path.read_bytes()
     pdf_ver = _upload(client, student, workspace, pdf_path.name, pdf_bytes)
     pdf_detail = _analysis(client, student, workspace, pdf_ver)
     assert pdf_detail["analysis_status"] == "completed"
     pdf_issues_after_upload = _json(client.get(f"{API}/workspaces/{workspace['id']}/issues", headers=student))
 
-    docx_path = make_fjnu_docx(tmp_path / "草稿_张明.docx")
+    docx_path = make_pku_docx(tmp_path / "草稿_张明.docx")
     docx_bytes = docx_path.read_bytes()
     docx_ver = _upload(client, student, workspace, docx_path.name, docx_bytes)
     docx_detail = _analysis(client, student, workspace, docx_ver)
@@ -324,7 +324,7 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
 def test_docx_graceful_fallback_without_libreoffice(s4_runtime, tmp_path, monkeypatch):
     """When LibreOffice is unavailable, DOCX analysis still completes and gracefully falls back to text view."""
     from app.config import settings
-    from tests.fixtures_generator import make_fjnu_docx
+    from tests.fixtures_generator import make_pku_docx
 
     client, _, _ = s4_runtime
     monkeypatch.setattr(settings, "soffice_bin", "/nonexistent/soffice-missing")
@@ -335,7 +335,7 @@ def test_docx_graceful_fallback_without_libreoffice(s4_runtime, tmp_path, monkey
     task = _publish(client, sec, _task(client, sec))
     ws = _json(_claim(client, student, task), 201)
 
-    docx_path = make_fjnu_docx(tmp_path / "no_lo")
+    docx_path = make_pku_docx(tmp_path / "no_lo")
     up = _upload(client, student, ws, docx_path.name, docx_path.read_bytes())
     detail = _analysis(client, student, ws, up)
     assert detail["analysis_status"] == "completed"

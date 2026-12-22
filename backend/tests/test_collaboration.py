@@ -4,7 +4,7 @@ from uuid import UUID
 
 from docx import Document
 from sqlalchemy import text
-from tests.fixtures_generator import make_fjnu_docx
+from tests.fixtures_generator import make_pku_docx
 from tests.test_s0_platform_core import _actors_and_tasks, _analysis
 from tests.test_s4_polyglot_mongo_render import real_mongo, s4_pg, s4_runtime
 from tests.test_guidance import second_mentor
@@ -107,7 +107,7 @@ def _discussion(c):
 def test_auto_issue_dedup_and_reopen(s4_runtime, tmp_path):
     c, sessions, _ = s4_runtime
     url, workspace, mentor, student, *_ = _discussion(c)
-    good = make_fjnu_docx(tmp_path)
+    good = make_pku_docx(tmp_path)
 
     def check(name, content):
         return _analysis(c, student, workspace, _upload(c, student, workspace, name, content))
@@ -130,7 +130,7 @@ def test_auto_issue_dedup_and_reopen(s4_runtime, tmp_path):
     assert [e["action"] for e in issue["events"]] == ["create", "update", "close", "reopen"]
     assert check("broken.docx", b"broken")["analysis_status"] == "failed"
     assert issues("FILE_NAME_PATTERN") == [issue]
-    path = make_fjnu_docx(tmp_path, violation="FIGURE_TABLE_CAPTION")
+    path = make_pku_docx(tmp_path, violation="FIGURE_TABLE_CAPTION")
     check(path.name, path.read_bytes())
     point, = issues("FIGURE_TABLE_CAPTION")
     document = Document(path)
@@ -155,7 +155,7 @@ def test_auto_issue_dedup_and_reopen(s4_runtime, tmp_path):
 def test_manual_issue_parallel(s4_runtime, tmp_path):
     c, sessions, _ = s4_runtime
     url, workspace, mentor, student, li, sec = _discussion(c)
-    data = make_fjnu_docx(tmp_path).read_bytes()
+    data = make_pku_docx(tmp_path).read_bytes()
 
     def upload():
         return _analysis(c, student, workspace, _upload(c, student, workspace, "bad.docx", data))
@@ -198,7 +198,7 @@ def test_manual_issue_parallel(s4_runtime, tmp_path):
 def test_late_and_replayed_analysis(s4_runtime, tmp_path, monkeypatch):
     c, sessions, store = s4_runtime
     url, workspace, mentor, student, *_ = _discussion(c)
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     jobs = []
     monkeypatch.setattr(c.app.state.analysis_executor, "submit", lambda fn, *args: jobs.append((fn, args)))
     for name in (path.name, "bad.docx"):
@@ -223,7 +223,7 @@ def test_backfill_valid_only_and_protect_events(s4_runtime, tmp_path):
 
     c, sessions, _ = s4_runtime
     url, workspace, mentor, student, *_ = _discussion(c)
-    doc = make_fjnu_docx(tmp_path).read_bytes()
+    doc = make_pku_docx(tmp_path).read_bytes()
     for name in ["one.docx", "two.docx", "broken.docx"]:
         _analysis(c, student, workspace, _upload(c, student, workspace, name, b"broken" if name.startswith("broken") else doc))
     config = Config(Path(__file__).parents[1] / "alembic.ini")

@@ -14,7 +14,7 @@ from sqlalchemy.engine import make_url
 
 from app.main import app
 from app.modules.workspaces.events import WorkspaceEventBroker, emit_workspace_event
-from tests.fixtures_generator import make_fjnu_pdf
+from tests.fixtures_generator import make_pku_pdf
 from tests.test_guidance import second_mentor
 from tests.test_s0_platform_core import (
     API, _analysis, _claim, _class, _join, _json, _publish, _task, _upload, login,
@@ -88,7 +88,7 @@ def _setup_pdf_workspace(client, db_sessions, tmp_path):
     _publish(client, sec, task)
     workspace = _json(_claim(client, student, task), 201)
 
-    pdf_path = make_fjnu_pdf(tmp_path / "v21_s2_case", violation="LINE_SPACING_MIN")
+    pdf_path = make_pku_pdf(tmp_path / "v21_s2_case", violation="LINE_SPACING_MIN")
     pdf_ver = _upload(client, student, workspace, pdf_path.name, pdf_path.read_bytes())
     pdf_detail = _analysis(client, student, workspace, pdf_ver)
     assert pdf_detail["analysis_status"] == "completed"
@@ -240,7 +240,7 @@ def test_pg_notify_transactional_and_multiworker(s4_runtime, s4_pg, tmp_path):
                 )
 
             # 3. Upload a second PDF version and let analysis finish
-            v2_path = make_fjnu_pdf(tmp_path / "v21_s2_v2", violation=None)
+            v2_path = make_pku_pdf(tmp_path / "v21_s2_v2", violation=None)
             v2_ver = _upload(client, ctx["student"], ctx["workspace_obj"], v2_path.name, v2_path.read_bytes())
             v2_detail = _analysis(client, ctx["student"], ctx["workspace_obj"], v2_ver)
             assert v2_detail["analysis_status"] == "completed"

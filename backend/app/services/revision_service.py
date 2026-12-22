@@ -15,7 +15,7 @@ from sqlalchemy import case, select
 
 from app.config import settings
 from app.db.models import CheckRun, Paper, RevisionFeedback, RevisionSession, RuleSet
-from app.db.seed import DOCTOR_PARAM_OVERRIDES, FJNU_RULES_BY_CODE
+from app.db.seed import DOCTOR_PARAM_OVERRIDES, PKU_RULES_BY_CODE
 from app.engine.evaluator import evaluate, merge_paragraph_violations
 from app.parsers.base import cover_elements, summarize_document
 from app.parsers.docx_parser import parse_docx
@@ -343,7 +343,7 @@ def document_settings(db, session_id, request):
     if request.fix_headers:
         selected.update({"HEADER_FORMAT", "HEADER_DOUBLE_BORDER"})
     for code in selected:
-        params.setdefault(code, FJNU_RULES_BY_CODE[code].params | (
+        params.setdefault(code, PKU_RULES_BY_CODE[code].params | (
             DOCTOR_PARAM_OVERRIDES.get(code, {}) if degree == "doctor" else {}
         ))
 

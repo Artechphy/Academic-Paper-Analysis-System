@@ -59,7 +59,7 @@ def test_trigram_jaccard_similarity_bounds():
 
 def test_cross_version_l1_shift_l2_fuzzy_and_rewrite_honesty(s0_client, s0_db, tmp_path):
     """Verify L1 shifted index close, L2 local-edit close/in-place update, and honest pending_confirmation."""
-    from tests.fixtures_generator import make_fjnu_docx
+    from tests.fixtures_generator import make_pku_docx
     from tests.test_api import _json
     from tests.test_s0_platform_core import _analysis, _claim, _publish, _task, _upload, login
 
@@ -71,10 +71,10 @@ def test_cross_version_l1_shift_l2_fuzzy_and_rewrite_honesty(s0_client, s0_db, t
     ws_id = ws["id"]
 
     # Upload 2 real compliant versions to obtain valid FK rows for version_id / check_run_id
-    p1 = make_fjnu_docx(tmp_path / "r1")
+    p1 = make_pku_docx(tmp_path / "r1")
     v1_acc = _upload(client, stu, ws, p1.name, p1.read_bytes())
     v1_det = _analysis(client, stu, ws, v1_acc)
-    p2 = make_fjnu_docx(tmp_path / "r2")
+    p2 = make_pku_docx(tmp_path / "r2")
     v2_acc = _upload(client, stu, ws, p2.name, p2.read_bytes())
     v2_det = _analysis(client, stu, ws, v2_acc)
 

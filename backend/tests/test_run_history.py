@@ -12,7 +12,7 @@ from sqlalchemy import func, select
 from app.db.models import CheckRun, CheckViolation, Paper, PaperTask, PaperVersion, SpecSnapshot
 from app.db.mongo_store import ARTIFACTS
 from app.modules.workspaces.analysis import gc_unreferenced_documents
-from tests.fixtures_generator import make_fjnu_pdf
+from tests.fixtures_generator import make_pku_pdf
 from tests.test_s0_platform_core import _json, _upload, login
 from tests.test_s4_polyglot_mongo_render import (
     _completed, _rich_docx, _version_url, _workspace, real_mongo, s4_pg, s4_runtime,
@@ -40,7 +40,7 @@ def upgrade_fixture(sessions, workspace):
 def test_run_history(s4_runtime, tmp_path, ext):
     client, sessions, store = s4_runtime
     student, workspace = _workspace(client)
-    data = _rich_docx()[0] if ext == "docx" else make_fjnu_pdf(tmp_path, violation="PAGE_SIZE_A4").read_bytes()
+    data = _rich_docx()[0] if ext == "docx" else make_pku_pdf(tmp_path, violation="PAGE_SIZE_A4").read_bytes()
     version = _upload(client, student, workspace, "sample." + ext, data)
     url = _version_url(workspace, version)
     first = _completed(client, student, url)

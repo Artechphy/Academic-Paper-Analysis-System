@@ -3,8 +3,8 @@ from bisect import bisect_left
 import re
 import unicodedata
 
-CHINESE_FONT_SIZES = {"二号": 22.0, "小二号": 18.0, "小三号": 15.0,
-                      "四号": 14.0, "小四号": 12.0, "五号": 10.5}
+CHINESE_FONT_SIZES = {"一号": 26.0, "二号": 22.0, "小二号": 18.0, "三号": 16.0,
+                      "小三号": 15.0, "四号": 14.0, "小四号": 12.0, "五号": 10.5}
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002ffff\U00030000-\U000323af]")
 FONT_FAMILIES = {
     "simsun": ("simsun", "nsimsun", "songtisc", "songtitc", "stsong", "stsongti", "stsongtisc",
@@ -14,6 +14,7 @@ FONT_FAMILIES = {
     "times_new_roman": ("timesnewromanps", "timesnewroman", "timesroman", "times",
                         "texgyretermesx", "texgyretermes", "nimbusromno9l"),
     "microsoft_yahei": ("microsoftyahei", "微软雅黑", "微軟雅黑"),
+    "arial": ("arial", "helvetica"),
 }
 FONT_SUFFIX = re.compile(
     r"(?:psmt|ps|mt|std|regular|roman|light|book|bold|italic|ital|oblique|medium|semibold|demibold|heavy|black|identity[hv])+$"
@@ -23,7 +24,7 @@ CHAPTER = re.compile(r"^第\s*([一二三四五六七八九十百零〇两\d]+)\
 ENGLISH_CHAPTER = re.compile(r"^chapter\s+(\w+)\s*[.:]?\s+(?=\S)", re.I)
 ENGLISH_NUMBERS = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
 SECTION_HEADINGS = (
-    ("declaration", r"(?:学位论文|论文)?(?:独创性|原创性)(?:声明)?(?:(?:和|与|及)(?:学位论文)?使用授权(?:书|声明)|声明)?|(?:学位论文)?使用授权(?:书|声明)"),
+    ("declaration", r"(?:学位论文|论文)?(?:独创性|原创性)(?:声明)?(?:(?:和|与|及)(?:学位论文)?(?:使用授权|授权使用)(?:书|声明|说明)|声明)?|(?:学位论文)?(?:使用授权|授权使用)(?:书|声明|说明)"),
     ("defense_signature", r"(?:学位论文)?答辩(?:委员会)?签名表?"),
     ("abstract_cn", r"(?:中文)?摘要"),
     ("abstract_en", r"abstract"),

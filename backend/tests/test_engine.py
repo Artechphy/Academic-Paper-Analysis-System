@@ -5,14 +5,14 @@ from uuid import uuid4
 import pytest
 
 from app.db.models import RuleItem
-from app.db.seed import BUILTIN_TEMPLATES, FJNU_MASTER_RULES, FJNU_RULES_BY_CODE, GENERAL_ACADEMIC_RULES
+from app.db.seed import BUILTIN_TEMPLATES, PKU_MASTER_RULES, PKU_RULES_BY_CODE, GENERAL_ACADEMIC_RULES
 from app.engine.evaluator import evaluate
 from app.engine.rules_catalog import RULES_CATALOG, Finding
 from app.parsers.base import parse_document
 from app.revisions.incremental import evaluate_incremental
 from app.schemas.ir import DocumentIR, DocumentStatsIR, FigureTableIR, PageNumberIR, ParagraphIR, TextRunIR
 from tests.fixtures_generator import (
-    DOCX_RULE_FAILURES, PDF_RULE_FAILURES, make_fjnu_docx, make_fjnu_pdf, make_general_docx, make_scan,
+    DOCX_RULE_FAILURES, PDF_RULE_FAILURES, make_pku_docx, make_pku_pdf, make_general_docx, make_scan,
 )
 
 
@@ -21,20 +21,20 @@ def _summarize(result):
 
 
 def test_rules_cover_seed_codes():
-    assert len(FJNU_MASTER_RULES) == 21
+    assert len(PKU_MASTER_RULES) == 21
     for template in BUILTIN_TEMPLATES:
         assert {rule.code for rule in template.rules if rule.severity == "warning"} == (
             {"LINE_SPACING_MIN", "PAGE_MARGINS"} & {rule.code for rule in template.rules}
         )
-    assert set(RULES_CATALOG) == {rule.code for rule in FJNU_MASTER_RULES}
-    assert set(DOCX_RULE_FAILURES) | set(PDF_RULE_FAILURES) == set(RULES_CATALOG)
+    assert set(RULES_CATALOG) == {rule.code for rule in PKU_MASTER_RULES}
+    assert set(DOCX_RULE_FAILURES) | set(PDF_RULE_FAILURES) | {"WORD_COUNT_REQUIREMENTS"} == set(RULES_CATALOG)
     assert {rule.code for rule in GENERAL_ACADEMIC_RULES} <= set(RULES_CATALOG)
 
 
 @pytest.mark.parametrize(("template_index", "generator", "options", "passed", "skipped"), [
-    (0, make_fjnu_docx, {}, 20, 1),
-    (0, make_fjnu_pdf, {}, 19, 2),
-    (1, make_fjnu_docx, {"degree": "doctor"}, 20, 1),
+    (0, make_pku_docx, {}, 20, 1),
+    (0, make_pku_pdf, {}, 19, 2),
+    (1, make_pku_docx, {"degree": "doctor"}, 20, 1),
     (2, make_general_docx, {}, 5, 1),
 ], ids=["master-docx", "master-pdf", "doctor-docx", "general-docx"])
 def test_complete_compliant_document(tmp_path, template_index, generator, options, passed, skipped):
@@ -51,14 +51,14 @@ _SPACING_WARNINGS = {"PAGE_MARGINS", "LINE_SPACING_MIN"}
 
 @pytest.mark.parametrize("rule_code", DOCX_RULE_FAILURES)
 def test_one_docx_rule_failure(tmp_path, rule_code):
-    ir = parse_document(make_fjnu_docx(tmp_path, violation=rule_code))
-    result = evaluate(ir, FJNU_MASTER_RULES)
+    ir = parse_document(make_pku_docx(tmp_path, violation=rule_code))
+    result = evaluate(ir, PKU_MASTER_RULES)
     assert {v.rule_code for v in result.violations} == {rule_code}, _summarize(result)
     expect_warning = rule_code in _SPACING_WARNINGS | {"HEADER_FORMAT"}
     assert result.verdict == ("pass" if expect_warning else "fail")
     assert result.error_count == (0 if expect_warning else len(result.violations))
     assert result.warning_count == (len(result.violations) if expect_warning else 0)
-    assert result.score == 95
+    assert result.score == (round(100 * 18 / 19, 2) if rule_code == "REQUIRED_SECTIONS" else 95)
     for item in result.violations:
         assert re.search(r"[\u4e00-\u9fff]", item.expected)
         assert re.search(r"[\u4e00-\u9fff]", item.actual)
@@ -68,8 +68,8 @@ def test_one_docx_rule_failure(tmp_path, rule_code):
 
 @pytest.mark.parametrize("rule_code", PDF_RULE_FAILURES)
 def test_one_pdf_rule_failure(tmp_path, rule_code):
-    ir = parse_document(make_fjnu_pdf(tmp_path, violation=rule_code))
-    result = evaluate(ir, FJNU_MASTER_RULES)
+    ir = parse_document(make_pku_pdf(tmp_path, violation=rule_code))
+    result = evaluate(ir, PKU_MASTER_RULES)
     assert {v.rule_code for v in result.violations} == {rule_code}, _summarize(result)
     expect_warning = rule_code in _SPACING_WARNINGS
     assert result.verdict == ("pass" if expect_warning else "fail")
@@ -79,8 +79,8 @@ def test_one_pdf_rule_failure(tmp_path, rule_code):
 
 
 def test_severity_enabled_applicability_and_parameter_update(tmp_path):
-    ir = parse_document(make_fjnu_docx(tmp_path, violation="PAGE_SIZE_A4"))
-    seeds = {rule.code: rule for rule in FJNU_MASTER_RULES}
+    ir = parse_document(make_pku_docx(tmp_path, violation="PAGE_SIZE_A4"))
+    seeds = {rule.code: rule for rule in PKU_MASTER_RULES}
     config = RuleItem(
         id=uuid4(), rule_code=seeds["PAGE_SIZE_A4"].code, category="page", name="纸张尺寸",
         severity="warning", applies_to="both", enabled=True, params=seeds["PAGE_SIZE_A4"].params,
@@ -104,21 +104,21 @@ def test_general_body_consistency_checks_minor_runs(tmp_path):
 
 def test_scanned_and_failed_documents_have_different_verdicts(tmp_path):
     scan = parse_document(make_scan(tmp_path))
-    rule = next(rule for rule in FJNU_MASTER_RULES if rule.code == "PDF_NOT_IMAGE_ONLY")
+    rule = next(rule for rule in PKU_MASTER_RULES if rule.code == "PDF_NOT_IMAGE_ONLY")
     assert evaluate(scan, [rule]).verdict == "fail"
     assert evaluate(scan, [replace(rule, params={"allow_image_only": True})]).verdict == "pass"
-    failure = evaluate(None, FJNU_MASTER_RULES, parse_status="failed")
+    failure = evaluate(None, PKU_MASTER_RULES, parse_status="failed")
     assert failure.verdict == "error" and failure.score == 0
     assert not failure.violations
 
 
 def test_title_spacing_threshold_is_inclusive(tmp_path):
-    ir = parse_document(make_fjnu_docx(tmp_path))
+    ir = parse_document(make_pku_docx(tmp_path))
     title = next(p for p in ir.paragraphs if p.role == "chapter_heading")
-    rule = next(rule for rule in FJNU_MASTER_RULES if rule.code == "LINE_SPACING_MIN")
-    title.line_spacing_pt = 21.5
+    rule = next(rule for rule in PKU_MASTER_RULES if rule.code == "LINE_SPACING_MIN")
+    title.line_spacing_pt = 19.5
     assert evaluate(ir, [rule]).verdict == "pass"
-    title.line_spacing_pt = 21.45
+    title.line_spacing_pt = 19.45
     violation, = evaluate(ir, [rule]).violations
     assert violation.location["paragraph_index"] == title.index
 
@@ -136,7 +136,7 @@ def test_combined_findings_keep_first_page_anchor_and_highest_severity(monkeypat
         Finding("全文", "问题乙", "检查", {}, severity="warning"),
     ])
     document = DocumentIR(file_name="稿件.pdf", file_ext="pdf", page_count=5)
-    result = evaluate(document, [FJNU_RULES_BY_CODE[code]])
+    result = evaluate(document, [PKU_RULES_BY_CODE[code]])
     issue, *global_issues = result.violations
     assert (result.verdict, result.error_count, result.warning_count) == ("fail", 1, 2)
     assert len(global_issues) == 2
@@ -160,7 +160,7 @@ def test_page_number_locations_only_use_recognized_folio_text(file_ext):
                         section_key="body", text="正文首段"),
         ],
     )
-    rule = FJNU_RULES_BY_CODE["PAGE_NUMBER_STYLE"]
+    rule = PKU_RULES_BY_CODE["PAGE_NUMBER_STYLE"]
     missing_loc = {"section": "toc"} | (
         {"page": 1, "confidence": "heuristic", "confidence_note": "PDF 估算值，建议以 DOCX 复核"}
         if pdf
@@ -192,19 +192,27 @@ def test_length_and_missing_keywords_anchor_to_sections_only():
             ParagraphIR(index=3, page_no=3, section_key="body", text="第一章"),
         ],
     )
-    length = evaluate(document, [FJNU_RULES_BY_CODE["WORD_COUNT_REQUIREMENTS"]]).violations
+    custom_wc = replace(
+        PKU_RULES_BY_CODE["WORD_COUNT_REQUIREMENTS"],
+        params={"body_min_chinese_chars": 30000, "intro_min_chinese_chars": 3000, "intro_max_chinese_chars": 5000},
+    )
+    length = evaluate(document, [custom_wc]).violations
     assert [item.location for item in length] == [
         {"page": 2, "section": "introduction", "confidence": "exact"},
         {"page": 3, "section": "body", "confidence": "exact"},
     ]
-    length_issue, citation, keywords = evaluate(document, [FJNU_RULES_BY_CODE["ABSTRACT_CONTENT_RULES"]]).violations
+    custom_abs = replace(
+        PKU_RULES_BY_CODE["ABSTRACT_CONTENT_RULES"],
+        params=PKU_RULES_BY_CODE["ABSTRACT_CONTENT_RULES"].params | {"min_chinese_chars": 500},
+    )
+    length_issue, citation, keywords = evaluate(document, [custom_abs]).violations
     assert length_issue.location == keywords.location == {"page": 1, "section": "abstract_cn", "confidence": "exact"}
     assert citation.location["excerpt"] == "已有研究[1]。" and citation.location["paragraph_index"] == 1
     document.paragraphs.append(ParagraphIR(
-        index=4, page_no=1, section_key="abstract_cn", role="keywords_cn", text="关键词：格式,字体",
+        index=4, page_no=1, section_key="abstract_cn", role="keywords_cn", text="关键词：格式;字体",
     ))
-    keywords = evaluate(document, [FJNU_RULES_BY_CODE["ABSTRACT_CONTENT_RULES"]]).violations[-1]
-    assert keywords.location["excerpt"] == "关键词：格式,字体" and keywords.location["paragraph_index"] == 4
+    keywords = evaluate(document, [custom_abs]).violations[-1]
+    assert keywords.location["excerpt"] == "关键词：格式;字体" and keywords.location["paragraph_index"] == 4
 
 
 def test_figure_findings_follow_page_order_and_describe_uncaptioned_objects():
@@ -218,7 +226,7 @@ def test_figure_findings_follow_page_order_and_describe_uncaptioned_objects():
         FigureTableIR(kind="figure", paragraph_index=1, caption_text="图3 研究流程", number_raw="3",
                       caption_style_issue="间距异常"),
     ])
-    findings = evaluate(document, [FJNU_RULES_BY_CODE["FIGURE_TABLE_CAPTION"]]).violations
+    findings = evaluate(document, [PKU_RULES_BY_CODE["FIGURE_TABLE_CAPTION"]]).violations
     assert [(v.location["page"], v.location["paragraph_index"]) for v in findings] == [(1, 1), (2, 2), (3, 3)]
     assert all(part in findings[0].actual for part in ("题注格式不规范", "图题位置", "实际题注编号"))
     assert [v.location["excerpt"] for v in findings] == ["图3 研究流程", "表格区域（含：组别、观察值）", "插图区域（约 60×45 pt）"]
@@ -231,7 +239,7 @@ def test_times_roman_reference_exception_requires_chinese_body_and_retains_size_
         ParagraphIR(index=1, page_no=2, role="reference_entry", section_key="references", text=reference,
                     runs=[TextRunIR(text=reference, font_name="texgyretermesx", font_size_pt=12)]),
     ])
-    rule = FJNU_RULES_BY_CODE["BODY_TYPOGRAPHY"]
+    rule = PKU_RULES_BY_CODE["BODY_TYPOGRAPHY"]
     assert all(v.location["paragraph_index"] != 1 for v in evaluate(document, [rule]).violations)
     document.paragraphs[0].text = "English-only body"
     assert any(v.location["paragraph_index"] == 1 for v in evaluate(document, [rule]).violations)
@@ -258,7 +266,7 @@ def test_western_body_font_exceptions_leave_size_and_other_fonts_checked(file_ex
         paragraph(5, "中英混合 SELECT", "Consolas"),
         paragraph(6, "[1] Smith. Methods[M]. 2020.", "Fira Code Medium", role="reference_entry", section="references"),
     ])
-    rule = FJNU_RULES_BY_CODE["BODY_TYPOGRAPHY"]
+    rule = PKU_RULES_BY_CODE["BODY_TYPOGRAPHY"]
     issues = {issue.location["paragraph_index"]: issue for issue in evaluate(document, [rule]).violations}
     if han_count >= 200:
         assert set(issues) == {3, 4, 5}
@@ -280,7 +288,7 @@ def test_incremental_body_typography_rechecks_other_paragraphs_at_language_thres
         "paragraphs": [paragraph(0, "汉" * 200, "simsun"), previous.paragraphs[1]],
         "stats": DocumentStatsIR(body_chinese_chars=200),
     })
-    rules = [FJNU_RULES_BY_CODE["BODY_TYPOGRAPHY"]]
+    rules = [PKU_RULES_BY_CODE["BODY_TYPOGRAPHY"]]
     issues = evaluate(previous, rules).violations
     assert [issue.location["paragraph_index"] for issue in issues] == [1]
     assert evaluate_incremental(current, previous, issues, rules, 0).violations == evaluate(current, rules).violations == []

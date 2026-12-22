@@ -13,7 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.db.models import ClassMembership, Paper, PaperTask, PaperVersion, PaperWorkspace, User
-from tests.fixtures_generator import make_fjnu_docx
+from tests.fixtures_generator import make_pku_docx
 from tests.test_collaboration import _discussion
 from tests.test_guidance import second_mentor
 from tests.test_s0_platform_core import API, _analysis, _claim, _json, _upload, login
@@ -44,7 +44,7 @@ def confirm(c, space, student, plan, status=200):
 def test_formal_submission_snapshot(s4_runtime, tmp_path):
     c, sessions, _ = s4_runtime
     issues, space, mentor, student, li, sec = _discussion(c)
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     v1 = draft(c, space, student, path, "bad.docx")
     initial = preview(c, space, student, v1)
     assert initial["error_count"] == 1 and initial["manual_open"] == 0
@@ -85,7 +85,7 @@ def test_formal_submission_snapshot(s4_runtime, tmp_path):
 def test_submission_window_and_policy(s4_runtime, tmp_path, monkeypatch):
     c, sessions, _ = s4_runtime
     _, space, _, student, *_ = _discussion(c)
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     first = draft(c, space, student, path)
     second = draft(c, space, student, path, "next.docx")
     plan = preview(c, space, student, first)
@@ -110,7 +110,7 @@ def test_continuous_review_queue(s4_runtime, tmp_path):
     other_mentor = second_mentor(sessions)
     task_id = space1["task_id"]
     space2 = _json(_claim(c, student2, {"id": task_id}), 201)
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
 
     # Both students upload passing papers (0 errors). BR-001: auto-pass never triggers final approval.
     v1_s1 = draft(c, space1, student1, path)
@@ -238,7 +238,7 @@ def test_secretary_realtime_export(s4_runtime, tmp_path):
         db.add(ClassMembership(class_id=UUID(class_id), student_id=stu3.id, status="active"))
 
     space2 = _json(_claim(c, student2, {"id": task_id}), 201)
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     v1_s1 = draft(c, space1, student1, path)
     # Student 2 uploads a draft with an error, but does NOT formally submit.
     draft(c, space2, student2, path, "secret_draft.docx")

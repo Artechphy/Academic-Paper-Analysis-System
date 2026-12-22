@@ -12,7 +12,7 @@ from sqlalchemy import func, inspect, select
 from app.db.models import CheckBatch, CheckRun, CheckViolation, Paper, RuleItem, RuleSet
 from app.parsers.base import ParseError
 from app.services import check_service, paper_service
-from tests.fixtures_generator import DOCX_RULE_FAILURES, make_damaged, make_fjnu_docx, make_fjnu_pdf
+from tests.fixtures_generator import DOCX_RULE_FAILURES, make_damaged, make_pku_docx, make_pku_pdf
 
 API = "/api/v1"
 
@@ -26,7 +26,7 @@ def _json(response, status=200):
 def master(client):
     templates = _json(client.get(f"{API}/rule-sets"))
     assert {item["code"] for item in templates} == {
-        "fjnu_master_2019", "fjnu_doctor_2019", "general_academic_v1",
+        "pku_master_2026", "pku_doctor_2026", "general_academic_v1",
     }
     assert templates[0]["is_default"]
     assert templates[0]["rule_count"] == 21
@@ -82,10 +82,10 @@ def test_list_clone_and_import_templates(client, master):
 
 def test_mixed_batch_filters_and_details(client, master, tmp_path, db_sessions):
     paths = [
-        make_fjnu_docx(tmp_path / "pass_docx"),
-        make_fjnu_pdf(tmp_path / "pass_pdf"),
-        make_fjnu_docx(tmp_path / "fail_docx", violation="PAGE_SIZE_A4"),
-        make_fjnu_pdf(tmp_path / "fail_pdf", violation="PAGE_SIZE_A4"),
+        make_pku_docx(tmp_path / "pass_docx"),
+        make_pku_pdf(tmp_path / "pass_pdf"),
+        make_pku_docx(tmp_path / "fail_docx", violation="PAGE_SIZE_A4"),
+        make_pku_pdf(tmp_path / "fail_pdf", violation="PAGE_SIZE_A4"),
         make_damaged(tmp_path / "error_docx", "docx"),
         make_damaged(tmp_path / "error_pdf", "pdf"),
     ]
@@ -156,7 +156,7 @@ def test_mixed_batch_filters_and_details(client, master, tmp_path, db_sessions):
 
 def test_recheck_uses_snapshot_and_updated_rules(client, master, tmp_path, db_sessions, monkeypatch):
     original = _json(_upload(
-        client, master["id"], make_fjnu_docx(tmp_path, violation="PAGE_SIZE_A4")
+        client, master["id"], make_pku_docx(tmp_path, violation="PAGE_SIZE_A4")
     ), 201)["results"][0]
     assert original["verdict"] == "fail"
     item = next(rule for rule in master["rule_items"] if rule["rule_code"] == "PAGE_SIZE_A4")
@@ -211,7 +211,7 @@ def test_recheck_uses_snapshot_and_updated_rules(client, master, tmp_path, db_se
 
 
 def test_check_run_violations_sort_by_page_paragraph_severity_rule_and_id(client, master, tmp_path, db_sessions):
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     run = _json(_upload(client, master["id"], path), 201)["results"][0]
     rows = [
         (1, {"page": 5, "paragraph_index": 0}, "error", "X"),
@@ -238,7 +238,7 @@ def test_check_run_violations_sort_by_page_paragraph_severity_rule_and_id(client
 def test_reparse_refreshes_persisted_snapshot_preserves_active_revision_and_handles_errors(
     client, master, tmp_path, db_sessions, monkeypatch,
 ):
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     run = _json(_upload(client, master["id"], path), 201)["results"][0]
     paper_id = UUID(run["paper_id"])
     with db_sessions.begin() as db:
@@ -281,7 +281,7 @@ def test_reparse_refreshes_persisted_snapshot_preserves_active_revision_and_hand
 
 
 def test_deduplicate_bytes_keep_file_names(client, master, tmp_path, db_sessions):
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     renamed = tmp_path / "renamed.docx"
     renamed.write_bytes(path.read_bytes())
     first = _json(_upload(client, master["id"], path), 201)["results"][0]
@@ -300,7 +300,7 @@ def test_deduplicate_bytes_keep_file_names(client, master, tmp_path, db_sessions
 
 def test_stats_limits_results_to_ten_rules(client, master, tmp_path):
     paths = [
-        make_fjnu_docx(tmp_path / code, violation=code)
+        make_pku_docx(tmp_path / code, violation=code)
         for code in DOCX_RULE_FAILURES[:11]
     ]
     batch = _json(_upload(client, master["id"], *paths), 201)
@@ -324,8 +324,8 @@ def test_batch_database_rollback_on_unexpected_failure(client, master, tmp_path,
 
     monkeypatch.setattr(check_service, "evaluate", fail_on_second)
     paths = (
-        make_fjnu_docx(tmp_path / "docx", violation="PAGE_SIZE_A4"),
-        make_fjnu_pdf(tmp_path / "pdf"),
+        make_pku_docx(tmp_path / "docx", violation="PAGE_SIZE_A4"),
+        make_pku_pdf(tmp_path / "pdf"),
     )
     with pytest.raises(RuntimeError, match="forced evaluation failure"):
         _upload(client, master["id"], *paths)
@@ -353,7 +353,7 @@ def test_empty_queries_and_invalid_requests(client, master):
 
 
 def test_page_margins_warning_keeps_run_passed(client, master, tmp_path):
-    file = make_fjnu_docx(tmp_path, violation="PAGE_MARGINS")
+    file = make_pku_docx(tmp_path, violation="PAGE_MARGINS")
     batch = _json(_upload(client, master["id"], file), 201)
     run, = batch["results"]
     assert run["verdict"] == "pass" and run["error_count"] == 0 and run["warning_count"] > 0
@@ -373,7 +373,7 @@ def test_spacing_severity_migration_remembers_only_updated_builtin_version_rows(
         with Operations.context(MigrationContext.configure(connection)):
             if inspect(connection).has_table("spacing_rule_severity_0003"):
                 migration.downgrade()
-            builtin = db.scalar(select(RuleSet).where(RuleSet.code == "fjnu_master_2019"))
+            builtin = db.scalar(select(RuleSet).where(RuleSet.code == "pku_master_2026"))
             spacing, margins = [
                 db.scalar(select(RuleItem).where(RuleItem.rule_set_id == builtin.id, RuleItem.rule_code == code))
                 for code in ("LINE_SPACING_MIN", "PAGE_MARGINS")
@@ -381,7 +381,7 @@ def test_spacing_severity_migration_remembers_only_updated_builtin_version_rows(
             spacing.severity = "error"
             assert margins.severity == "warning"
             untouched = []
-            for code, version in (("fjnu_master_2019", "2.0.0"), ("local_custom", "1.0.0")):
+            for code, version in (("pku_master_2026", "2.0.0"), ("local_custom", "1.0.0")):
                 future = RuleSet(id=uuid4(), code=code, version=version, name="Test")
                 db.add(future)
                 db.flush()

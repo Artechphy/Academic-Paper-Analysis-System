@@ -19,7 +19,7 @@ _changes = sa.table("spacing_rule_severity_0003", sa.column("rule_item_id", sa.U
 def _built_in_spacing():
     return sa.and_(
         _rules.c.rule_set_id.in_(sa.select(_templates.c.id).where(
-            _templates.c.code.in_(("fjnu_master_2019", "fjnu_doctor_2019", "general_academic_v1")),
+            _templates.c.code.in_(("pku_master_2026", "pku_doctor_2026", "general_academic_v1")),
             _templates.c.version == "1.0.0",
         )),
         _rules.c.rule_code.in_(("LINE_SPACING_MIN", "PAGE_MARGINS")),

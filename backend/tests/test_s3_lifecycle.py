@@ -631,7 +631,7 @@ def test_role_todos_derived_from_real_records(s4_runtime):
 
 def test_docx_assistant_isolated_student_only(s4_runtime, tmp_path):
     """P3.3 / D-03: student-only isolated DOCX assistant works with MongoDB Split IR without mutating original version."""
-    from tests.fixtures_generator import make_fjnu_pdf
+    from tests.fixtures_generator import make_pku_pdf
 
     client, sessions, _ = s4_runtime
     ctx = _setup_two_student_task(client)
@@ -728,7 +728,7 @@ def test_docx_assistant_isolated_student_only(s4_runtime, tmp_path):
     assert v2_detail["analysis_status"] == "completed"
 
     # PDF version cannot open DOCX assistant (409)
-    v3_pdf = _upload(client, stu1, ws1, "20220101_pdf.pdf", make_fjnu_pdf(tmp_path).read_bytes())
+    v3_pdf = _upload(client, stu1, ws1, "20220101_pdf.pdf", make_pku_pdf(tmp_path).read_bytes())
     _completed(client, stu1, _version_url(ws1, v3_pdf))
     _json(client.post(f"/api/v2/workspaces/{ws1['id']}/versions/{v3_pdf['version_id']}/docx-assistant", headers=stu1), 409)
 
@@ -737,7 +737,7 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
     """Students can download annotated PDFs directly for every completed DOCX and PDF version."""
     from urllib.parse import unquote
     from app.modules.workspaces import annotated_export
-    from tests.fixtures_generator import make_fjnu_pdf
+    from tests.fixtures_generator import make_pku_pdf
 
     client, _, _ = s4_runtime
     ctx = _setup_two_student_task(client)
@@ -746,7 +746,7 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
 
     v1_docx = _upload(client, stu1, ws1, "20220101_v1.docx", _sample_docx("第一版需要批注的正文段落。"))
     v1_detail = _completed(client, stu1, _version_url(ws1, v1_docx))
-    v2_pdf = _upload(client, stu1, ws1, "20220101_v2.pdf", make_fjnu_pdf(tmp_path).read_bytes())
+    v2_pdf = _upload(client, stu1, ws1, "20220101_v2.pdf", make_pku_pdf(tmp_path).read_bytes())
     v2_detail = _completed(client, stu1, _version_url(ws1, v2_pdf))
 
     # Mentor adds a manual pdf_bbox issue on v2 so we verify it is merged into v2's annotated PDF
@@ -807,7 +807,7 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
 
     compile_calls = []
     converted_pdf = tmp_path / "converted_v1.pdf"
-    converted_pdf.write_bytes(make_fjnu_pdf(tmp_path / "conv").read_bytes())
+    converted_pdf.write_bytes(make_pku_pdf(tmp_path / "conv").read_bytes())
 
     def fake_convert_docx(docx_path, cache_dir):
         return converted_pdf

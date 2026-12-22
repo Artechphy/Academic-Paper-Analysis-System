@@ -16,7 +16,7 @@ DOCX_RULE_FAILURES = (
     "HEADER_DOUBLE_BORDER", "PAGE_NUMBER_STYLE", "REQUIRED_SECTIONS", "SECTION_ORDER",
     "COVER_ELEMENTS", "DECLARATION_TYPOGRAPHY", "ABSTRACT_CN_TYPOGRAPHY", "ABSTRACT_EN_TYPOGRAPHY",
     "TOC_TYPOGRAPHY", "HEADING_TYPOGRAPHY", "BODY_TYPOGRAPHY", "ABSTRACT_CONTENT_RULES",
-    "WORD_COUNT_REQUIREMENTS", "FIGURE_TABLE_CAPTION", "REFERENCE_GBT7714",
+    "FIGURE_TABLE_CAPTION", "REFERENCE_GBT7714",
 )
 PDF_RULE_FAILURES = ("PDF_NOT_IMAGE_ONLY", "PAGE_SIZE_A4", "PAGE_MARGINS", "LINE_SPACING_MIN", "HEADER_FORMAT",
                      "PAGE_NUMBER_STYLE", "FIGURE_TABLE_CAPTION", "REFERENCE_GBT7714")
@@ -26,7 +26,7 @@ CHAPTER = "第一章 版式分析方法"
 ABSTRACT = "论文研究文档版式特征与学术排版检测方法并验证规则判断结果"
 EXAMPLE = "本文依据论文排版规范分析结构字体段落和版面信息并通过样本验证检测方法"
 COVER = (
-    "学校编号：10394", "图书分类号：TP311", "作者姓名：测试作者",
+    "学校编号：10001", "图书分类号：TP311", "作者姓名：测试作者",
     "专业：软件工程", "导师：测试导师", "学号：20260001",
 )
 REFERENCES = (
@@ -62,19 +62,19 @@ def _styles(document):
     normal = document.styles["Normal"]
     _font(normal.element.get_or_add_rPr(), "宋体")
     normal.font.size = Pt(12)
-    normal.paragraph_format.line_spacing = Pt(22)
+    normal.paragraph_format.line_spacing = Pt(20)
     for name, size, center, font in (
-        ("Thesis title", 22, True, "黑体"), ("Declaration title", 18, True, "黑体"),
-        ("Thesis heading", 18, True, "宋体"), ("Heading 1", 18, True, "宋体"),
-        ("Heading 2", 15, True, "宋体"), ("Heading 3", 14, False, "宋体"),
-        ("Heading 4", 12, False, "宋体"), ("Declaration contents", 14, False, "宋体"),
+        ("Thesis title", 26, True, "黑体"), ("Declaration title", 16, True, "黑体"),
+        ("Thesis heading", 16, True, "黑体"), ("Heading 1", 16, True, "黑体"),
+        ("Heading 2", 14, False, "黑体"), ("Heading 3", 13, False, "黑体"),
+        ("Heading 4", 12, False, "黑体"), ("Declaration contents", 12, False, "宋体"),
         ("TOC 1", 12, False, "宋体"),
     ):
         style = document.styles[name] if name in document.styles else document.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
         style.base_style = normal
         _font(style.element.get_or_add_rPr(), font)
         style.font.size = Pt(size)
-        style.font.bold = name not in {"Declaration contents", "Thesis title"}
+        style.font.bold = False
         style.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER if center else WD_ALIGN_PARAGRAPH.LEFT
     char_style = document.styles.add_style("TOC Page Number", WD_STYLE_TYPE.CHARACTER)
     _font(char_style.element.get_or_add_rPr(), "Times New Roman")
@@ -85,10 +85,10 @@ def _setup(section, violation):
     section.page_width = Mm(220 if violation == "PAGE_SIZE_A4" else 210)
     section.page_height = Mm(297)
     section.top_margin = Mm(37 if violation == "PAGE_MARGINS" else 30)
-    section.bottom_margin = Mm(30)
-    section.left_margin = Mm(29)
-    section.right_margin = Mm(28)
-    section.header_distance = Mm(22 if violation == "HEADER_FORMAT" else 15)
+    section.bottom_margin = Mm(25)
+    section.left_margin = Mm(26)
+    section.right_margin = Mm(26)
+    section.header_distance = Mm(28 if violation == "HEADER_FORMAT" else 20)
 
 
 def _set_numbering(section, fmt, *, complex_field):
@@ -117,7 +117,7 @@ def _set_numbering(section, fmt, *, complex_field):
 def _headers(section, degree, violation):
     for header, title in (
         (section.header, CHAPTER),
-        (section.even_page_header, f"福建师范大学教育学{'博士' if degree == 'doctor' else '硕士'}学位论文"),
+        (section.even_page_header, f"北京大学{'博士' if degree == 'doctor' else '硕士'}学位论文"),
     ):
         header.is_linked_to_previous = False
         p = header.paragraphs[0]
@@ -126,13 +126,11 @@ def _headers(section, degree, violation):
         run.font.size = Pt(10.5)
         _font(run._r.get_or_add_rPr(), "SimSun")
         border = _element("pBdr")
-        border.append(_element("bottom", val="double", sz=12 if degree == "doctor" else (
-            12 if violation == "HEADER_DOUBLE_BORDER" else 4
-        )))
+        border.append(_element("bottom", val="double" if violation == "HEADER_DOUBLE_BORDER" else "single", sz=6))
         p._p.get_or_add_pPr().append(border)
 
 
-def make_fjnu_docx(directory: Path, *, degree="master", violation=None) -> Path:
+def make_pku_docx(directory: Path, *, degree="master", violation=None) -> Path:
     if violation is not None and violation not in DOCX_RULE_FAILURES:
         raise ValueError(violation)
     directory.mkdir(parents=True, exist_ok=True)
@@ -149,27 +147,20 @@ def make_fjnu_docx(directory: Path, *, degree="master", violation=None) -> Path:
     english_title.alignment = WD_ALIGN_PARAGRAPH.CENTER
     for line in COVER:
         document.add_paragraph(line)
-    document.add_paragraph("独创性和使用授权声明", "Declaration title")
-    declaration = document.add_paragraph("本人声明本论文由本人独立完成。", "Declaration contents")
-    if violation == "DECLARATION_TYPOGRAPHY":
-        declaration.runs[0].font.size = Pt(12)
-    if violation != "REQUIRED_SECTIONS":
-        document.add_paragraph("学位论文答辩签名表", "Thesis heading")
-        document.add_paragraph("签名栏")
 
     front = document.add_section()
     _setup(front, violation)
     _set_numbering(front, "decimal" if violation == "PAGE_NUMBER_STYLE" else "upperRoman", complex_field=True)
     document.add_paragraph("摘 要", "Thesis heading")
-    cn = document.add_paragraph(_repeated(ABSTRACT, 810 if degree == "doctor" else 510))
+    cn = document.add_paragraph(_repeated(ABSTRACT, 600))
     if violation == "ABSTRACT_CN_TYPOGRAPHY":
         cn.runs[0].font.size = Pt(13)
-    document.add_paragraph("关键词：" + ("版面;格式;文档" if violation == "ABSTRACT_CONTENT_RULES" else "版面；格式；文档"))
-    en = document.add_paragraph("Abstract", "Thesis heading")
-    if violation == "ABSTRACT_EN_TYPOGRAPHY":
-        en.runs[0].bold = False
+    document.add_paragraph("关键词：" + ("版面；格式；文档" if violation == "ABSTRACT_CONTENT_RULES" else "版面，格式，文档"))
+    en = document.add_paragraph("ABSTRACT", "Thesis heading")
+    _font(en.runs[0]._r.get_or_add_rPr(), "Arial", latin="Arial")
+    en.runs[0].font.size = Pt(14 if violation == "ABSTRACT_EN_TYPOGRAPHY" else 12)
     document.add_paragraph("This study evaluates academic document layout with explicit formatting rules.")
-    document.add_paragraph("Keywords: layout; formatting; document")
+    document.add_paragraph("KEY WORDS: Layout, Formatting, Document")
     document.add_paragraph("目 录", "Thesis heading")
     toc = document.add_paragraph("绪论\t", "TOC 1")
     field = _element("fldSimple", instr="PAGEREF Intro \\h")
@@ -185,20 +176,17 @@ def make_fjnu_docx(directory: Path, *, degree="master", violation=None) -> Path:
     _set_numbering(body, "decimal", complex_field=False)
     _headers(body, degree, violation)
     document.add_paragraph("绪论", "Thesis heading")
-    document.add_paragraph(_repeated(EXAMPLE, 3150))
+    document.add_paragraph(_repeated(EXAMPLE, 1200))
     document.add_paragraph(CHAPTER, "Heading 1")
     heading = document.add_paragraph("1.1 研究设计", "Heading 2")
     if violation == "HEADING_TYPOGRAPHY":
-        heading.runs[0].font.size = Pt(13)
+        heading.runs[0].font.size = Pt(12)
     document.add_paragraph("1.1.1 设计方法", "Heading 3")
     document.add_paragraph("1.1.1.1 研究范围", "Heading 4")
-    body_size = 50500 if degree == "doctor" else 30500
-    if violation == "WORD_COUNT_REQUIREMENTS":
-        body_size = 1000
-    for start in range(0, body_size, 450):
-        paragraph = document.add_paragraph(_repeated(EXAMPLE, min(450, body_size - start)))
+    for start in range(0, 1200, 400):
+        paragraph = document.add_paragraph(_repeated(EXAMPLE, 400))
         if not start and violation == "LINE_SPACING_MIN":
-            paragraph.paragraph_format.line_spacing = Pt(20)
+            paragraph.paragraph_format.line_spacing = Pt(18)
         if not start and violation == "BODY_TYPOGRAPHY":
             paragraph.add_run("独立字体违规").font.size = Pt(13)
     figure = document.add_paragraph()
@@ -219,6 +207,11 @@ def make_fjnu_docx(directory: Path, *, degree="master", violation=None) -> Path:
     for section in sections:
         document.add_paragraph(section, "Thesis heading")
         document.add_paragraph("此处为独立模块的合成样本内容。")
+    if violation != "REQUIRED_SECTIONS":
+        document.add_paragraph("学位论文原创性声明和授权使用说明", "Declaration title")
+        declaration = document.add_paragraph("本人声明本论文由本人独立完成。", "Declaration contents")
+        if violation == "DECLARATION_TYPOGRAPHY":
+            declaration.runs[0].font.size = Pt(14)
     document.save(path)
     return path
 
@@ -266,7 +259,7 @@ class _PdfSample:
         self.violation = violation
         self.width = float(Mm(210).pt)
         self.height = float(Mm(297).pt)
-        self.left = float(Mm(37 if violation == "PAGE_MARGINS" else 29).pt)
+        self.left = float(Mm(34 if violation == "PAGE_MARGINS" else 26).pt)
         self.main_number = 0
         self.bad_header_written = False
         self.page = None
@@ -280,7 +273,7 @@ class _PdfSample:
             self.text(displayed, self.height - 42, 10.5, center=True, font="tiro",
                       right=self.violation == "PAGE_NUMBER_STYLE" and number == "II")
         if chapter:
-            title = CHAPTER if number % 2 else "福建师范大学教育学硕士学位论文"
+            title = CHAPTER if number % 2 else "北京大学硕士学位论文"
             if self.violation == "HEADER_FORMAT" and not self.bad_header_written:
                 title = "错误页眉"
                 self.bad_header_written = True
@@ -297,11 +290,11 @@ class _PdfSample:
         self.page.insert_text((x, y), text, fontsize=size, fontname=font,
                               render_mode=2 if bold else 0, border_width=.035)
 
-    def heading(self, text, y=100, size=18, font="china-s"):
-        self.text(text, y, size, center=True, bold=True, font=font)
+    def heading(self, text, y=100, size=16, font="china-ts"):
+        self.text(text, y, size, center=True, font=font)
 
     def long_section(self, title, count, *, chapter=False):
-        spacing = 18 if self.violation == "LINE_SPACING_MIN" and chapter else 22
+        spacing = 17 if self.violation == "LINE_SPACING_MIN" and chapter else 20
         payload = _repeated(EXAMPLE, count)
         start = 0
         while start < count:
@@ -311,11 +304,11 @@ class _PdfSample:
             if not start:
                 self.heading(title)
                 y = 121
-            lines = 30 if not start else 31
-            excerpt = payload[start:start + lines * 36]
+            lines = 33 if not start else 34
+            excerpt = payload[start:start + lines * 37]
             start += len(excerpt)
-            for offset in range(0, len(excerpt), 36):
-                self.text(excerpt[offset:offset + 36], y, right=False)
+            for offset in range(0, len(excerpt), 37):
+                self.text(excerpt[offset:offset + 37], y, right=False)
                 y += spacing
             if chapter and self.main_number == 4 and self.violation == "PDF_NOT_IMAGE_ONLY":
                 # Preserve all other evidence while making the majority of the main matter scanned.
@@ -327,7 +320,7 @@ class _PdfSample:
                     self.page.insert_image(box, stream=image, keep_proportion=False)
 
 
-def make_fjnu_pdf(directory: Path, *, violation=None) -> Path:
+def make_pku_pdf(directory: Path, *, violation=None) -> Path:
     if violation is not None and violation not in PDF_RULE_FAILURES:
         raise ValueError(violation)
     directory.mkdir(parents=True, exist_ok=True)
@@ -335,32 +328,26 @@ def make_fjnu_pdf(directory: Path, *, violation=None) -> Path:
     sample = _PdfSample(violation)
     try:
         sample.new_page()
-        sample.text(TITLE_CN, 125, 22, center=True, font="china-ts")
+        sample.text(TITLE_CN, 125, 26, center=True, font="china-ts")
         sample.text(TITLE_EN, 155, 16, center=True, font="tiro")
         for index, text in enumerate(COVER):
             sample.text(text, 220 + index * 26)
-        sample.new_page()
-        sample.heading("独创性和使用授权声明", font="china-ts")
-        sample.text("本人声明本论文由本人独立完成。", 132, 14)
-        sample.new_page()
-        sample.heading("学位论文答辩签名表")
-        sample.text("签名栏", 132)
         sample.new_page("I")
         sample.heading("摘要")
-        payload = _repeated(ABSTRACT, 510)
+        payload = _repeated(ABSTRACT, 600)
         for offset in range(0, len(payload), 36):
-            sample.text(payload[offset:offset + 36], 122 + offset // 36 * 22)
-        sample.text("关键词：版面；格式；文档", 465)
+            sample.text(payload[offset:offset + 36], 122 + offset // 36 * 20)
+        sample.text("关键词：版面，格式，文档", 500)
         sample.new_page("II")
-        sample.heading("Abstract", font="tibo")
+        sample.heading("ABSTRACT", size=12, font="helv")
         sample.text("This study evaluates document layout with explicit formatting rules.", 122, font="tiro")
-        sample.text("Keywords: layout; formatting; document", 144, font="tiro")
+        sample.text("KEY WORDS: Layout, Formatting, Document", 144, font="tiro")
         sample.new_page("III")
         sample.heading("目录")
         sample.text("绪论 ........ 1", 122)
         sample.text("第一章 版式分析方法 ........ 4", 144)
-        sample.long_section("绪论", 3150)
-        sample.long_section(CHAPTER, 30500, chapter=True)
+        sample.long_section("绪论", 1400)
+        sample.long_section(CHAPTER, 3200 if violation == "PDF_NOT_IMAGE_ONLY" else 1400, chapter=True)
 
         sample.main_number += 1
         sample.new_page(sample.main_number, chapter=True)
@@ -379,7 +366,8 @@ def make_fjnu_pdf(directory: Path, *, violation=None) -> Path:
 
         for title, text in (("结论", "论文版式可通过结构化规则检测。"),
                             ("参考文献", REFERENCES[0]), ("攻读学位期间科研成果", "科研成果说明"),
-                            ("致谢", "在此向同学致谢。"), ("个人简历", "个人简历说明")):
+                            ("致谢", "在此向同学致谢。"), ("个人简历", "个人简历说明"),
+                            ("学位论文原创性声明和授权使用说明", "本人声明本论文由本人独立完成。")):
             sample.main_number += 1
             sample.new_page(sample.main_number)
             sample.heading(title)

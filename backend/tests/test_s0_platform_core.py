@@ -24,7 +24,7 @@ from app.config import Settings, settings
 from app.db.models import (
     CheckRun, ClassMembership, Paper, PaperTask, PaperVersion, PaperWorkspace, RuleItem, RuleSet, SpecSnapshot, User,
 )
-from app.db.seed import FJNU_RULES_BY_CODE, seed_builtin_templates, seed_s0_demo_users
+from app.db.seed import PKU_RULES_BY_CODE, seed_builtin_templates, seed_s0_demo_users
 from app.db.session import get_db
 from app.engine.subsystem import analyze_snapshot
 from app.main import app
@@ -32,7 +32,7 @@ from app.modules.auth import security
 from app.modules.auth.security import hash_password, issue_token
 from app.services.paper_service import store_paper
 from tests.conftest import _install_sqlite_schema
-from tests.fixtures_generator import make_fjnu_docx, make_fjnu_pdf
+from tests.fixtures_generator import make_pku_docx, make_pku_pdf
 from tests.test_api import _json
 
 API = "/api/v2"
@@ -96,7 +96,7 @@ def _join(client, headers, group):
 def _task(client, secretary, *, targets=(), source=None):
     if source is None:
         templates = _json(client.get(f"{API}/spec-templates", headers=secretary))
-        source = next(item["id"] for item in templates if item["code"] == "fjnu_master_2019")
+        source = next(item["id"] for item in templates if item["code"] == "pku_master_2026")
     return _json(client.post(f"{API}/tasks", headers=secretary, json={
         "title": "论文格式检查", "degree_level": "master", "source_rule_set_id": source,
         "target_class_ids": list(targets), "submit_deadline": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
@@ -162,14 +162,14 @@ def test_snapshot_immutable_and_generic_templates(s0_client, s0_db, tmp_path):
     student, _ = login(client, "stu_zhang")
     space = _json(_claim(client, student, task), 201)
     # A real A4 file must be judged using the frozen width after the source template changes.
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     result = _analysis(client, student, space, _upload(client, student, space, path.name, path.read_bytes()))
     assert result["verdict"] == "pass"
     with s0_db.begin() as db:
         version = db.get(PaperVersion, UUID(result["id"]))
         assert db.get(CheckRun, version.check_run_id).spec_snapshot_id == UUID(snapshot_id)
         db.delete(db.get(RuleItem, UUID(rule_id)))
-    wrong_size = make_fjnu_docx(tmp_path, violation="PAGE_SIZE_A4")
+    wrong_size = make_pku_docx(tmp_path, violation="PAGE_SIZE_A4")
     result = _analysis(client, student, space,
                        _upload(client, student, space, wrong_size.name, wrong_size.read_bytes()))
     assert result["analysis_status"] == "completed"
@@ -255,7 +255,7 @@ def test_analyze_and_parse_error(s0_client, s0_db, tmp_path):
     _upload(client, student, workspace, "空白.pdf", b"", 422)
 
     for index, (make, violation, verdict) in enumerate([
-        (make_fjnu_docx, None, "pass"), (make_fjnu_pdf, None, "pass"), (make_fjnu_docx, "BODY_TYPOGRAPHY", "fail"),
+        (make_pku_docx, None, "pass"), (make_pku_pdf, None, "pass"), (make_pku_docx, "BODY_TYPOGRAPHY", "fail"),
     ], 1):
         path = make(tmp_path, violation=violation)
         accepted = _upload(client, student, workspace, path.name, path.read_bytes())
@@ -326,7 +326,7 @@ def test_analyzer_subsystem_boundary(tmp_path):
         "app.modules.workspaces",
         "app.modules.issues",
         "app.modules.reviews",
-        "app.db.seed.FJNU_RULES_BY_CODE",
+        "app.db.seed.PKU_RULES_BY_CODE",
     }
     allowed_fields = {
         "file_name",
@@ -355,11 +355,11 @@ def test_analyzer_subsystem_boundary(tmp_path):
             elif isinstance(node, ast.ImportFrom):
                 names.update(f"{node.module}.{item.name}" for item in node.names)
             elif isinstance(node, ast.Name):
-                assert node.id != "FJNU_RULES_BY_CODE"
+                assert node.id != "PKU_RULES_BY_CODE"
         assert not any(name.startswith("app.modules.") or name in forbidden_imports for name in names)
     rules = [{"rule_code": "FILE_NAME_PATTERN", "name": "文件命名", "category": "file",
               "params": {"pattern": r"^\d+_.+\.docx$"}}]
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     original = analyze_snapshot(file_name=path.name, file_ext="docx", file_bytes=path.read_bytes(),
                                 spec_snapshot_rules=rules)
     checked = analyze_snapshot(file_name="bad.docx", file_ext="docx", parsed_ir=original.parsed_ir,
@@ -437,7 +437,7 @@ def test_s0_01_demo_accounts_and_worker_jwt_settings(monkeypatch):
 def test_s0_02_task_template_rejects_legacy_patch(s0_client):
     secretary, _ = login(s0_client, "sec_lin")
     template = next(item for item in _json(s0_client.get(f"{API}/spec-templates", headers=secretary))
-                    if item["code"] == "fjnu_master_2019")
+                    if item["code"] == "pku_master_2026")
     detail_url = f"{API}/spec-templates/{template['id']}"
     _json(s0_client.get(detail_url), 401)
     detail = _json(s0_client.get(detail_url, headers=secretary))
@@ -473,7 +473,7 @@ def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_clien
     student, _ = login(s0_client, "stu_zhang")
     task = _publish(s0_client, secretary, _task(s0_client, secretary))
     workspace = _json(_claim(s0_client, student, task), 201)
-    original = make_fjnu_docx(tmp_path)
+    original = make_pku_docx(tmp_path)
     uploaded = _upload(s0_client, student, workspace, original.name, original.read_bytes())
     assert _analysis(s0_client, student, workspace, uploaded)["analysis_status"] == "completed"
 
@@ -510,7 +510,7 @@ def test_s0_04_scheduler_failure_preserves_previous_version(s0_client, tmp_path,
     student, _ = login(s0_client, "stu_zhang")
     task = _publish(s0_client, secretary, _task(s0_client, secretary))
     workspace = _json(_claim(s0_client, student, task), 201)
-    original = make_fjnu_docx(tmp_path)
+    original = make_pku_docx(tmp_path)
     upload = _upload(s0_client, student, workspace, original.name, original.read_bytes())
     assert _analysis(s0_client, student, workspace, upload)["analysis_status"] == "completed"
     stopped_executor = ThreadPoolExecutor(max_workers=1)
@@ -531,7 +531,7 @@ def test_s0_04_lifespan_recovers_pending_running_and_missing_files(s0_client, s0
     student, student_user = login(s0_client, "stu_zhang")
     task = _publish(s0_client, secretary, _task(s0_client, secretary))
     workspace = _json(_claim(s0_client, student, task), 201)
-    original = make_fjnu_docx(tmp_path)
+    original = make_pku_docx(tmp_path)
     workspace_id = UUID(workspace["id"])
     pending, running, missing = uuid4(), uuid4(), uuid4()
     with s0_db.begin() as db:
@@ -563,7 +563,7 @@ def test_s0_04_lifespan_recovers_pending_running_and_missing_files(s0_client, s0
 
 
 def _rule(code, **changes):
-    seed = FJNU_RULES_BY_CODE[code]
+    seed = PKU_RULES_BY_CODE[code]
     return {
         "rule_code": code, "name": seed.name, "category": seed.category,
         "params": seed.params | changes, "applies_to": seed.applies_to,
@@ -597,7 +597,7 @@ def test_s0_05_rule_validation_and_optional_reference_group(s0_client, tmp_path)
     docx_template = create(header, 201, "docx_header")
     _publish(s0_client, secretary, _task(s0_client, secretary, source=docx_template["id"]))
 
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     header_result = analyze_snapshot(file_name=path.name, file_ext="docx", file_bytes=path.read_bytes(),
                                      spec_snapshot_rules=[header])
     assert header_result.parse_status == "success"
@@ -631,7 +631,7 @@ def test_s0_06_upload_preflight_and_transaction_cleanup(s0_client, s0_db, tmp_pa
 
     with s0_db.begin() as db:
         db.get(PaperTask, UUID(task["id"])).active_spec_snapshot_id = None
-    original = make_fjnu_docx(tmp_path)
+    original = make_pku_docx(tmp_path)
     data = original.read_bytes()
     _upload(s0_client, student, workspace, original.name, data, 409)
     assert not settings.storage_dir.exists()

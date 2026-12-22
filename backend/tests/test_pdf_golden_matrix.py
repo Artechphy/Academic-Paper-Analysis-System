@@ -8,7 +8,7 @@ import re
 import pymupdf
 import pytest
 
-from app.db.seed import FJNU_RULES_BY_CODE
+from app.db.seed import PKU_RULES_BY_CODE
 from app.engine.evaluator import evaluate
 from app.parsers.pdf_parser import parse_pdf
 from app.schemas.ir import DocumentIR, ParagraphIR
@@ -93,7 +93,7 @@ def test_pdf_heuristic_confidence_and_optional_downgrade():
             ParagraphIR(index=1, page_no=2, section_key="body", text="正文首段"),
         ],
     )
-    base_rule = FJNU_RULES_BY_CODE["PAGE_NUMBER_STYLE"]
+    base_rule = PKU_RULES_BY_CODE["PAGE_NUMBER_STYLE"]
     res_default = evaluate(document, [base_rule])
     assert res_default.violations
     assert res_default.violations[0].severity == "error"

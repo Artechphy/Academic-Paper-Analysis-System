@@ -29,7 +29,7 @@ from app.db.models import (
 from app.db.seed import seed_builtin_templates, seed_s0_demo_users
 from app.modules.auth.security import hash_password, issue_token
 from app.modules.reviews.blind import DOUBLE_BLIND_FORBIDDEN_FIELDS
-from tests.fixtures_generator import make_fjnu_pdf
+from tests.fixtures_generator import make_pku_pdf
 from tests.test_s0_platform_core import (
     API, _analysis, _claim, _class, _join, _json, _publish, _task, _upload, login,
 )
@@ -53,7 +53,7 @@ def _make_mentor(db_sessions, username: str, display_name: str) -> tuple[dict[st
 
 
 def _make_pdf_with_identifying_metadata(tmp_dir: Path, name: str, *, author: str, title: str, creator: str) -> Path:
-    base_pdf = make_fjnu_pdf(tmp_dir / name, violation="LINE_SPACING_MIN")
+    base_pdf = make_pku_pdf(tmp_dir / name, violation="LINE_SPACING_MIN")
     doc = pymupdf.open(base_pdf)
     try:
         doc.set_metadata({
@@ -297,7 +297,7 @@ def test_blind_draw_conflict_avoidance(s4_runtime, tmp_path):
             )
         )
 
-    pdf_path = make_fjnu_pdf(tmp_path / "draw_case", violation="LINE_SPACING_MIN")
+    pdf_path = make_pku_pdf(tmp_path / "draw_case", violation="LINE_SPACING_MIN")
     ver = _upload(client, student, workspace, pdf_path.name, pdf_path.read_bytes())
     assert _analysis(client, student, workspace, ver)["analysis_status"] == "completed"
     _, sub = _submit_version(client, student, workspace["id"], ver["version_id"])
@@ -582,7 +582,7 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
 
 def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path):
     """Blind reviewers can inspect DOCX formal submissions via metadata-stripped redacted PDF stream."""
-    from tests.fixtures_generator import make_fjnu_docx
+    from tests.fixtures_generator import make_pku_docx
 
     client, db_sessions, _ = s4_runtime
     sec, _ = login(client, "sec_lin")
@@ -593,7 +593,7 @@ def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path):
     task = _publish(client, sec, _task(client, sec))
     workspace = _json(_claim(client, student, task), 201)
 
-    docx_path = make_fjnu_docx(tmp_path / "blind_docx")
+    docx_path = make_pku_docx(tmp_path / "blind_docx")
     ver = _upload(client, student, workspace, "20220101_张明_双盲DOCX.docx", docx_path.read_bytes())
     detail = _analysis(client, student, workspace, ver)
     assert detail["analysis_status"] == "completed"

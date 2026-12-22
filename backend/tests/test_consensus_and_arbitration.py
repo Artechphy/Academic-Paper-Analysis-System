@@ -19,7 +19,7 @@ from app.modules.reviews.dashboard import EXPORT_COLUMNS
 from app.modules.workspaces.events import WorkspaceEventBroker
 from app.parsers.base import caption_parts
 from app.parsers.pdf_parser import parse_pdf
-from tests.fixtures_generator import make_fjnu_pdf
+from tests.fixtures_generator import make_pku_pdf
 from tests.test_blind_reviews import _make_mentor, _submit_version
 from tests.test_s0_platform_core import (
     API, _analysis, _claim, _class, _join, _json, _publish, _task, _upload, login,
@@ -165,8 +165,8 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                 )
             )
 
-    pdf1 = make_fjnu_pdf(tmp_path / "s4_stu1", violation="LINE_SPACING_MIN")
-    pdf2 = make_fjnu_pdf(tmp_path / "s4_stu2", violation="LINE_SPACING_MIN")
+    pdf1 = make_pku_pdf(tmp_path / "s4_stu1", violation="LINE_SPACING_MIN")
+    pdf2 = make_pku_pdf(tmp_path / "s4_stu2", violation="LINE_SPACING_MIN")
     v1 = _upload(client, stu1, ws1, pdf1.name, pdf1.read_bytes())
     v2 = _upload(client, stu2, ws2, pdf2.name, pdf2.read_bytes())
     _analysis(client, stu1, ws1, v1)
@@ -450,8 +450,8 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
     ws1 = _json(_claim(client, stu1, task), 201)
     ws2 = _json(_claim(client, stu2, task), 201)
 
-    pdf1 = make_fjnu_pdf(tmp_path / "dash_s1", violation="LINE_SPACING_MIN")
-    pdf2 = make_fjnu_pdf(tmp_path / "dash_s2", violation="LINE_SPACING_MIN")
+    pdf1 = make_pku_pdf(tmp_path / "dash_s1", violation="LINE_SPACING_MIN")
+    pdf2 = make_pku_pdf(tmp_path / "dash_s2", violation="LINE_SPACING_MIN")
     v1 = _upload(client, stu1, ws1, pdf1.name, pdf1.read_bytes())
     v2 = _upload(client, stu2, ws2, pdf2.name, pdf2.read_bytes())
     _analysis(client, stu1, ws1, v1)
@@ -642,10 +642,10 @@ def test_pdf_parser_echarts_and_edge_cases():
 
     require_real = os.getenv("TEST_REQUIRE_REAL_PDFS") == "1"
     targets = {
-        "echarts": REAL_PDF_DIR / "sample_echarts.pdf",
-        "stat": REAL_PDF_DIR / "sample_stat.pdf",
-        "table": REAL_PDF_DIR / "sample_table.pdf",
-        "fl": REAL_PDF_DIR / "sample_fl.pdf",
+        "echarts": REAL_PDF_DIR / os.getenv("TEST_PDF_ECHARTS", "sample_echarts.pdf"),
+        "stat": REAL_PDF_DIR / os.getenv("TEST_PDF_STAT", "sample_stat.pdf"),
+        "table": REAL_PDF_DIR / os.getenv("TEST_PDF_TABLE", "sample_table.pdf"),
+        "fl": REAL_PDF_DIR / os.getenv("TEST_PDF_FL", "sample_fl.pdf"),
     }
     missing = [str(p) for p in targets.values() if not p.is_file()]
     if missing:

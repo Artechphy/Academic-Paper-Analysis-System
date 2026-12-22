@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 
 from app.config import Settings, settings
 from app.db.models import CheckRun, Paper, RevisionFeedback, RevisionSession
-from app.db.seed import FJNU_MASTER_RULES, FJNU_RULES_BY_CODE
+from app.db.seed import PKU_MASTER_RULES, PKU_RULES_BY_CODE
 from app.engine.evaluator import Violation, evaluate
 from app.parsers.docx_parser import parse_docx
 from app.parsers.pdf_parser import parse_pdf
@@ -28,14 +28,14 @@ from app.revisions.incremental import (
     edit_paragraph, evaluate_incremental, find_paragraph_element, resolved_findings, update_paragraph_ir,
 )
 from app.schemas.revisions import ParagraphEditRequest
-from tests.fixtures_generator import CHAPTER, EXAMPLE, _PdfSample, _png, make_damaged, make_fjnu_docx
+from tests.fixtures_generator import CHAPTER, EXAMPLE, _PdfSample, _png, make_damaged, make_pku_docx
 from tests.test_api import API, _json, _upload, master  # noqa: F401
 
-PARAMS = {rule.code: rule.params for rule in FJNU_MASTER_RULES}
+PARAMS = {rule.code: rule.params for rule in PKU_MASTER_RULES}
 
 
 def _violation(code, page=None, paragraph=None, *, expected="规范", actual="待修正", severity="error"):
-    rule = FJNU_RULES_BY_CODE[code]
+    rule = PKU_RULES_BY_CODE[code]
     location = {}
     if page is not None:
         location.update(page=page, bbox=[40, 90, 130, 102], excerpt="原文")
@@ -61,7 +61,7 @@ def test_rulebook_scopes_fixed_points_and_caps():
     ]
     original = current + [_violation("REFERENCE_GBT7714", 40, 140), _violation("PAGE_MARGINS", 2)]
     notes = {"LINE_SPACING_MIN": llm_advisor.AdvisorNote(ignore=True, bubble_note="跳过")}
-    book = consolidate(current, original, FJNU_MASTER_RULES, notes=notes)
+    book = consolidate(current, original, PKU_MASTER_RULES, notes=notes)
     global_entry = next(e for e in book if e.rule_code == "FILE_NAME_PATTERN")
     cluster = next(e for e in book if e.rule_code == "BODY_TYPOGRAPHY")
     fixed = [e for e in book if e.status == "fixed"]
@@ -82,7 +82,7 @@ def test_rulebook_scopes_fixed_points_and_caps():
 def test_rulebook_keeps_rule_errors_and_warnings_on_separate_cards():
     wrong_header = _violation("HEADER_FORMAT", 5, expected="章名", actual="错误页眉")
     wrong_distance = _violation("HEADER_FORMAT", severity="warning", expected="页眉距", actual="当前距离")
-    entries = consolidate([wrong_distance], [wrong_distance, wrong_header], FJNU_MASTER_RULES)
+    entries = consolidate([wrong_distance], [wrong_distance, wrong_header], PKU_MASTER_RULES)
     assert [(e.severity, e.status, e.total_count, e.original_count) for e in entries] == [
         ("error", "fixed", 0, 1), ("warning", "open", 1, 1),
     ]
@@ -93,7 +93,7 @@ def test_partially_corrected_compound_finding_keeps_its_open_rulebook_entry():
     code = "FIGURE_TABLE_CAPTION"
     original = _violation(code, 1, 0, expected="位置正确；编号正确")
     remaining = _violation(code, 2, 0, expected="编号正确")
-    entry, = consolidate([remaining], [original], FJNU_MASTER_RULES)
+    entry, = consolidate([remaining], [original], PKU_MASTER_RULES)
     assert (entry.status, entry.total_count, entry.original_count, entry.affected_pages) == ("open", 1, 1, [2])
     assert resolved_findings([original], [remaining]) == 0
     assert resolved_findings([original], []) == 1
@@ -136,7 +136,7 @@ def test_pdf_bboxes_for_wrapped_text_objects_headers_and_findings():
     assert document.paragraphs[reference.paragraph_index].bbox[3] > 164
     figure, = document.figures_tables
     assert figure.bbox == document.paragraphs[figure.paragraph_index].bbox
-    result = evaluate(document, [FJNU_RULES_BY_CODE["FIGURE_TABLE_CAPTION"], FJNU_RULES_BY_CODE["REFERENCE_GBT7714"]])
+    result = evaluate(document, [PKU_RULES_BY_CODE["FIGURE_TABLE_CAPTION"], PKU_RULES_BY_CODE["REFERENCE_GBT7714"]])
     assert result.violations and all(len(v.location["bbox"]) == 4 for v in result.violations)
 
 
@@ -180,10 +180,10 @@ def test_ooxml_mapping_keeps_graphics_and_revert_exact(tmp_path):
     ("abstract_cn", {"text": "一个没有被识别成标题的段落。"}, None),
 ])
 def test_incremental_matches_fresh_full_check(tmp_path, original, replace, violation):
-    path = make_fjnu_docx(tmp_path, violation=violation)
+    path = make_pku_docx(tmp_path, violation=violation)
     previous = parse_docx(path)
     document = Document(path)
-    before = evaluate(previous, FJNU_MASTER_RULES)
+    before = evaluate(previous, PKU_MASTER_RULES)
     if original == "body_text":
         index = before.violations[0].location["paragraph_index"]
     elif original == "references":
@@ -194,8 +194,8 @@ def test_incremental_matches_fresh_full_check(tmp_path, original, replace, viola
         index = next(p.index for p in previous.paragraphs if p.role == original)
     node = edit_paragraph(document, index, ParagraphEditRequest(**replace))
     current = update_paragraph_ir(previous, document, node, index)
-    incremental = evaluate_incremental(current, previous, before.violations, FJNU_MASTER_RULES, index)
-    full = evaluate(parse_docx(_word_bytes(document), path.name), FJNU_MASTER_RULES)
+    incremental = evaluate_incremental(current, previous, before.violations, PKU_MASTER_RULES, index)
+    full = evaluate(parse_docx(_word_bytes(document), path.name), PKU_MASTER_RULES)
     assert incremental.model_dump(exclude={"duration_ms", "violations"}) == full.model_dump(
         exclude={"duration_ms", "violations"}
     )
@@ -210,23 +210,23 @@ def test_incremental_matches_fresh_full_check(tmp_path, original, replace, viola
     "TOC_TYPOGRAPHY", "HEADING_TYPOGRAPHY", "BODY_TYPOGRAPHY", "COVER_ELEMENTS",
 ])
 def test_deterministic_repair_fixes_each_supported_fixture(tmp_path, code):
-    file = make_fjnu_docx(tmp_path, violation=code)
+    file = make_pku_docx(tmp_path, violation=code)
     document = Document(file)
     original = parse_docx(file)
-    checks = evaluate(original, FJNU_MASTER_RULES)
+    checks = evaluate(original, PKU_MASTER_RULES)
     assert {v.rule_code for v in checks.violations} == {code}
     docx_fixer.fix_document_layout(document, original, PARAMS, {code})
     docx_fixer.fix_typography(document, original, PARAMS, {code}, checks.violations)
     data = _word_bytes(document)
     assert Document(BytesIO(data)).inline_shapes
-    result = evaluate(parse_docx(data, file.name), FJNU_MASTER_RULES)
+    result = evaluate(parse_docx(data, file.name), PKU_MASTER_RULES)
     assert not result.violations, result.violations[:3]
 
 
 def test_numbering_splits_mixed_word_section_without_adding_paragraphs():
     document = Document()
     for title, body in (
-        ("论文标题", "福建师范大学"), ("摘要", "中文摘要内容"),
+        ("论文标题", "北京大学"), ("摘要", "中文摘要内容"),
         ("Abstract", "English abstract text"), ("目录", f"{CHAPTER} . . . 1"),
         (CHAPTER, "论文主体正文"),
     ):
@@ -236,7 +236,7 @@ def test_numbering_splits_mixed_word_section_without_adding_paragraphs():
     docx_fixer.fix_document_layout(document, before, PARAMS, {"PAGE_NUMBER_STYLE"})
     after = parse_docx(_word_bytes(document))
     assert len(after.paragraphs) == len(before.paragraphs)
-    result = evaluate(after, [FJNU_RULES_BY_CODE["PAGE_NUMBER_STYLE"]])
+    result = evaluate(after, [PKU_RULES_BY_CODE["PAGE_NUMBER_STYLE"]])
     assert not result.violations, result.violations
 
 
@@ -257,7 +257,7 @@ def test_header_repair_for_plain_chapters_keeps_even_footer():
     assert [item.text for item in after.headers_footers.odd_headers] == list(titles)
     assert len([item for item in after.headers_footers.page_numbers
                 if item.variant == "even" and item.num_format == "decimal"]) == 2
-    rules = [FJNU_RULES_BY_CODE[code] for code in ("HEADER_FORMAT", "HEADER_DOUBLE_BORDER", "PAGE_NUMBER_STYLE")]
+    rules = [PKU_RULES_BY_CODE[code] for code in ("HEADER_FORMAT", "HEADER_DOUBLE_BORDER", "PAGE_NUMBER_STYLE")]
     assert not evaluate(after, rules).violations
 
 
@@ -270,7 +270,7 @@ def test_unstyled_long_docx_heading_survives_fixer_and_incremental_judgment():
     original = parse_docx(_word_bytes(document))
     heading = original.paragraphs[1]
     assert heading.role == "section_l2_heading" and heading.unit_kind == "heading"
-    rule = FJNU_RULES_BY_CODE["HEADING_TYPOGRAPHY"]
+    rule = PKU_RULES_BY_CODE["HEADING_TYPOGRAPHY"]
     before = evaluate(original, [rule])
     assert any(v.location["paragraph_index"] == 1 for v in before.violations)
 
@@ -287,10 +287,10 @@ def test_unstyled_long_docx_heading_survives_fixer_and_incremental_judgment():
 
 
 def test_advisor_mock_json_and_safe_fallback(tmp_path, monkeypatch):
-    path = make_fjnu_docx(tmp_path, violation="ABSTRACT_CONTENT_RULES")
+    path = make_pku_docx(tmp_path, violation="ABSTRACT_CONTENT_RULES")
     ir = parse_docx(path)
-    findings = evaluate(ir, FJNU_MASTER_RULES).violations
-    book = consolidate(findings, findings, FJNU_MASTER_RULES)
+    findings = evaluate(ir, PKU_MASTER_RULES).violations
+    book = consolidate(findings, findings, PKU_MASTER_RULES)
     keywords = next(p for p in ir.paragraphs if p.role == "keywords_cn")
     normal = next(p for p in ir.paragraphs if p.section_key == "body" and p.role == "body_text")
     selected = {"ABSTRACT_CONTENT_RULES"}
@@ -305,9 +305,9 @@ def test_advisor_mock_json_and_safe_fallback(tmp_path, monkeypatch):
         assert context["paragraphs"][0]["paragraph_index"] == keywords.index
         return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
             "summary": "统一关键词分隔符",
-            "rulebook_notes": {"ABSTRACT_CONTENT_RULES": {"bubble_note": "关键词使用全角分号"}},
+            "rulebook_notes": {"ABSTRACT_CONTENT_RULES": {"bubble_note": "关键词使用全角逗号"}},
             "text_replacements": [
-                {"paragraph_index": keywords.index, "new_text": "关键词：版面；格式；文档"},
+                {"paragraph_index": keywords.index, "new_text": "关键词：版面，格式，文档"},
                 {"paragraph_index": normal.index, "new_text": "正文不应更改"},
             ],
         })}}]})
@@ -322,7 +322,7 @@ def test_advisor_mock_json_and_safe_fallback(tmp_path, monkeypatch):
         "choices": [{"message": {"content": '{"summary":2}'}}]
     }))) as http:
         fallback = llm_advisor.advise(ir, book, PARAMS, selected, client=http)
-    assert not fallback.llm_used and fallback.output.text_replacements[0].new_text == "关键词：版面；格式；文档"
+    assert not fallback.llm_used and fallback.output.text_replacements[0].new_text == "关键词：版面，格式，文档"
     monkeypatch.setattr(settings, "llm_api_key", None)
     assert llm_advisor.advise(ir, book, PARAMS, selected) == fallback
 
@@ -369,7 +369,7 @@ def test_real_latex_has_source_and_balloon_at_separate_coordinates(tmp_path):
         page.insert_text((55, 150), "Last page")
         document.save(source)
     issue = _violation("BODY_TYPOGRAPHY", 1, 2)
-    issues = consolidate([issue], [issue], FJNU_MASTER_RULES)
+    issues = consolidate([issue], [issue], PKU_MASTER_RULES)
     issues[0].bubble_note = "中文，危险字符 \\{}$&#%^~_ 均转义"
     output = tmp_path / "annotated.pdf"
     count = latex_annotator.compile_annotated_pdf(source, output, issues, file_name="论文_&%{}.pdf")
@@ -431,7 +431,7 @@ def test_revision_creation_rejudges_historical_severity_with_current_rules(clien
     item = next(rule for rule in master["rule_items"] if rule["rule_code"] == "LINE_SPACING_MIN")
     patch_url = f"{API}/rule-items/{item['id']}"
     _json(client.patch(patch_url, json={"severity": "error"}))
-    path = make_fjnu_docx(tmp_path, violation="LINE_SPACING_MIN")
+    path = make_pku_docx(tmp_path, violation="LINE_SPACING_MIN")
     run = _json(_upload(client, master["id"], path), 201)["results"][0]
     assert run["verdict"] == "fail" and run["error_count"] == 1
     _json(client.patch(patch_url, json={"severity": "warning"}))
@@ -448,7 +448,7 @@ def test_revision_creation_rejudges_historical_severity_with_current_rules(clien
 
 def test_revision_http_workflow_including_native_files_and_conversion(client, master, tmp_path, db_sessions, monkeypatch):
     monkeypatch.setattr(settings, "llm_api_key", None)
-    source = make_fjnu_docx(tmp_path, violation="BODY_TYPOGRAPHY")
+    source = make_pku_docx(tmp_path, violation="BODY_TYPOGRAPHY")
     raw = Document(source)
     raw.sections[0].page_width = Mm(220)
     raw.sections[0].left_margin = Mm(40)
@@ -495,7 +495,7 @@ def test_revision_http_workflow_including_native_files_and_conversion(client, ma
     assert "20260001_" in docx_response.headers["content-disposition"]
     downloaded = Document(BytesIO(docx_response.content))
     assert len(downloaded.inline_shapes) == len(raw.inline_shapes)
-    assert not evaluate(parse_docx(docx_response.content, auto["target_file_name"]), FJNU_MASTER_RULES).violations
+    assert not evaluate(parse_docx(docx_response.content, auto["target_file_name"]), PKU_MASTER_RULES).violations
 
     pdf = _json(client.post(f"{base}/export/annotated-pdf"))
     assert pdf["page_mode"] == "issues_only" and pdf["page_count"] > 1
@@ -567,7 +567,7 @@ def test_existing_pdf_revision_refreshes_findings_and_advice_when_rules_change(
     suggested = _json(client.post(f"{base}/auto-fix", json=options))
     issues = [v for v in suggested["violations"] if v["rule_code"] == code]
     assert issues and all(v["severity"] == "error" for v in issues)
-    assert any("版面；结构；测试" in diff["after_text"] for diff in suggested["changes"])
+    assert any("版面，结构，测试" in diff["after_text"] for diff in suggested["changes"])
     session_id = UUID(created["id"])
     with db_sessions() as db:
         original_signature = db.get(RevisionSession, session_id).current_ir["_rules_signature"]
@@ -600,13 +600,13 @@ def test_existing_pdf_revision_refreshes_findings_and_advice_when_rules_change(
 
 def test_revision_feedback_and_sessions_cascade_from_run(client, master, tmp_path, db_sessions, monkeypatch):
     monkeypatch.setattr(settings, "llm_api_key", None)
-    run, _, revision = _session(client, master["id"], make_fjnu_docx(tmp_path, violation="REQUIRED_SECTIONS"))
+    run, _, revision = _session(client, master["id"], make_pku_docx(tmp_path, violation="REQUIRED_SECTIONS"))
     base = f"{API}/revisions/{revision['id']}"
     fixed = _json(client.post(f"{base}/auto-fix", json={"instruction": "保留现有内容"}))
     assert {v["rule_code"] for v in fixed["violations"]} == {"REQUIRED_SECTIONS"}
     response = client.get(f"{base}/download/docx")
     revised_file = Document(BytesIO(response.content))
-    assert any("答辩签名表" in comment.text for comment in revised_file.comments)
+    assert any("声明" in comment.text for comment in revised_file.comments)
     with db_sessions.begin() as db:
         db.delete(db.get(CheckRun, UUID(run["id"])))
     with db_sessions() as db:
@@ -615,7 +615,7 @@ def test_revision_feedback_and_sessions_cascade_from_run(client, master, tmp_pat
 
 
 def test_auto_fix_uses_advisor_and_records_real_text_diff(client, master, tmp_path, monkeypatch):
-    path = make_fjnu_docx(tmp_path, violation="ABSTRACT_CONTENT_RULES")
+    path = make_pku_docx(tmp_path, violation="ABSTRACT_CONTENT_RULES")
     _, _, initial = _session(client, master["id"], path)
     keywords = next(p for p in initial["current_paragraphs"] if p["role"] == "keywords_cn")
     base = f"{API}/revisions/{initial['id']}"
@@ -626,7 +626,7 @@ def test_auto_fix_uses_advisor_and_records_real_text_diff(client, master, tmp_pa
     def response(request):
         return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
             "summary": "按意见整理关键词。",
-            "text_replacements": [{"paragraph_index": keywords["index"], "new_text": "关键词：版面；格式；文档",
+            "text_replacements": [{"paragraph_index": keywords["index"], "new_text": "关键词：版面，格式，文档",
                                    "reason": "保留术语并统一分隔符"}],
         })}}]})
 
@@ -660,7 +660,7 @@ def test_docx_fixer_even_header_decoupled_from_school_hardcoding():
     from app.revisions import docx_fixer
 
     source = Path(docx_fixer.__file__).read_text(encoding="utf-8")
-    assert "福建师范大学" not in source
+    assert "北京大学" not in source
 
     empty_story = Document().sections[0].even_page_header
     cover = {"major": ("计算机科学", None), "title_cn": ("分布式存储研究", None)}
@@ -679,10 +679,10 @@ def test_docx_fixer_even_header_decoupled_from_school_hardcoding():
         == "通用高校计算机科学课程论文"
     )
     assert (
-        docx_fixer._even_title(empty_story, {"even_pattern": r"福建师范大学.+硕士学位论文"}, cover, "master")
-        == "福建师范大学计算机科学硕士学位论文"
+        docx_fixer._even_title(empty_story, {"even_pattern": r"北京大学.+硕士学位论文"}, cover, "master")
+        == "北京大学计算机科学硕士学位论文"
     )
     assert (
-        docx_fixer._even_title(empty_story, {"even_pattern": r"福建师范大学.+博士学位论文"}, {}, "doctor")
-        == "福建师范大学学术博士学位论文"
+        docx_fixer._even_title(empty_story, {"even_pattern": r"北京大学.+博士学位论文"}, {}, "doctor")
+        == "北京大学学术博士学位论文"
     )

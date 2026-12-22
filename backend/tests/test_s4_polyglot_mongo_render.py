@@ -37,16 +37,16 @@ from app.modules.auth.security import hash_password
 from app.modules.workspaces.analysis import gc_unreferenced_documents, rejudge_version_from_mongo
 from app.parsers.base import parse_document
 from app.schemas.ir import DocumentIR, ParagraphIR
-from tests.fixtures_generator import make_fjnu_pdf
+from tests.fixtures_generator import make_pku_pdf
 from tests.test_api import _json
 from tests.test_s0_platform_core import API, _actors_and_tasks, _claim, _publish, _task, _upload, login, s0_client, s0_db
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
 SAMPLE_DIR = Path(os.getenv("TEST_PDF_SAMPLE_DIR", str(ROOT / "input" / "pdf")))
-NUL_PDF = "sample_fl.pdf"
-ECHARTS_PDF = "sample_echarts.pdf"
-STAT_PDF = "sample_stat.pdf"
+NUL_PDF = os.getenv("TEST_PDF_FL", "sample_fl.pdf")
+ECHARTS_PDF = os.getenv("TEST_PDF_ECHARTS", "sample_echarts.pdf")
+STAT_PDF = os.getenv("TEST_PDF_STAT", "sample_stat.pdf")
 
 
 def _missing_evidence(message):
@@ -395,7 +395,7 @@ def test_s4_synthetic_polyglot_and_rejudge_without_private_pdfs(request, tmp_pat
     _assert_migration_roundtrip(sessions.kw["bind"])
     secretary, mentor, _, student, _, outsider, _, targeted, _ = _actors_and_tasks(client)
     workspace = _json(_claim(client, student, targeted), 201)
-    pdf = make_fjnu_pdf(tmp_path, violation="PAGE_SIZE_A4").read_bytes()
+    pdf = make_pku_pdf(tmp_path, violation="PAGE_SIZE_A4").read_bytes()
     docx, png = _rich_docx()
     samples = {"pdf": ("20000_合成论文.pdf", pdf), "docx": ("20000_合成图文.docx", docx)}
     originals = {}
@@ -524,7 +524,7 @@ def test_render_boundary_is_pure():
             assert not any(item.name.startswith(("app.modules", "poc")) for item in node.names)
         if isinstance(node, ast.ImportFrom):
             assert not (node.module or "").startswith(("app.modules", "poc"))
-            assert not any(item.name == "FJNU_RULES_BY_CODE" for item in node.names)
+            assert not any(item.name == "PKU_RULES_BY_CODE" for item in node.names)
 
 
 def test_offline_document_store_lossless_projections_and_replay():

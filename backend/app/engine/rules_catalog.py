@@ -14,7 +14,7 @@ from app.parsers.base import CN_KEYWORDS, cover_elements
 
 SECTION = SECTION_NAMES.get
 FONT_NAMES = {"simsun": "宋体", "simhei": "黑体", "times_new_roman": "Times New Roman",
-              "microsoft_yahei": "微软雅黑"}
+              "microsoft_yahei": "微软雅黑", "arial": "Arial"}
 ALIGNMENTS = {"center": "居中", "left": "左对齐", "right": "右对齐", "justify": "两端对齐"}
 NUMBERS = {"roman": "罗马数字", "decimal": "阿拉伯数字", "none": "未识别到页码"}
 POSITIONS = {"header": "页眉", "footer": "页脚", "below": "下方", "above": "上方", "unknown": "位置无法确认"}
@@ -353,7 +353,7 @@ def _header_slot(items, params, fields, odd, chapters, location, even_pattern):
 def double_border(doc, params):
     headers = doc.headers_footers
     items = [*headers.odd_headers, *headers.even_headers, *headers.default_headers]
-    style = "双横线" if params["style"] == "double" else params["style"]
+    style = {"double": "双横线", "single": "单横线"}.get(params["style"], params["style"])
     return [Finding(
         f"页眉下边框为{style}，线宽 {params['width_pt']:g} pt（容差 ±{params['tolerance_pt']:g} pt）",
         f"下边框样式为{item.bottom_border_style or '无'}，线宽 {_value(item.bottom_border_pt, ' pt')}",
@@ -496,7 +496,7 @@ def cover(doc, params):
             actual = "下划线槽位未填" if paragraph.has_underline else "已识别标签，字段为空"
             label = COVER_ELEMENTS.get(key, key)
             findings.append(Finding(f"封面含{label}", actual, f"请填写封面的{label}。", _location(paragraph)))
-    if "school_code" in elements and elements["school_code"][0]:
+    if params.get("school_code") is not None and "school_code" in elements and elements["school_code"][0]:
         code, p = elements["school_code"]
         if _compact(code) != str(params["school_code"]):
             findings.append(Finding(f"学校编号为 {params['school_code']}", f"学校编号为 {code}",
@@ -628,11 +628,15 @@ def abstract_content(doc, params):
         return None
     findings = []
     section_location = _location(page=paragraphs[0].page_no, section="abstract_cn")
-    minimum = params["min_chinese_chars"]
+    minimum = params.get("min_chinese_chars")
+    maximum = params.get("max_chinese_chars")
     count = doc.stats.abstract_cn_chars
-    if count < minimum:
+    if minimum is not None and count < minimum:
         findings.append(Finding(f"中文摘要至少 {minimum} 个汉字", f"摘要有 {count} 个汉字",
                                 "请补充中文摘要正文。", section_location))
+    if maximum is not None and count > maximum:
+        findings.append(Finding(f"中文摘要至多 {maximum} 个汉字", f"摘要有 {count} 个汉字",
+                                "请精简中文摘要正文。", section_location))
     for p in paragraphs:
         if p.role == "body_text" and re.search(params["forbidden_citation_pattern"], p.text):
             findings.append(Finding("摘要中不含参考文献序号", "摘要中出现参考文献序号",
@@ -643,12 +647,14 @@ def abstract_content(doc, params):
     parts = [word.strip() for word in text.split(separator)] if text else []
     size = count_chinese_chars(text)
     low, high = params["keyword_min_count"], params["keyword_max_count"]
-    max_chars = params["keyword_max_total_chinese_chars"]
+    max_chars = params.get("keyword_max_total_chinese_chars")
     other_separators = set("；;，,、") - set(separator)
-    if not (low <= len(parts) <= high and all(parts) and size <= max_chars
+    length_ok = max_chars is None or size <= max_chars
+    if not (low <= len(parts) <= high and all(parts) and length_ok
             and not any(character in text for character in other_separators)):
+        limit_desc = f"，合计至多 {max_chars} 个汉字" if max_chars is not None else ""
         findings.append(Finding(
-            f"{low}–{high} 个关键词，用「{separator}」分隔，合计至多 {max_chars} 个汉字",
+            f"{low}–{high} 个关键词，用「{separator}」分隔{limit_desc}",
             f"按指定分隔符得到 {len(parts)} 项、共 {size} 个汉字，原文为「{text or '未识别'}」",
             "请核对中文关键词的数量、长度及分隔符。", _location(keywords) if keywords is not None else section_location,
         ))
