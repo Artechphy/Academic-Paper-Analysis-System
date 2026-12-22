@@ -864,28 +864,6 @@ export interface RoleTodosResponse {
   items: RoleTodoItem[];
 }
 
-export interface DocxAssistantSession {
-  id: string;
-  check_run_id: string;
-  paper_id: string;
-  rule_set_id: string;
-  file_name: string;
-  target_file_name: string;
-  file_ext: 'docx' | 'pdf';
-  editable: boolean;
-  version: number;
-  verdict: 'pass' | 'fail' | 'error';
-  score: number;
-  error_count: number;
-  warning_count: number;
-  original_error_count: number;
-  current_paragraphs: { index: number; text: string; role?: string; page_no?: number | null }[];
-  rulebook: RulebookEntry[];
-  changes: { paragraph_index: number; before_text?: string; after_text?: string; summary?: string }[];
-  modified_paragraphs: number[];
-  updated_at: string;
-}
-
 export type ReviewRoundMode = 'mentor_default' | 'single_blind' | 'double_blind' | 'arbitration';
 
 export interface ReviewRoundAssignment {

@@ -282,10 +282,6 @@ def test_analyze_and_parse_error(s0_client, s0_db, tmp_path):
         version = db.get(PaperVersion, UUID(good["id"]))
         run = db.get(CheckRun, version.check_run_id)
         assert run.workspace_version_id == version.id and run.spec_snapshot_id == version.spec_snapshot_id
-        # Legacy anonymous routes cannot read or rejudge new private drafts by ID.
-        _json(client.get(f"/api/v1/check-runs/{run.id}"), 404)
-        _json(client.post(f"/api/v1/check-runs/{run.id}/revisions"), 404)
-        _json(client.post(f"/api/v1/papers/{version.paper_id}/recheck", json={"rule_set_id": str(run.rule_set_id)}), 404)
 
 
 def test_role_isolation(s0_client, s0_db, monkeypatch):
@@ -428,13 +424,9 @@ def test_s0_01_demo_accounts_and_worker_jwt_settings(monkeypatch):
     monkeypatch.setattr(security, "settings", Settings(_env_file=None))
     assert security.token_subject(production_token) == account
     assert not production.demo_accounts_enabled
-    assert first.legacy_v1_api_enabled
-    assert not production.legacy_v1_api_enabled
-    monkeypatch.setenv("ENABLE_LEGACY_V1_API", "true")
-    assert Settings(_env_file=None).legacy_v1_api_enabled
 
 
-def test_s0_02_task_template_rejects_legacy_patch(s0_client):
+def test_s0_02_secretary_edits_task_template(s0_client):
     secretary, _ = login(s0_client, "sec_lin")
     template = next(item for item in _json(s0_client.get(f"{API}/spec-templates", headers=secretary))
                     if item["code"] == "pku_master_2026")
@@ -443,27 +435,12 @@ def test_s0_02_task_template_rejects_legacy_patch(s0_client):
     detail = _json(s0_client.get(detail_url, headers=secretary))
     assert detail["rule_count"] == len(detail["rule_items"]) == 21
     item = next(rule for rule in detail["rule_items"] if rule["rule_code"] == "PAGE_SIZE_A4")
-    legacy_url = f"/api/v1/rule-items/{item['id']}"
-    assert _json(s0_client.patch(legacy_url, json={"params": {"tolerance_mm": 1}}))["params"]["tolerance_mm"] == 1
-
     draft = _task(s0_client, secretary, source=template["id"])
     assert draft["status"] == "draft"
-    blocked = _json(s0_client.patch(legacy_url, json={"params": {"tolerance_mm": 0}}), 403)
-    assert "/api/v2/spec-templates/" in blocked["detail"]
-    updated = _json(s0_client.get(detail_url, headers=secretary))
-    assert next(rule for rule in updated["rule_items"] if rule["id"] == item["id"])["params"]["tolerance_mm"] == 1
     v2_url = f"{detail_url}/rules/{item['id']}"
     changed = _json(s0_client.patch(v2_url, headers=secretary, json={"params": {"tolerance_mm": 0}}))
-    assert changed["params"]["tolerance_mm"] == 0
-
-
-def test_production_disables_unauthenticated_legacy_v1_api(s0_client, monkeypatch):
-    monkeypatch.setattr(main.settings, "app_env", "production")
-    monkeypatch.setattr(main.settings, "enable_legacy_v1_api", None)
-    assert s0_client.get("/api/v1/health").status_code == 200
-    assert s0_client.get("/api/v1/rule-sets").status_code == 404
-    assert s0_client.get("/api/v1/batches").status_code == 404
-    assert s0_client.get("/api/v1/stats/overview").status_code == 404
+    assert changed["params"] == item["params"] | {"tolerance_mm": 0}
+    _json(s0_client.patch(v2_url, headers=secretary, json={"params": {"tolerance_mm": "invalid"}}), 422)
 
 
 def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_client, tmp_path):
@@ -486,7 +463,6 @@ def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_clien
         assert conn.scalar(text("SELECT version_num FROM alembic_version")) == ScriptDirectory.from_config(config).get_current_head()
         run_id = conn.scalar(select(CheckRun.id).where(CheckRun.workspace_version_id == UUID(uploaded["version_id"])))
         assert run_id is not None
-    _json(s0_client.get(f"/api/v1/check-runs/{run_id}"), 404)
 
     with db_engine.begin() as conn:
         # Roll back the seal before cleaning this disposable schema for the S0 downgrade.

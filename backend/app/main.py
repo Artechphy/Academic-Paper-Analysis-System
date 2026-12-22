@@ -11,8 +11,7 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.v1.router import router
-from app.api.v2.router import router as platform_router
+from app.api.v2.router import router
 from app.config import settings
 from app.db.mongo_store import MongoDocumentStore
 from app.db.seed import seed_s0_demo_users
@@ -79,16 +78,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="论文格式合规性分析系统", lifespan=lifespan)
 
 
-@app.middleware("http")
-async def guard_legacy_v1_api(request: Request, call_next):
-    path = request.url.path
-    if path.startswith("/api/v1/") and path != "/api/v1/health" and not settings.legacy_v1_api_enabled:
-        return JSONResponse(status_code=404, content={"detail": "Legacy v1 API is disabled in production"})
-    return await call_next(request)
-
-
 app.include_router(router)
-app.include_router(platform_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

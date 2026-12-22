@@ -474,7 +474,7 @@
   }
 }
 
-/* S3 Unified Todo Home, Spec Upgrade Diffs, Audit Timeline & DOCX Assistant */
+/* S3 Unified Todo Home, Spec Upgrade Diffs, Audit Timeline */
 .todo-list {
   gap: 10px;
 }
@@ -616,12 +616,6 @@
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
-}
-
-.assistant-toolbar {
-  display: flex;
-  flex-wrap: wrap;
   gap: 8px;
 }
 

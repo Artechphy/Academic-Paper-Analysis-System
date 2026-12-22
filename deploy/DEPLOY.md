@@ -1,6 +1,6 @@
 # Ubuntu 云服务器部署指南（Docker + Nginx + GitHub Actions CI/CD）
 
-本方案面向低成本演示环境，使用 **GitHub Actions** 免费构建 Linux 容器镜像并推送至 **GitHub Container Registry (GHCR)**，再通过 SSH 自动部署到任意 **Ubuntu 22.04 / 24.04 云服务器**。云服务器本地无需编译 TeX/LibreOffice 或前端包，只需拉取镜像运行即可。
+本方案面向低成本演示环境，使用 **GitHub Actions** 免费构建 Linux 容器镜像并推送至 **GitHub Container Registry (GHCR)**，再通过 SSH 部署到任意 **Ubuntu 22.04 / 24.04 云服务器**。云服务器本地无需编译 TeX/LibreOffice 或前端包，只需拉取镜像运行即可。
 
 ---
 
@@ -31,13 +31,12 @@ nano /opt/paper-analyzer/.env
 重点检查 `/opt/paper-analyzer/.env` 中以下参数：
 - `POSTGRES_PASSWORD`：`bootstrap-ubuntu.sh` 已自动生成随机密码（若未生成请手动修改）。
 - `UVICORN_WORKERS`：4 GiB 内存设为 `2`；2 GiB 内存建议改为 `1`。
-- `LLM_API_KEY`：如需演示 AI 改写，填入 DeepSeek Key；留空则自动降级为确定性规则修复。
 
 > 若需要把当前非 root 登录用户加入 `docker` 组后立即生效，可执行 `newgrp docker` 或重连一次 SSH。
 
 ---
 
-## 3. 配置 GitHub Secrets（触发自动部署）
+## 3. 配置 GitHub Secrets（供部署流程使用）
 
 在 GitHub 仓库 **Settings → Secrets and variables → Actions → Repository secrets** 中添加：
 
@@ -50,19 +49,19 @@ nano /opt/paper-analyzer/.env
 | `GHCR_USER` | 私有库必填 | 你的 GitHub 用户名（若仓库为 Public 且 GHCR 镜像公开，可不填） |
 | `GHCR_TOKEN` | 私有库必填 | 具备 `read:packages` 权限的 GitHub Classic PAT（供服务器 `docker login ghcr.io` 拉取私有镜像） |
 
-> 提示：在配置好 `DEPLOY_HOST` 和 `DEPLOY_SSH_KEY` 之前，推送 `main` 分支仍然会正常执行测试并推送镜像到 GHCR，远程 SSH 部署步骤会自动跳过，不会导致流水线报错。
+> 提示：在配置好 `DEPLOY_HOST` 和 `DEPLOY_SSH_KEY` 之前运行流程，仍会执行测试并推送镜像到 GHCR，远程 SSH 部署步骤会自动跳过，不会报错。
 
 ---
 
 ## 4. 发布与验收
 
-1. **自动触发**：向 `main` 分支推送代码，`.github/workflows/deploy.yml` 会自动执行：
+1. **手动触发**：推送代码不会部署。在 GitHub 仓库 **Actions → Build and Deploy to Ubuntu** 点击 **Run workflow**，标签留空，`.github/workflows/deploy.yml` 会从所选分支的当前提交执行：
    - 前端构建校验（`pnpm build`）
    - 后端镜像构建并在容器内连接 `postgres:18-alpine` 执行全量 `pytest`
    - 推送 `backend:sha-<7位>` / `web:sha-<7位>` 与 `latest` 到 GHCR
    - SSH 上传 `docker-compose.prod.yml` 与 `deploy.sh` 到 `/opt/paper-analyzer/`，执行 `alembic upgrade head`、`python -m app.db.seed` 并重启容器
-2. **手动触发 / 指定版本回滚**：
-   - 在 GitHub 仓库 **Actions → Build and Deploy to Ubuntu** 点击 **Run workflow**，输入历史标签（如 `sha-abc1234`）即可回滚或重放部署。
+2. **指定版本回滚**：
+   - 同一入口输入历史标签（如 `sha-abc1234`）即可回滚或重放部署。
 3. **验收检查**：
    - 浏览器访问 `http://<服务器IP>/` 能打开工作台；
    - 访问 `http://<服务器IP>/api/v1/health` 返回 `{"status":"ok","database":"connected"}`；

@@ -53,7 +53,6 @@ export default function App() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [specDiffOpen, setSpecDiffOpen] = useState(false);
-  const [docxAssistantOpen, setDocxAssistantOpen] = useState(false);
   const [upgradeTask, setUpgradeTask] = useState<PaperTask | null>(null);
   const [manageTask, setManageTask] = useState<PaperTask | null>(null);
   const [blindRoundsTask, setBlindRoundsTask] = useState<PaperTask | null>(null);
@@ -175,7 +174,6 @@ export default function App() {
     setManageTask(null);
     setBlindRoundsTask(null);
     setSpecDiffOpen(false);
-    setDocxAssistantOpen(false);
   }
 
   async function handleClaimTask(taskId: string) {
@@ -375,7 +373,6 @@ export default function App() {
               workspaceReviews={ws.workspaceReviews}
               onOpenSubmit={() => setSubmitOpen(true)}
               onOpenSpecDiff={() => setSpecDiffOpen(true)}
-              onOpenDocxAssistant={() => setDocxAssistantOpen(true)}
               onExportAnnotatedPdf={() => {
                 if (ws.versionDetail) {
                   void ws.handleDownloadAnnotatedPdf({
@@ -551,8 +548,6 @@ export default function App() {
         onCloseSubmit={() => setSubmitOpen(false)}
         specDiffOpen={specDiffOpen}
         onCloseSpecDiff={() => setSpecDiffOpen(false)}
-        docxAssistantOpen={docxAssistantOpen}
-        onCloseDocxAssistant={() => setDocxAssistantOpen(false)}
         upgradeTask={upgradeTask}
         onCloseUpgradeTask={() => setUpgradeTask(null)}
         manageTask={manageTask}
@@ -577,15 +572,6 @@ export default function App() {
         onWorkspaceRefreshed={handleWorkspaceUpdated}
         onLoadWorkspaceDelivery={ws.loadWorkspaceDelivery}
         onRejudgeNow={() => (ws.versionDetail ? handleRejudge(ws.versionDetail.id) : Promise.resolve())}
-        onImportedVersion={async (versionId, versionNo) => {
-          if (!ws.activeWorkspace) return;
-          try {
-            handleWorkspaceUpdated(await apiV2.getWorkspace(ws.activeWorkspace.id));
-            ws.setSelectedVersionId(versionId);
-            session.refreshTodos();
-            notify(`已自独立 DOCX 辅助副本导入为 v${versionNo}，原版本保持不变`);
-          } catch (err) { notify(err instanceof ApiError ? err.message : '刷新工作空间失败'); }
-        }}
       />
 
       {toast && <div className="toast-region" aria-live="polite"><div className="toast">{toast}</div></div>}

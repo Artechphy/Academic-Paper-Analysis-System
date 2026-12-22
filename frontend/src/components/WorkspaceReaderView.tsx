@@ -15,7 +15,6 @@ import {
   Send,
   ShieldCheck,
   Upload,
-  Wand2,
 } from 'lucide-react';
 
 const PdfAnnotationCanvas = lazy(() =>
@@ -48,7 +47,6 @@ interface WorkspaceReaderViewProps {
   workspaceReviews: FinalReview[];
   onOpenSubmit: () => void;
   onOpenSpecDiff: () => void;
-  onOpenDocxAssistant: () => void;
   onExportAnnotatedPdf: () => void;
   onSelectIssue: (issue: WorkspaceIssue) => void;
   onIssueCreated: (issue: WorkspaceIssue) => void;
@@ -116,7 +114,6 @@ export function WorkspaceReaderView({
   workspaceReviews,
   onOpenSubmit,
   onOpenSpecDiff,
-  onOpenDocxAssistant,
   onExportAnnotatedPdf,
   onSelectIssue,
   onIssueCreated,
@@ -398,15 +395,6 @@ export function WorkspaceReaderView({
                   <button type="button" className="btn-subtle" onClick={onOpenSubmit}>
                     <Send size={12} strokeWidth={1.65} />
                     <span>{submissions.length > 0 ? '重新正式提交' : '正式提交定稿'}</span>
-                  </button>
-                )}
-              {canUpload &&
-                versionDetail &&
-                versionDetail.file_ext === 'docx' &&
-                versionDetail.analysis_status === 'completed' && (
-                  <button type="button" className="btn-subtle" onClick={onOpenDocxAssistant}>
-                    <Wand2 size={12} strokeWidth={1.65} />
-                    <span>DOCX 辅助修订</span>
                   </button>
                 )}
             </span>

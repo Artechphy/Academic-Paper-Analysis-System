@@ -19,7 +19,6 @@ class Settings(BaseSettings):
         "postgresql+psycopg://paper_admin:paper_admin_dev@127.0.0.1:55432/paper_analyzer"
     )
     app_env: str = "development"
-    enable_legacy_v1_api: bool | None = None
     auth_jwt_secret: str = Field(default=_DEVELOPMENT_JWT_SECRET, min_length=32, repr=False)
     jwt_ttl_seconds: int = Field(default=3600, gt=0)
     s0_demo_password: str = "Demo@2026"
@@ -30,10 +29,6 @@ class Settings(BaseSettings):
     mongo_db: str = "paper_analyzer"
     mongo_enabled: bool = True
     render_assets_dir: Path = Path(__file__).resolve().parents[1] / "storage" / "render_assets"
-    llm_base_url: str = "https://api.deepseek.com/v1"
-    llm_api_key: str | None = None
-    llm_model: str = "deepseek-chat"
-    llm_timeout_s: float = 25.0
     xelatex_bin: str = Field(default_factory=lambda: shutil.which("xelatex") or "/opt/homebrew/bin/xelatex")
     soffice_bin: str = Field(default_factory=lambda: shutil.which("soffice") or "/opt/homebrew/bin/soffice")
     revisions_dir: Path = Path(__file__).resolve().parents[1] / "storage" / "revisions"
@@ -51,12 +46,6 @@ class Settings(BaseSettings):
     @property
     def demo_accounts_enabled(self) -> bool:
         return self.seed_demo_accounts and self.app_env.strip().lower() in {"development", "test"}
-
-    @property
-    def legacy_v1_api_enabled(self) -> bool:
-        if self.enable_legacy_v1_api is not None:
-            return self.enable_legacy_v1_api
-        return self.app_env.strip().lower() != "production"
 
 
 settings = Settings()

@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { Upload } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
 import { BlindRoundsDialog } from './BlindRoundsDialog';
-import { DocxAssistantDialog } from './DocxAssistantDialog';
 import { ModalDialog } from './ModalDialog';
 import { CreateTaskForm, SnapshotInspectBody } from './RoleViews';
 import { SpecDiffDialog, SpecUpgradeDialog } from './SpecUpgradeDialog';
@@ -48,8 +47,6 @@ interface AppDialogsProps {
   onCloseSubmit: () => void;
   specDiffOpen: boolean;
   onCloseSpecDiff: () => void;
-  docxAssistantOpen: boolean;
-  onCloseDocxAssistant: () => void;
   upgradeTask: PaperTask | null;
   onCloseUpgradeTask: () => void;
   manageTask: PaperTask | null;
@@ -72,7 +69,6 @@ interface AppDialogsProps {
   onWorkspaceRefreshed: (updated: WorkspaceSummary) => void;
   onLoadWorkspaceDelivery: (workspaceId: string) => void;
   onRejudgeNow: () => Promise<void>;
-  onImportedVersion: (versionId: string, versionNo: number) => Promise<void>;
 }
 
 export function AppDialogs({
@@ -102,8 +98,6 @@ export function AppDialogs({
   onCloseSubmit,
   specDiffOpen,
   onCloseSpecDiff,
-  docxAssistantOpen,
-  onCloseDocxAssistant,
   upgradeTask,
   onCloseUpgradeTask,
   manageTask,
@@ -125,7 +119,6 @@ export function AppDialogs({
   onWorkspaceRefreshed,
   onLoadWorkspaceDelivery,
   onRejudgeNow,
-  onImportedVersion,
 }: AppDialogsProps) {
   const [inviteCode, setInviteCode] = useState('');
   const [newClassName, setNewClassName] = useState('');
@@ -453,18 +446,6 @@ export function AppDialogs({
           }
           rejudging={uploading}
           onRejudgeNow={onRejudgeNow}
-        />
-      )}
-
-      {activeWorkspace && user.role === 'student' && (
-        <DocxAssistantDialog
-          open={docxAssistantOpen}
-          workspaceId={activeWorkspace.id}
-          versionId={selectedVersionId}
-          versionNo={versionDetail?.version_no ?? null}
-          onClose={onCloseDocxAssistant}
-          onNotify={onNotify}
-          onImportedVersion={(accepted) => onImportedVersion(accepted.version_id, accepted.version_no)}
         />
       )}
 

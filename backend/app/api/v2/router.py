@@ -14,7 +14,6 @@ from app.modules.tasks.lifecycle import router as lifecycle_router
 from app.modules.tasks.materials import router as materials_router
 from app.modules.tasks.router import router as tasks_router
 from app.modules.tasks.upgrades import router as upgrades_router
-from app.modules.workspaces.docx_assistant import router as docx_assistant_router
 from app.modules.workspaces.router import router as workspaces_router
 
 router = APIRouter(prefix="/api/v2")
@@ -24,7 +23,6 @@ router.include_router(tasks_router)
 router.include_router(upgrades_router)
 router.include_router(lifecycle_router)
 router.include_router(workspaces_router)
-router.include_router(docx_assistant_router)
 router.include_router(materials_router)
 router.include_router(issues_router)
 router.include_router(reviews_router)

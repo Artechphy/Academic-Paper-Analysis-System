@@ -3,6 +3,7 @@ import json
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH, WD_LINE_SPACING
+from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Pt
 import pymupdf
@@ -12,7 +13,7 @@ from app.engine.utils import (
     chapter_number, chinese_size_to_pt, count_chinese_chars, normalize_font_name, page_number_format,
 )
 from app.parsers.base import CAPABILITIES, ParseError, cover_elements, parse_document
-from app.parsers.docx_parser import parse_docx
+from app.parsers.docx_parser import paragraph_elements, parse_docx
 from app.parsers.pdf_parser import parse_pdf
 from app.schemas.ir import DocumentIR
 from tests.fixtures_generator import (
@@ -175,3 +176,25 @@ def test_pdf_rejects_truncated_document_with_pdf_signature(tmp_path):
     truncated = original.read_bytes().split(b"startxref", 1)[0]
     with pytest.raises(ParseError, match="无法解析 PDF"):
         parse_pdf(truncated, original.name)
+
+
+def test_paragraph_elements_follow_parsed_indices(tmp_path):
+    path = make_pku_docx(tmp_path)
+    document = Document(path)
+    document.add_table(rows=1, cols=2).cell(0, 1).text = "单元格文字"
+    tail = document.add_paragraph("内容控件里的段落")
+    control = OxmlElement("w:sdt")
+    content = OxmlElement("w:sdtContent")
+    control.append(content)
+    tail._p.addprevious(control)
+    content.append(tail._p)
+    path = tmp_path / "映射.docx"
+    document.save(path)
+
+    parsed = parse_docx(path).paragraphs
+    elements = dict(paragraph_elements(Document(path)))
+    placeholders = {p.index for p in parsed if p.object_kind == "table"}
+    assert placeholders and set(elements) == {p.index for p in parsed} - placeholders
+    for text in ("单元格文字", "内容控件里的段落"):
+        index, = [p.index for p in parsed if p.text == text]
+        assert elements[index].text == text

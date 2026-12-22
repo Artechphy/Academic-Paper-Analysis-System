@@ -9,7 +9,6 @@ from app.db.seed import BUILTIN_TEMPLATES, PKU_MASTER_RULES, PKU_RULES_BY_CODE, 
 from app.engine.evaluator import evaluate
 from app.engine.rules_catalog import RULES_CATALOG, Finding
 from app.parsers.base import parse_document
-from app.revisions.incremental import evaluate_incremental
 from app.schemas.ir import DocumentIR, DocumentStatsIR, FigureTableIR, PageNumberIR, ParagraphIR, TextRunIR
 from tests.fixtures_generator import (
     DOCX_RULE_FAILURES, PDF_RULE_FAILURES, make_pku_docx, make_pku_pdf, make_general_docx, make_scan,
@@ -274,21 +273,3 @@ def test_western_body_font_exceptions_leave_size_and_other_fonts_checked(file_ex
     else:
         assert set(issues) == {1, 2, 3, 4, 5, 6}
         assert "字号" in issues[3].actual and "字体" in issues[3].actual
-
-
-def test_incremental_body_typography_rechecks_other_paragraphs_at_language_threshold():
-    def paragraph(index, text, font):
-        return ParagraphIR(index=index, text=text, role="body_text", section_key="body",
-                           runs=[TextRunIR(text=text, font_name=font, font_size_pt=12)])
-
-    previous = DocumentIR(file_name="稿件.docx", file_ext="docx", page_count=1,
-                          paragraphs=[paragraph(0, "汉" * 199, "simsun"), paragraph(1, "SELECT 1;", "Consolas")],
-                          stats=DocumentStatsIR(body_chinese_chars=199))
-    current = previous.model_copy(update={
-        "paragraphs": [paragraph(0, "汉" * 200, "simsun"), previous.paragraphs[1]],
-        "stats": DocumentStatsIR(body_chinese_chars=200),
-    })
-    rules = [PKU_RULES_BY_CODE["BODY_TYPOGRAPHY"]]
-    issues = evaluate(previous, rules).violations
-    assert [issue.location["paragraph_index"] for issue in issues] == [1]
-    assert evaluate_incremental(current, previous, issues, rules, 0).violations == evaluate(current, rules).violations == []

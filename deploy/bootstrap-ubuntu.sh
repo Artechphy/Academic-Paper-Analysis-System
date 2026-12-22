@@ -63,10 +63,6 @@ IMAGE_TAG=latest
 HTTP_PORT=80
 UVICORN_WORKERS=2
 CORS_ORIGINS=["http://localhost"]
-LLM_BASE_URL=https://api.deepseek.com/v1
-LLM_API_KEY=
-LLM_MODEL=deepseek-chat
-LLM_TIMEOUT_S=25.0
 EOF
   fi
   # 自动生成随机数据库密码替换占位符
@@ -82,7 +78,7 @@ fi
 
 echo "==> [4/4] 初始化完成！"
 echo "后续步骤："
-echo "  1. 按需检查并编辑：${APP_DIR}/.env（例如填入 LLM_API_KEY，2C2G 机器建议设 UVICORN_WORKERS=1）"
+echo "  1. 按需检查并编辑：${APP_DIR}/.env（2C2G 机器建议设 UVICORN_WORKERS=1）"
 echo "  2. 如启用了 UFW 防火墙，请确认放行 SSH 与 HTTP："
 echo "     sudo ufw allow OpenSSH && sudo ufw allow 80/tcp"
-echo "  3. 在 GitHub 仓库 Secrets 中配置 DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY，推送 main 即可自动部署。"
+echo "  3. 在 GitHub 仓库 Secrets 中配置 DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY，再到 Actions 页面手动运行部署流程。"
