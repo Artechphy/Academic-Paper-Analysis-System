@@ -21,6 +21,8 @@ updated_at: "2026-12-23"
 
 > 2026-12-23 随 [ADR-007@v1](DESIGN.md#adr-007-v1) 补充定稿规则，新增 round-owns-final-review、student-sees-final-conclusion 两行。原来的 consensus-dispute-and-arbitration 没有测导师这条路，验收时漏过了。
 
+> 2026-12-23 T-7 的核对结果见[验收报告](../report/v3/acceptance/README.md)。本文只写判据，不记通过与否。
+
 ## 固定分母
 
 | 范围 | 条款 | case | 判据 | 独立读口 | 状态 |

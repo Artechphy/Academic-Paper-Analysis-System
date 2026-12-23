@@ -32,11 +32,13 @@ updated_at: "2026-12-23"
 
 2026-12-23 按 [T-7 验收](../report/v3/acceptance/README.md)补上有评审轮次时由谁定稿、学生看到哪个结论。改动的是 ADR-007、API-012 两条，用户确认先补设计再改代码。REQ-013 原本就要求分歧稿件在仲裁前不得定稿，但设计没写导师的常规终评入口，实现时漏掉了。
 
-未列出的条款正文不变，只更新了所引用条款的版本号。其中仍写有检测、重判或规则摘要的旧契约描述的是现有代码，与 [API-013@v1](#api-013-v1) 冲突时以后者为准。
+未列出的条款正文不变，只更新了所引用条款的版本号。其中仍写有检测、重判或规则摘要的旧契约，记录的是检测删除前的接口和表。检测已于 T-2、T-3 删除，与 [API-013@v1](#api-013-v1) 冲突时以后者为准。
+
+2026-12-23 随验收同步文档：补上此前没有写进本文的接口清单，见[没有单独写契约的接口](#没有单独写契约的接口)；在 ADR-007 记下一条已知限制。没有改动任何规则。
 
 ## 前端主导设计哲学与任务工学
 
-> 按 `agent-engineering` 的 `L0–L3` 协议从教学协作场景推导自定义 `directed` 宪章，避免混拼 5 份内置预设。正式 UI 承诺见 [PR-UI-01@v2](#pr-ui-01-v1) 与 [UI 契约](contracts/ui/frontend-v1.json)。
+> 按 `agent-engineering` 的 `L0–L3` 协议从教学协作场景推导自定义 `directed` 宪章，避免混拼 5 份内置预设。正式 UI 承诺见 [PR-UI-01@v2](#pr-ui-01-v1) 与同一条下的 UI 契约。
 
 - **选定风格与模式**：`style_id: saas-editorial-workspace`（Notion 桌面工作台气质 · 温润石膏三栏层次 × 墨黑唯一主控 × 图标优先） · `mode: directed`
 
@@ -389,7 +391,7 @@ flowchart LR
 状态：frozen
 依赖：REQ-003@v1,REQ-005@v2,CON-001@v1,NFR-001@v1,FLOW-001@v1,MOD-SPACE@v1,MOD-ANALYZER@v2,DB-001@v1
 
-提供学生一键认领任务生成唯一工作空间、上传 `.docx`/`.pdf` 产生连续不可变版本链、受控后台异步执行规则检测与规则书聚合，以及严格隔离角色与过程草稿隐私的工作空间/版本查询接口。
+提供学生一键认领任务生成唯一工作空间、上传 `.docx`/`.pdf` 产生连续不可变版本链、在后台异步解析，以及严格隔离角色与过程草稿隐私的工作空间/版本查询接口。
 
 ### 契约 contracts/api/workspaces-versions-v1.json
 ```json
@@ -426,15 +428,15 @@ flowchart LR
 状态：frozen
 依赖：MOD-SPACE@v1,MOD-ANALYZER@v2,REQ-009@v2
 
-决策内容：采用「关系主库（PostgreSQL）+ 文档存储（MongoDB Split 模型）+ 本地内容寻址静态资产」多模持久化架构。关系主库专注账号、班级、任务、不可变规范快照、工作空间、版本链与文档指针；MongoDB 承载不可变解析 IR（头文档 + 段落子集合，消除 16 MiB 单文档上限、消除关系库超大 JSONB+GIN 膨胀与 `\u0000` 拒写、支撑亚毫秒按页/按节查询与免重解析重判）、不可变分析产物（违规流与规则书聚合，支撑聚合管道统计）及多态渲染块集合（`paragraph`/`table`/`figure`/`formula`）；裁剪后的插图、降级无竖线三线表图与 DOCX 原图以 SHA-256 内容寻址落盘本地静态资产目录并经工作空间鉴权读口提供，避免 GridFS 小文件写放大。PDF 图表识别沿用确定性解析与裁剪图保真兜底（路线 A），不引入重型 OCR 替换样式解析。
+决策内容：采用「关系主库（PostgreSQL）+ 文档存储（MongoDB Split 模型）+ 本地内容寻址静态资产」多模持久化架构。关系主库专注账号、班级、任务、不可变规范快照、工作空间、版本链与文档指针；MongoDB 承载不可变解析 IR（头文档 + 段落子集合，消除 16 MiB 单文档上限、消除关系库超大 JSONB+GIN 膨胀与 `\u0000` 拒写、支撑亚毫秒按页/按节查询）及多态渲染块集合（`paragraph`/`table`/`figure`/`formula`）；裁剪后的插图、降级无竖线三线表图与 DOCX 原图以 SHA-256 内容寻址落盘本地静态资产目录并经工作空间鉴权读口提供，避免 GridFS 小文件写放大。PDF 图表识别沿用确定性解析与裁剪图保真兜底（路线 A），不引入重型 OCR 替换样式解析。
 
-决策问题：明确关系主库、文档存储与内容寻址静态资产在论文版本写入、多态渲染与免重解析重判中的写权边界
+决策问题：明确关系主库、文档存储与内容寻址静态资产在论文版本写入、多态渲染中的写权边界
 绑定模块路径：MOD-SPACE@v1,MOD-ANALYZER@v2
 关联边界规则：PR-05@v2,PR-06@v2
 ```mermaid
 flowchart LR
-    S["MOD-SPACE@v1\n关系主库事务与版本指针"] -->|"提交文件或按指针取回 IR"| A["MOD-ANALYZER@v2\n解析、规则检测与多态块提取"]
-    A -->|"1. WORM 幂等写入 IR/产物/渲染块"| M["文档存储（MongoDB Split）\nheaders / paragraphs / artifacts / render_blocks"]
+    S["MOD-SPACE@v1\n关系主库事务与版本指针"] -->|"提交文件或按指针取回 IR"| A["MOD-ANALYZER@v2\n解析与多态块提取"]
+    A -->|"1. WORM 幂等写入 IR/渲染块"| M["文档存储（MongoDB Split）\nheaders / paragraphs / render_blocks"]
     A -->|"2. SHA-256 原子落盘裁剪图与原图"| F["内容寻址静态渲染资产\nrender_assets"]
     M -->|"返回不可变文档键"| S
     F -->|"返回资产哈希"| S
@@ -759,7 +761,7 @@ PaperVersion 保留上传时的规范和原件，check_run_id 表示当前判定
 flowchart LR
     S["MOD-SPACE@v1\n鉴权分片 PDF 流与版本守卫"] -->|"Range 206 原版 PDF 流"| U["前端原生 PDF 批注画布\n视口窗口虚拟化渲染"]
     A["MOD-ANALYZER@v2\n视觉页 bbox 归一化透传"] -->|"normalized_bbox 只读投影"| S
-    A -->|"自动违规归一化坐标"| I["MOD-ISSUE@v2\n双模锚点校验与持久写者"]
+    A -->|"段落位置，只读"| I["MOD-ISSUE@v2\n双模锚点校验与持久写者"]
     U -->|"框选或划词 pdf_bbox 建 Issue"| I
     I -->|"paragraph / pdf_bbox 双轨叠加"| U
 ```
@@ -1272,6 +1274,7 @@ flowchart LR
 - 按「这次提交」判断，不按任务判断。派过的评委全部回避、还没有改派时，仍由轮次负责，等教秘改派。
 - 导师在锁定前暂存的草稿留在库中，不再显示，也不能提交。
 - 导师提交终评和教秘锁定轮次同时发生时，按谁先写入算，不会出现两边都生效。
+- 已知限制：评审没结束时，学生仍可再次正式提交（任务默认允许截止前自主重交）。新提交没有派评委，由导师定稿，等于绕开盲审；旧提交定稿后，论文还会被标成「已终评」。2026-12-23 用户决定暂不修。要用盲审的任务，教秘建任务时应取消勾选「允许学生在截止前自主重交」，取消后被退回的论文仍可重交。
 
 ### 学生看到的结论
 
@@ -1337,7 +1340,7 @@ flowchart LR
 <a id="pr-10-v1"></a>
 状态：frozen
 依赖：REQ-013@v1,FLOW-009@v1,CON-001@v1,BR-001@v2,NFR-001@v1,MOD-AUTH@v1,MOD-TASK@v1,MOD-SPACE@v1,MOD-REVIEW@v1,MOD-ANALYZER@v2,DB-007@v1,ADR-007@v1
-承诺：多评委盲审全员提交后确定性触发一致定稿或分歧挂起（`disputed`），分歧稿件在仲裁完成前绝不提前定稿；仲裁抽签严格硬回避学生本人、现导师、`guidance_history` 历史原导师及前置轮次全部已评/已指派评委，仲裁提交后自动最终定稿并经 `workspace_events` 实时通知；教秘实时汇总看板与 CSV/XLSX 导出在多轮盲审与仲裁场景下保持逐行口径 100% 一致且中和 CSV 公式注入；任务创建支持总权重 100% 的自定义评分表且缺省向后兼容；PDF 解析引擎在 4 份真实边角样本（`sample_echarts` p.55、`sample_stat` p.32、`sample_table` p.33、`sample_fl` p.10）上准确消歧且既有全量回归零退化；前端落地仲裁触发、多轮看板筛选导出与自定义评分权重编辑且 `prescreen` 零硬错/Slop/Advisory、三档视口零横向溢出
+承诺：多评委盲审全员提交后确定性触发一致定稿或分歧挂起（`disputed`），分歧稿件在仲裁完成前绝不提前定稿；仲裁抽签严格硬回避学生本人、现导师、`guidance_history` 历史原导师及前置轮次全部已评/已指派评委，仲裁提交后自动最终定稿并经 `workspace_events` 实时通知；教秘实时汇总看板与 CSV/XLSX 导出在多轮盲审与仲裁场景下保持逐行口径 100% 一致且中和 CSV 公式注入；任务创建支持总权重 100% 的自定义评分表且缺省向后兼容；PDF 解析引擎对 4 类边角版面（原见于旧样本 `sample_echarts` p.55、`sample_stat` p.32、`sample_table` p.33、`sample_fl` p.10，现用合成样本重现）准确消歧且既有全量回归零退化；前端落地仲裁触发、多轮看板筛选导出与自定义评分权重编辑且 `prescreen` 零硬错/Slop/Advisory、三档视口零横向溢出
 普通反例：非教秘访问仲裁聚合或导出（403）、无分歧提交时创建仲裁轮次（409）、仲裁候选池剔除前置评委后不足（409）、非法 `consensus_policy` 或总和不等于 100 的自定义评分表（422）、未登录（401）返回明确 4xx 拒绝（退出码 1）
 核心击穿：分歧稿件未仲裁即提前定稿、仲裁抽签指派给前置盲审评委或指导教师、看板与 CSV/XLSX 聚合数据不一致、CSV 未防公式注入、自定义非法评分表入库、或 PDF 修复破坏既有 Golden/真实样本解析断言返回退出码 2
 缺证：PostgreSQL 18 / MongoDB 7.0 服务、真实 PDF 样本目录、前端渲染环境或探针配置缺失返回退出码 3
@@ -2086,3 +2089,27 @@ flowchart TD
 | API-015 回复已有意见 | 导入一条回复，通过前学生看不到；通过后原意见多一条标明 AI 辅助的导师评论，状态和意见总数不变 |
 | API-015 版本一致 | 把针对上一版的导入文件上传到新版本，整体拒收 |
 | API-015 盲审隔离 | 双盲下用评委账号下载脱敏审稿包，检查不含学生身份、过程意见和版本链 |
+
+## 没有单独写契约的接口
+
+下面的接口已经实现，规则写在所列条款里，只是没有各自的契约。写在这里便于查找，字段以代码为准。
+
+| 接口 | 谁能用 | 作用 | 规则见 |
+|---|---|---|---|
+| `GET /api/v2/todos` | 各角色本人 | 按真实状态计算的首页待办 | REQ-008、FLOW-004 |
+| `GET /api/v2/spec-templates/{template_id}` | 已登录用户 | 单个规范模板的内容 | API-002 |
+| `GET /api/v2/tasks/{task_id}/spec-upgrades` | 能看到该任务的人 | 规范升版记录与清单差异 | ADR-002、API-013 |
+| `POST /api/v2/tasks/{task_id}/spec-upgrades` | 教秘 | 规范升版 | ADR-002、API-013、API-016 |
+| `GET、POST /api/v2/tasks/{task_id}/grace-grants` | 教秘 | 查看、授予个人宽限 | FLOW-005 |
+| `DELETE /api/v2/tasks/{task_id}/grace-grants/{grant_id}` | 教秘 | 撤销宽限 | FLOW-005 |
+| `GET /api/v2/tasks/{task_id}/audit-logs` | 教秘 | 任务操作记录 | FLOW-005 |
+| `GET /api/v2/workspaces/{workspace_id}/submissions/preview` | 学生本人 | 提交前确认：未关闭意见、规范变化 | PR-04、API-013 |
+| `GET /api/v2/workspaces/{workspace_id}/submissions/{submission_id}/original` | 学生本人、负责导师 | 下载提交时固化的原件 | PR-04 |
+| `GET /api/v2/workspaces/{workspace_id}/reviews` | 学生本人、负责导师 | 评审记录；学生只看到已提交的，盲审评委用匿名代号 | PR-04、ADR-007 |
+| `GET /api/v2/review-queue` | 导师 | 常规终评队列，不含已派评委且导师未终评的提交 | ADR-007 |
+| `GET /api/v2/review-queue/{submission_id}` | 负责导师 | 终评页内容 | PR-04、ADR-007 |
+| `PUT /api/v2/submissions/{submission_id}/review/draft` | 负责导师 | 暂存终评草稿 | PR-04、ADR-007 |
+| `POST /api/v2/submissions/{submission_id}/review/submit` | 负责导师 | 提交终评，须声明是否 AI 辅助 | PR-04、ADR-007、API-016 |
+| `POST /api/v2/workspaces/{workspace_id}/versions/{version_id}/annotated-pdf` | 学生本人、负责导师 | 生成批注版 PDF；已生成过的直接返回，否则返回后台任务 | API-013 |
+| `GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/annotated-pdf/jobs/{job_id}` | 同上 | 查询生成进度 | API-013 |
+| `GET /api/v2/workspaces/{workspace_id}/versions/{version_id}/annotated-pdf/jobs/{job_id}/download` | 同上 | 下载生成好的文件 | API-013 |
