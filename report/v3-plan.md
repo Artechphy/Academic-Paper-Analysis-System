@@ -42,24 +42,24 @@ flowchart LR
 
 ADR-008 中的学校模板与提交前清单由教秘配置规范时填写，不是平台代码，不单列任务。
 
-**T-1 基线记录（2026-12-21，`HEAD` = `d2ec74a`，迁移头 `0015_blind_review_rounds`）**
+**T-1 基线记录（2026-12-21，`HEAD` = `c1c6063`，迁移头 `0015_blind_review_rounds`）**
 
 - 环境：一次性容器 PG 18（127.0.0.1:55442）与 MongoDB 7.0（127.0.0.1:57027），`TEST_REQUIRE_MONGO=1 TEST_REQUIRE_REAL_PDFS=1`。
 - 样本：主检出 `material/北京大学论文/` 的 12 份北大 PDF，只读引用，未复制进仓库。`TEST_PDF_SAMPLE_DIR` 指向该目录，`TEST_PDF_ECHARTS`、`TEST_PDF_STAT`、`TEST_PDF_FL` 依次取样本 A、样本 E、样本 D三篇；`TEST_REPO_ROOT`、`TEST_PDF_TABLE` 不设置。
 - 后端：收集 290 项，**235 通过 / 55 失败 / 0 跳过 / 0 错误**。前端 `pnpm --dir frontend build` 通过。
-- 对照：`6dcde19` 在旧样本上用其自身测试文件跑全量 291 项全部通过；少 1 项是 `d2ec74a` 删掉了 `test_engine.py` 中 `WORD_COUNT_REQUIREMENTS` 一项参数化。
+- 对照：`6dcde19` 在旧样本上用其自身测试文件跑全量 291 项全部通过；少 1 项是 `c1c6063` 删掉了 `test_engine.py` 中 `WORD_COUNT_REQUIREMENTS` 一项参数化。
 
 55 项失败分三类：
 
 | 类别 | 项数 | 内容 |
 |---|---|---|
-| (a) 北大种子引起（`d2ec74a`） | 52 | 50 项返回 422「缺少规则参数：school_code」；`test_list_clone_and_import_templates` 人工清单 6 项、断言仍是 5；`test_mixed_batch_filters_and_details` 样例正文 1200 字、断言要求不少于 30000 |
+| (a) 北大种子引起（`c1c6063`） | 52 | 50 项返回 422「缺少规则参数：school_code」；`test_list_clone_and_import_templates` 人工清单 6 项、断言仍是 5；`test_mixed_batch_filters_and_details` 样例正文 1200 字、断言要求不少于 30000 |
 | (b) 旧样本专属断言 | 2 | `test_pdf_parser_echarts_and_edge_cases`：真实 PDF 部分写死旧样本页码与原文，路径固定为 `input/pdf`。`test_polyglot_worm_and_nul_lossless`：断言 NUL 数等于 45，北大样本为 0 |
 | (c) 解析器在新样本上的既有问题 | 1 | `test_real_pdf_golden_evaluation_matrix`，明细见下 |
 
 - 种子引起的问题不止缺 `school_code`：两套北大种子的 `ABSTRACT_CONTENT_RULES.min_chinese_chars` 也校验不过，只补前者不会转绿。`test_polyglot_worm_and_nul_lossless` 修掉样本断言后，是否还受种子影响未验证。
 - `test_pdf_parser_echarts_and_edge_cases` 里与样本无关的 6 条 `caption_parts` 单元断言另行单独执行，全部通过（`TEST_REQUIRE_REAL_PDFS=0` 下整项会被跳过，不能用来证明）。
-- golden matrix 在第一处不成立时即中止，按它的通用条件对 12 份逐一另查，共 3 处不成立，均不修（`d2ec74a` 未改解析器）：
+- golden matrix 在第一处不成立时即中止，按它的通用条件对 12 份逐一另查，共 3 处不成立，均不修（`c1c6063` 未改解析器）：
   - 样本 D第 11 页：目录内容「= ∑」被认成公式。
   - 样本 F、样本 G：没有识别出正文、引言、中文摘要、参考文献中的任何一类章节。
 - 与旧样本运行相比：55 项中 53 项是同一批测试，新增的 2 项是上面 golden matrix 和 `test_pdf_parser_echarts_and_edge_cases`。
@@ -101,7 +101,7 @@ ADR-008 中的学校模板与提交前清单由教秘配置规范时填写，不
 
 **T-3 独立审查与修复（2026-12-22）**
 
-由没参与实现的会话审查 `f01a970`，结论是有条件通过。用户选择只修前四项，已修完：
+由没参与实现的会话审查 `09903c6`，结论是有条件通过。用户选择只修前四项，已修完：
 
 | 问题 | 来源 | 修复 |
 |---|---|---|
@@ -194,6 +194,7 @@ ADR-008 中的学校模板与提交前清单由教秘配置规范时填写，不
 | C-10 | 位置不猜测：导入草稿对不上原文即标未定位，由导师补位置或驳回；旧版本的意见对不上当前原文就不挂批注，不能按旧序号硬挂 | API-015、ADR-009 |
 | C-11 | 解析未完成或失败不阻止正式提交，提交时单独检查原件能否打开、摘要是否一致 | ADR-008 解析状态表、AC-12① |
 | C-12 | 不重新引入 `harness/` 门禁、探针脚本、契约锁或 `contracts/` 目录；设计中的契约代码块和“退出码”是文档内容，用 pytest 用例覆盖 | 提交 `e47e454` |
+| C-13 | 不提交论文文件，合成稿也一样；提交内容脱敏，样本用编号指代，编号与论文的对照只在本机 | 用户 2026-12-23 要求 |
 
 ## 4. 未决事项
 

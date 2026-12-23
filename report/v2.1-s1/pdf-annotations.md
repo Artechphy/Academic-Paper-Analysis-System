@@ -40,7 +40,7 @@
   - P1：`3` 个 Canvas / `34.50 MB`
   - P50：`7` 个 Canvas / `32.57 MB`
   - P98：`7` 个 Canvas / `41.84 MB`
-- **三档视口零横向溢出**：学生端（[1440](screenshots/student-pdf-native-1440.png) / [768](screenshots/student-pdf-native-768.png) / [390](screenshots/student-pdf-native-390.png)）与导师端（[1440](screenshots/mentor-pdf-annotator-1440.png) / [768](screenshots/mentor-pdf-annotator-768.png) / [390](screenshots/mentor-pdf-annotator-390.png)）全部实测 `overflow_px = 0`。
+- **三档视口零横向溢出**：学生端（1440 / 768 / 390）与导师端（1440 / 768 / 390）全部实测 `overflow_px = 0`。
 
 ### 2.3 全量回归与过程发现修复
 
@@ -48,3 +48,5 @@
 - **真浏览器测试拦截并修复的 2 处真实缺陷**：
   1. Chrome 134+ 原生 `<dialog closedby="any">` 在 `pointerup` 同步调用 `showModal()` 时会将同一拖拽释放手势误判为弹窗外轻触并立即关闭对话框；改为延迟至下一事件循环打开，保留轻触关闭且彻底消除误关。
   2. 右栏检查器切回「规则聚合」后再次点击已选中的页内批注框时，因 `activeIssueId` 未变未触发切回「问题讨论」；新增 `issueSelectTick` 递增信号保障每次点击批注框均可靠联动右栏。
+
+> 原有的 6 张截图拍到了真实论文的内容，已从仓库移除。
