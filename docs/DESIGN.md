@@ -30,6 +30,8 @@ updated_at: "2026-12-23"
 
 2026-12-23 放宽摘录定位：摘录可以跨连着的几段，不再限于一段之内。改动的是 ADR-009、API-014、API-015 三条。用户看过说明后要求先完成 T-6，据此视为确认；同日随 T-6 实现，并在 API-015 补上实现时定下的细节。原因和实测数据见 [ADR-009@v1](#adr-009-v1)「怎样对应到原文」。
 
+2026-12-23 按 [T-7 验收](../report/v3/acceptance/README.md)补上有评审轮次时由谁定稿、学生看到哪个结论。改动的是 ADR-007、API-012 两条，用户确认先补设计再改代码。REQ-013 原本就要求分歧稿件在仲裁前不得定稿，但设计没写导师的常规终评入口，实现时漏掉了。
+
 未列出的条款正文不变，只更新了所引用条款的版本号。其中仍写有检测、重判或规则摘要的旧契约描述的是现有代码，与 [API-013@v1](#api-013-v1) 冲突时以后者为准。
 
 ## 前端主导设计哲学与任务工学
@@ -1256,6 +1258,33 @@ flowchart LR
     CONS -->|"统一聚合投影"| DASH["教秘实时汇总看板\nAPI / CSV / XLSX 同源输出"]
 ```
 
+### 有评审轮次时，由谁定稿
+
+一次正式提交只有一个定稿来源。轮次锁定并给这次提交派了评委后，结论只来自这些评委，导师的常规终评不再适用。
+
+| 这次提交的情况 | 谁定稿 | 导师的常规终评 |
+|---|---|---|
+| 没有派过评委，包括学生退回后的重新提交 | 导师 | 照常 |
+| 已派评委，还没有结论，包括分歧待仲裁 | 评委 | 不在待评队列和待办里，暂存、提交返回 409 |
+| 评委意见一致或仲裁完成 | 评委 | 同上 |
+| 导师先终评，教秘之后才锁定轮次 | 评委 | 已提交的保留在「已终评」列表里，只作记录 |
+
+- 按「这次提交」判断，不按任务判断。派过的评委全部回避、还没有改派时，仍由轮次负责，等教秘改派。
+- 导师在锁定前暂存的草稿留在库中，不再显示，也不能提交。
+- 导师提交终评和教秘锁定轮次同时发生时，按谁先写入算，不会出现两边都生效。
+
+### 学生看到的结论
+
+论文页、交付记录和待办都读同一个结论，由聚合函数给出，页面不自己从评审记录里挑。
+
+| 状态 | 页面显示 |
+|---|---|
+| 还没有人终评 | 待导师终评 |
+| 评委还没评完，或分歧待仲裁 | 评委评审中，不显示通过与否和分数，也不提示有分歧 |
+| 已定稿 | 结论和分数。一致时取平均分，仲裁时取仲裁分 |
+
+交付记录在结论下面逐条列出每位评委已提交的意见，用匿名代号。评审没结束时注明「以最终结论为准」。
+
 ### 契约 contracts/dto/review-consensus-v1.json
 ```json
 {
@@ -1290,7 +1319,8 @@ flowchart LR
     "consensus_rules": {
       "unanimous_within_spread": "全部有效评委结论相同且（若配置 max_score_spread）最高分与最低分之差 <= max_score_spread -> agreed，均值定稿",
       "disputed": "全部有效评委已提交但存在不同结论或分差 > max_score_spread 且尚未完成仲裁 -> disputed，工作空间保持 submitted",
-      "arbitrated": "针对分歧提交创建的 arbitration 轮次有效评委完成提交 -> arbitrated，以仲裁结论与仲裁加权分最终定稿"
+      "arbitrated": "针对分歧提交创建的 arbitration 轮次有效评委完成提交 -> arbitrated，以仲裁结论与仲裁加权分最终定稿",
+      "round_owns_submission": "提交在已锁定或已完成的轮次中有指派（含已回避）-> 导师常规终评不适用"
     },
     "authoritative_writer": "MOD-REVIEW@v1 负责聚合判定、仲裁轮次派发与终评提交事务内同步推进 paper_workspaces.status；教秘看板与导出只读消费同一聚合函数",
     "error_map": {
@@ -1349,13 +1379,14 @@ flowchart LR
         "items": "list[contracts/dto/review-consensus-v1.json]"
       },
       "dashboard_extension": "summary.review_progress 新增 disputed，summary 新增 multi_round；每行新增 round_no、round_mode、effective_reviewer_count、submitted_review_count、consensus_status、dispute_reason、score_spread、arbitration_triggered、arbitration_round_no、reviewer_summary；支持 stage=disputed|arbitrated 筛选",
+      "submission_conclusion": "GET /api/v2/workspaces/{workspace_id}/submissions 每项新增 conclusion：{state: waiting|reviewing|final, by: mentor|round, verdict, weighted_score}；state 不为 final 时 verdict 与 weighted_score 为 null",
       "export_extension": "在既有 18 列之后追加 7 个多轮/仲裁列，CSV 维持 UTF-8 BOM 与公式注入中和，XLSX 与 CSV 及页面 rows 逐行值一致"
     },
     "error_semantics": {
       "401": "未认证或令牌失效",
       "403": "非教秘访问多轮聚合、仲裁派发或看板导出，或非受派评委提交仲裁终评",
       "404": "任务、轮次或提交不存在",
-      "409": "任务无待仲裁分歧提交、指定目标非分歧态、或仲裁抽签剔除前置评委与导师后无可用候选",
+      "409": "任务无待仲裁分歧提交、指定目标非分歧态、仲裁抽签剔除前置评委与导师后无可用候选、或导师对已派评委的提交暂存或提交常规终评",
       "422": "consensus_policy 参数非法、或自定义 rubric_config 维度重复/非正数/总权重不等于 100"
     },
     "compatible_with": ["v2-reviews", "v2.1-s3"]
