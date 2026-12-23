@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { AiMark } from './Declarations';
 import { IssuePanel, type DiscussionProps } from './IssuePanel';
 import { SelfCheckList } from './SelfCheckList';
 import { StructuredDocumentCanvas } from './StructuredDocumentCanvas';
@@ -141,6 +142,7 @@ export function WorkspaceReaderView({
             <>
               <span>·</span>
               <span className="mono">v{versionDetail.version_no}</span>
+              <AiMark show={versionDetail.ai_assisted} />
             </>
           )}
           <span>·</span>

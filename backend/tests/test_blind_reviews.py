@@ -120,15 +120,18 @@ def test_blind_migration_and_v20_compat(s4_pg):
         try:
             cfg = Config(BACKEND_DIR / "alembic.ini")
 
-            # 1. Upgrade to 0014_grace_and_task_audit and seed a v2.0 historical submitted final review
+            # 1. Seed with the current models, go back to 0014_grace_and_task_audit, add a v2.0 submitted final review
             with eng.begin() as conn:
                 cfg.attributes["connection"] = conn
-                command.upgrade(cfg, "0014_grace_and_task_audit")
+                command.upgrade(cfg, "head")
 
             sessions = sessionmaker(bind=eng, expire_on_commit=False)
             with sessions.begin() as db:
                 seed_builtin_templates(db)
                 seed_s0_demo_users(db)
+            with eng.begin() as conn:
+                cfg.attributes["connection"] = conn
+                command.downgrade(cfg, "0014_grace_and_task_audit")
 
             # Insert minimal v2.0 task/workspace/submission/final_review via SQL (schema is at 0014)
             ws_id = uuid4()
@@ -453,7 +456,7 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
                 "version_id": ver["version_id"],
                 "page": 1,
                 "bbox": {"x0": 0.1, "y0": 0.2, "x1": 0.8, "y1": 0.3},
-                "category": "内容",
+                "ai_assisted": False, "category": "内容",
                 "title": private_issue_title,
                 "body": "这是仅师生可见的私密讨论内容。",
             },
@@ -557,13 +560,16 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
             json={"verdict": "approved", "scores": {"topic": 88, "method": 85}, "comment": "盲审草稿意见", "excerpts": []},
         )
     )
+    undeclared = {"verdict": "approved", "comment": "未声明是否使用 AI。", "excerpts": [],
+                  "scores": {"topic": 88, "method": 85, "experiment": 90, "writing": 86}}
+    _json(client.post(f"{API}/blind-reviews/{assign_id}/submit", headers=mentor_c, json=undeclared), 422)
     submit_res = _json(
         client.post(
             f"{API}/blind-reviews/{assign_id}/submit",
             headers=mentor_c,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 88, "method": 85, "experiment": 90, "writing": 86},
+                "ai_assisted": False, "scores": {"topic": 88, "method": 85, "experiment": 90, "writing": 86},
                 "comment": "结构清晰，实验充分，建议通过。",
                 "excerpts": [],
             },
@@ -571,6 +577,7 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
     )
     assert submit_res["assignment"]["review_state"] == "submitted"
     assert submit_res["assignment"]["review"]["weighted_score"] == 87.4
+    assert submit_res["assignment"]["review"]["ai_assisted"] is False
 
     # Student views workspace reviews -> blind reviewer's real name & ID are hidden!
     stu_reviews = _json(client.get(f"{API}/workspaces/{workspace['id']}/reviews", headers=student))

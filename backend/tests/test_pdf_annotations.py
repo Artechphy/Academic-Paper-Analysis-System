@@ -194,7 +194,7 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
     para_issue = _json(client.post(issues_url, headers=ctx["mentor"], json={
         "version_id": ctx["pdf_ver"],
         "paragraph_index": first_para["index"],
-        "category": "逻辑",
+        "ai_assisted": False, "category": "逻辑",
         "title": "段落论证补充",
         "body": "请在首段补充研究动机",
     }), 201)
@@ -211,7 +211,7 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
         "quads": [[0.12, 0.25, 0.88, 0.31], [0.12, 0.34, 0.75, 0.42]],
         "excerpt": "图 1 架构图横轴单位缺失",
         "paragraph_index": None,
-        "category": "内容",
+        "ai_assisted": False, "category": "内容",
         "title": "补全坐标轴单位",
         "body": "请在图 1 中补充横纵轴单位说明。",
     }), 201)
@@ -229,7 +229,7 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
         "page": 1,
         "bbox": {"x0": 0.15, "y0": 0.10, "x1": 0.85, "y1": 0.20},
         "paragraph_index": first_para["index"],
-        "category": "方法",
+        "ai_assisted": False, "category": "方法",
         "title": "划词定位方法说明",
         "body": "请核对方法假设条件。",
     }), 201)
@@ -251,7 +251,7 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
         "version_id": ctx["pdf_ver"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
-        "category": "其他",
+        "ai_assisted": False, "category": "其他",
         "title": "越权创建",
         "body": "不应成功",
     }), 403)
@@ -263,7 +263,7 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
         "version_id": ctx["docx_ver"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
-        "category": "内容",
+        "ai_assisted": False, "category": "内容",
         "title": "DOCX 预览坐标批注",
         "body": "在预览 PDF 上框选批注",
     })
@@ -280,7 +280,7 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
         "version_id": ctx["pdf_ver"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.2, "x1": 0.5, "y1": 0.4},
-        "category": "内容",
+        "ai_assisted": False, "category": "内容",
         "title": "测试校验",
         "body": "正文说明",
     }
@@ -331,7 +331,7 @@ def test_docx_graceful_fallback_without_libreoffice(s4_runtime, tmp_path, monkey
         "version_id": up["version_id"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
-        "category": "内容",
+        "ai_assisted": False, "category": "内容",
         "title": "无预览 PDF 时拒绝 bbox",
         "body": "应降级为段落批注",
     }), 409)

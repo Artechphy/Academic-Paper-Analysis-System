@@ -9,7 +9,7 @@ from uuid import UUID
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import AwareDatetime, Field, JsonValue, StrictBool, model_validator
+from pydantic import AwareDatetime, Field, JsonValue, StrictBool, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -17,7 +17,7 @@ from app.db.models import (
     ClassGroup, FormalSubmission, PaperTask, PaperVersion, PaperWorkspace, RuleSet, SpecSnapshot, TaskSpecUpgrade,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, active_student_classes, require_role
-from app.schemas.spec_templates import DegreeLevel, TemplateCreate, TemplateResponse
+from app.schemas.spec_templates import MAX_CONSTRAINTS, DegreeLevel, TemplateCreate, TemplateResponse
 
 router = APIRouter(tags=["任务与规范"])
 
@@ -109,6 +109,28 @@ class TaskCreate(RequestModel):
         return self
 
 
+class ConfirmedConstraints(RequestModel):
+    """What the secretary writes for students' agents, confirmed against the original specification."""
+    agent_constraints: str = Field(max_length=MAX_CONSTRAINTS)
+    constraints_confirmed: StrictBool
+
+    @field_validator("agent_constraints")
+    @classmethod
+    def require_constraints(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("约束说明含非法空字符")
+        if not value.strip():
+            raise ValueError("请填写给 Agent 的约束说明")
+        return value.strip()
+
+    @field_validator("constraints_confirmed")
+    @classmethod
+    def require_confirmation(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("请先对照规范原文确认约束说明")
+        return value
+
+
 def _template(db, template_id, *, lock=False):
     template = db.get(RuleSet, template_id, with_for_update=lock)
     if template is None:
@@ -129,7 +151,7 @@ def create_template(request: TemplateCreate, actor: Actor, db: Database) -> Temp
     fields = request.model_dump(exclude={"source_rule_set_id"})
     if request.source_rule_set_id is not None:
         source = _template(db, request.source_rule_set_id, lock=True)
-        for key in ("description", "degree_level", "manual_checklist"):
+        for key in ("description", "degree_level", "manual_checklist", "agent_constraints"):
             if key not in request.model_fields_set:
                 fields[key] = getattr(source, key)
     try:
@@ -149,12 +171,15 @@ def template_detail(template_id: UUID, actor: Actor, db: Database) -> TemplateRe
     return TemplateResponse.model_validate(_template(db, template_id))
 
 
-def freeze_snapshot(db, actor, *, source_rule_set_id, code, version, name, degree_level, manual_checklist):
+def freeze_snapshot(db, actor, *, source_rule_set_id, code, version, name, degree_level, manual_checklist,
+                    agent_constraints):
     """Write an immutable specification. It carries no detection rules, so rules_payload is always empty."""
     payload = {"code": code, "version": version, "name": name, "degree_level": degree_level,
-               "manual_checklist": list(manual_checklist or []), "rules_payload": []}
+               "manual_checklist": list(manual_checklist or []), "rules_payload": [],
+               "agent_constraints": agent_constraints}
     canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     snapshot = SpecSnapshot(source_rule_set_id=source_rule_set_id, created_by=actor.id,
+                            constraints_confirmed_by=actor.id, constraints_confirmed_at=datetime.now(timezone.utc),
                             sha256=sha256(canonical.encode()).hexdigest(), **payload)
     db.add(snapshot)
     db.flush()
@@ -245,7 +270,7 @@ def get_snapshot(snapshot_id: UUID, actor: Actor, db: Database):
             raise HTTPException(403, "无权查看该规范快照")
     return {key: getattr(snapshot, key) for key in (
         "id", "source_rule_set_id", "code", "version", "name", "degree_level", "sha256",
-        "rules_payload", "manual_checklist", "created_at",
+        "rules_payload", "manual_checklist", "agent_constraints", "constraints_confirmed_at", "created_at",
     )}
 
 
@@ -272,7 +297,7 @@ def create_task(request: TaskCreate, actor: Actor, db: Database):
 
 
 @router.post("/tasks/{task_id}/publish")
-def publish_task(task_id: UUID, actor: Actor, db: Database):
+def publish_task(task_id: UUID, request: ConfirmedConstraints, actor: Actor, db: Database):
     require_role(actor, "secretary")
     task = get_task(db, task_id, lock=True)
     if task.status != "draft" or task.active_spec_snapshot_id is not None:
@@ -281,6 +306,7 @@ def publish_task(task_id: UUID, actor: Actor, db: Database):
     snapshot = freeze_snapshot(
         db, actor, source_rule_set_id=template.id, code=template.code, version=template.version, name=template.name,
         degree_level=template.degree_level, manual_checklist=template.manual_checklist,
+        agent_constraints=request.agent_constraints,
     )
     task.status, task.active_spec_snapshot_id = "published", snapshot.id
     task.published_at = datetime.now(timezone.utc)

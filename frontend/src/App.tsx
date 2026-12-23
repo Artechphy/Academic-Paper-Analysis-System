@@ -19,6 +19,7 @@ import { useRoleSession } from './hooks/useRoleSession';
 import { useWorkspaceData } from './hooks/useWorkspaceData';
 import { useWorkspaceRealtime } from './hooks/useWorkspaceRealtime';
 import type {
+  VersionUpload,
   Account,
   IssueAnchor,
   PaperTask,
@@ -53,6 +54,7 @@ export default function App() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [specDiffOpen, setSpecDiffOpen] = useState(false);
+  const [publishTask, setPublishTask] = useState<PaperTask | null>(null);
   const [upgradeTask, setUpgradeTask] = useState<PaperTask | null>(null);
   const [manageTask, setManageTask] = useState<PaperTask | null>(null);
   const [blindRoundsTask, setBlindRoundsTask] = useState<PaperTask | null>(null);
@@ -187,18 +189,11 @@ export default function App() {
     }
   }
 
-  async function handlePublishTask(taskId: string) {
-    setBusyTaskId(taskId);
-    try {
-      const updated = await apiV2.publishTask(taskId);
-      session.setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
-      session.refreshTodos();
-      notify('任务已发布并固化不可变规范快照');
-    } catch (err) {
-      notify(err instanceof ApiError ? err.message : '发布失败');
-    } finally {
-      setBusyTaskId(null);
-    }
+  function handleTaskPublished(updated: PaperTask) {
+    session.setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    setPublishTask(null);
+    session.refreshTodos();
+    notify('任务已发布，规范和约束说明已冻结');
   }
 
   function handleTodoAction(item: RoleTodoItem) {
@@ -217,19 +212,32 @@ export default function App() {
     setView(user?.role === 'student' ? 'student-tasks' : user?.role === 'mentor' ? 'mentor-classes' : 'secretary-tasks');
   }
 
-  async function handleUploadVersion(file?: File, note?: string, sourceId?: string) {
-    if (!ws.activeWorkspaceId || (!sourceId && !file) || uploading) return;
+  async function showAcceptedVersion(accepted: { version_id: string; version_no: number }, workspaceId: string) {
+    notify(`已受理 v${accepted.version_no}，正在后台解析`);
+    try {
+      handleWorkspaceUpdated(await apiV2.getWorkspace(workspaceId));
+      ws.setSelectedVersionId(accepted.version_id);
+    } catch {
+      notify(`v${accepted.version_no} 已上传成功，页面刷新失败，请手动刷新`);
+    }
+  }
+
+  /** Rejects when refused: the upload form shows the reason itself, and keeps what was typed. */
+  async function handleUploadVersion(upload: VersionUpload) {
+    if (!ws.activeWorkspaceId) return;
+    const accepted = await apiV2.uploadVersion(ws.activeWorkspaceId, upload);
+    setUploadOpen(false);
+    await showAcceptedVersion(accepted, ws.activeWorkspaceId);
+    session.refreshTodos();
+  }
+
+  async function handleReanalyze(sourceId: string) {
+    if (!ws.activeWorkspaceId || uploading) return;
     setUploading(true);
     try {
-      const accepted = sourceId
-        ? await apiV2.reanalyzeVersion(ws.activeWorkspaceId, sourceId)
-        : await apiV2.uploadVersion(ws.activeWorkspaceId, file!, note ?? '');
-      handleWorkspaceUpdated(await apiV2.getWorkspace(ws.activeWorkspaceId));
-        ws.setSelectedVersionId(accepted.version_id);
-      setUploadOpen(false);
-      notify(`已受理 v${accepted.version_no}，正在后台解析`);
+      await showAcceptedVersion(await apiV2.reanalyzeVersion(ws.activeWorkspaceId, sourceId), ws.activeWorkspaceId);
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : '上传失败');
+      notify(err instanceof ApiError ? err.message : '重新解析失败');
     } finally {
       setUploading(false);
     }
@@ -354,7 +362,7 @@ export default function App() {
               onNotify={notify}
               onSelectVersion={ws.setSelectedVersionId}
               onOpenUpload={() => setUploadOpen(true)}
-              onReanalyze={(id) => void handleUploadVersion(undefined, undefined, id)}
+              onReanalyze={(id) => void handleReanalyze(id)}
               reanalyzing={uploading}
               activeIssueId={ws.activeIssueId}
             />
@@ -395,8 +403,7 @@ export default function App() {
           {view === 'secretary-tasks' && (
             <SecretaryTasksView
               tasks={session.tasks}
-              busyTaskId={busyTaskId}
-              onPublishTask={handlePublishTask}
+              onPublishTask={setPublishTask}
               onOpenDashboard={(tid) => { setDashboardTaskId(tid); setView('secretary-dashboard'); }}
               onOpenSpecUpgrade={setUpgradeTask}
               onOpenTaskManage={setManageTask}
@@ -473,7 +480,6 @@ export default function App() {
         templates={session.templates}
         activeWorkspace={ws.activeWorkspace}
         selectedVersionId={ws.selectedVersionId}
-        uploading={uploading}
         joinOpen={joinOpen}
         onCloseJoin={() => setJoinOpen(false)}
         createClassOpen={createClassOpen}
@@ -493,6 +499,9 @@ export default function App() {
         onCloseSubmit={() => setSubmitOpen(false)}
         specDiffOpen={specDiffOpen}
         onCloseSpecDiff={() => setSpecDiffOpen(false)}
+        publishTask={publishTask}
+        onClosePublishTask={() => setPublishTask(null)}
+        onTaskPublished={handleTaskPublished}
         upgradeTask={upgradeTask}
         onCloseUpgradeTask={() => setUpgradeTask(null)}
         manageTask={manageTask}
@@ -512,7 +521,7 @@ export default function App() {
           if (cid === session.selectedClassId) session.setClassMembers(await apiV2.listClassMembers(cid));
         }}
         onTaskCreated={(created) => { session.setTasks((prev) => [created, ...prev]); setView('secretary-tasks'); }}
-        onUploadFileSubmit={(file, note) => handleUploadVersion(file, note)}
+        onUploadVersion={handleUploadVersion}
         onWorkspaceRefreshed={handleWorkspaceUpdated}
         onLoadWorkspaceDelivery={ws.loadWorkspaceDelivery}
       />

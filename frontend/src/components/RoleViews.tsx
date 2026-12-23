@@ -426,8 +426,7 @@ export function MentorClassesView({
 
 interface SecretaryTasksViewProps {
   tasks: PaperTask[];
-  busyTaskId: string | null;
-  onPublishTask: (taskId: string) => void;
+  onPublishTask: (task: PaperTask) => void;
   onInspectSnapshot: (snapshotId: string) => void;
   onOpenDashboard: (taskId: string) => void;
   onOpenSpecUpgrade: (task: PaperTask) => void;
@@ -437,7 +436,6 @@ interface SecretaryTasksViewProps {
 
 export function SecretaryTasksView({
   tasks,
-  busyTaskId,
   onPublishTask,
   onInspectSnapshot,
   onOpenDashboard,
@@ -519,11 +517,10 @@ export function SecretaryTasksView({
                       <button
                         type="button"
                         className="cta-primary"
-                        disabled={busyTaskId === task.id}
-                        onClick={() => onPublishTask(task.id)}
+                        onClick={() => onPublishTask(task)}
                       >
                         <Send size={12} strokeWidth={1.65} />
-                        <span>{busyTaskId === task.id ? '发布中…' : '发布并冻结快照'}</span>
+                        <span>发布任务…</span>
                       </button>
                     ) : (
                       <>
@@ -644,6 +641,10 @@ export function SnapshotInspectBody({ snapshot }: SnapshotInspectBodyProps) {
       <ul className="diff-list">
         {snapshot.manual_checklist.map((item) => <li key={item}>{item}</li>)}
       </ul>
+      <div className="prop-row">
+        <span className="prop-key">给 Agent 的约束说明</span>
+        <span className="prop-val constraints-text">{snapshot.agent_constraints || '发布时还没有这项要求'}</span>
+      </div>
     </>
   );
 }

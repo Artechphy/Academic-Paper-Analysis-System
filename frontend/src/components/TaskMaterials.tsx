@@ -118,6 +118,10 @@ function MaterialContent({ taskId, role, groups = [] }: Props) {
           <summary>{snapshot.name} · v{snapshot.version} · 提交前清单 {snapshot.manual_checklist.length} 项</summary>
           <p className="mono">快照 {snapshot.sha256.slice(0, 12)}</p>
           {snapshot.manual_checklist.map((item) => <p key={item}>{item}</p>)}
+          {snapshot.agent_constraints && <>
+            <h4>给 Agent 的约束说明</h4>
+            <p className="constraints-text">{snapshot.agent_constraints}</p>
+          </>}
         </details> : <p>发布后显示冻结规范。</p>}
         {!templates.length && <p>尚未上传模板。</p>}
         {templates.map((item, index) => (

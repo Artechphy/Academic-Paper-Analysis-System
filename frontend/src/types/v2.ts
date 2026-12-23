@@ -44,6 +44,7 @@ export interface SpecTemplate {
   is_default: boolean;
   is_active: boolean;
   manual_checklist: string[];
+  agent_constraints: string;
   created_at: string;
   updated_at: string;
 }
@@ -57,6 +58,7 @@ export interface SpecSnapshot {
   degree_level: string;
   sha256: string;
   manual_checklist: string[];
+  agent_constraints: string;
   created_at: string;
 }
 
@@ -87,7 +89,24 @@ export interface VersionSummary {
   analysis_status: 'pending' | 'running' | 'completed' | 'failed';
   parse_error: string | null;
   note: string | null;
+  /** Null for versions uploaded before students had to declare it. */
+  ai_assisted: boolean | null;
   created_at: string;
+}
+
+export interface OpinionResponse {
+  issue_id: string;
+  resolution: 'changed' | 'not_changed';
+  message: string;
+}
+
+export interface VersionUpload {
+  file: File;
+  note: string;
+  aiAssisted: boolean;
+  /** The opinions the page was showing. The upload is refused when they have changed since. */
+  expectedIssueIds: string[];
+  responses: OpinionResponse[];
 }
 
 export interface WorkspaceSummary {
@@ -261,7 +280,7 @@ export interface TaskMaterials {
     submission_policy: SubmissionPolicy;
     rubric_config: {id: string; label: string; weight: number}[];
   };
-  snapshot: Pick<SpecSnapshot, 'id' | 'name' | 'version' | 'sha256' | 'manual_checklist'> | null;
+  snapshot: Pick<SpecSnapshot, 'id' | 'name' | 'version' | 'sha256' | 'manual_checklist' | 'agent_constraints'> | null;
   templates: TaskMaterial[];
   advice: TaskMaterial[];
 }
@@ -287,6 +306,7 @@ export type CreateIssuePayload =
       category: string;
       title: string;
       body: string;
+      ai_assisted: boolean;
     }
   | {
       anchor_kind: 'pdf_bbox';
@@ -299,9 +319,10 @@ export type CreateIssuePayload =
       category: string;
       title: string;
       body: string;
+      ai_assisted: boolean;
     };
 
-export type IssueAction = 'comment' | 'request_review' | 'close' | 'reopen';
+export type IssueAction = 'comment' | 'request_review' | 'respond' | 'return' | 'close' | 'reopen';
 export type WorkspaceEventKind =
   | 'issue_created'
   | 'issue_event'
@@ -336,6 +357,7 @@ export interface WorkspaceIssue {
   title: string;
   body: string;
   category: string;
+  ai_assisted: boolean;
   anchor: IssueAnchor;
   events: {
     id: number;
@@ -343,6 +365,8 @@ export interface WorkspaceIssue {
     version_id: string;
     action: IssueAction | 'create';
     message: string;
+    resolution: OpinionResponse['resolution'] | null;
+    ai_assisted: boolean;
     author: string;
     role?: string;
     created_at: string;
@@ -467,6 +491,7 @@ export interface FinalReview {
   scores: Record<string, number>;
   weighted_score: number | null;
   comment: string;
+  ai_assisted: boolean;
   excerpts: ReviewExcerpt[];
   submitted_at: string | null;
   created_at?: string;
@@ -670,6 +695,13 @@ export interface SpecUpgradeDiff {
   new_version: string | null;
   checklist_added: string[];
   checklist_removed: string[];
+  constraints_added: string[];
+  constraints_removed: string[];
+}
+
+export interface ConfirmedConstraints {
+  agent_constraints: string;
+  constraints_confirmed: boolean;
 }
 
 export interface SpecUpgradeRecord {
@@ -862,6 +894,7 @@ export interface BlindReviewItem {
     scores: Record<string, number>;
     weighted_score: number | null;
     comment: string;
+    ai_assisted: boolean;
     excerpts: ReviewExcerpt[];
     submitted_at: string | null;
     updated_at: string | null;

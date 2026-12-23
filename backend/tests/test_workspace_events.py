@@ -120,7 +120,7 @@ def _create_pdf_bbox_issue(client, ctx, *, title="实时坐标批注"):
                 "bbox": {"x0": 0.12, "y0": 0.22, "x1": 0.84, "y1": 0.34},
                 "quads": [[0.12, 0.22, 0.84, 0.28], [0.12, 0.28, 0.72, 0.34]],
                 "excerpt": "实时批注测试摘录",
-                "category": "内容",
+                "ai_assisted": False, "category": "内容",
                 "title": title,
                 "body": "请核对本段图表与正文论述一致性。",
             },
@@ -249,6 +249,7 @@ def test_pg_notify_transactional_and_multiworker(s4_runtime, s4_pg, tmp_path):
                 ("issue_event", "close"),
                 ("issue_event", "reopen"),
                 ("version_uploaded", None),
+                ("issue_event", "respond"),
                 ("analysis_completed", None),
             ]
             for worker_label, sub in (("worker_a", sub_a), ("worker_b", sub_b)):

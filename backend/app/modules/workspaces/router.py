@@ -30,6 +30,7 @@ from app.db.session import get_db
 from app.modules.auth.router import Actor, Database, active_student_classes, current_user, require_role
 from app.modules.auth.guidance import applicable, assign_group, lock_student
 from app.modules.issues.anchor import normalize_pt_bbox, page_dimensions_pt
+from app.modules.issues.service import match_responses, parse_responses, record_responses
 from app.modules.tasks.router import get_task
 from app.modules.workspaces.analysis import DISPATCH_FAILURE, fail_analysis_dispatch, run_analysis
 from app.modules.workspaces.annotated_export import (
@@ -52,6 +53,9 @@ router = APIRouter(tags=["论文工作空间"])
 logger = logging.getLogger(__name__)
 
 
+MAX_FORM_BYTES = 2 * 1024 * 1024  # Everything in an upload besides the paper: the note and the answers to opinions.
+
+
 class _VersionUploadRoute(APIRoute):
     def get_route_handler(self):
         handle_upload = super().get_route_handler()
@@ -64,7 +68,7 @@ class _VersionUploadRoute(APIRoute):
                     size = int(content_length)
                 except ValueError as exc:
                     raise HTTPException(422, "Content-Length 无效") from exc
-                if not 0 <= size <= settings.s0_max_upload_bytes + 65536:
+                if not 0 <= size <= settings.s0_max_upload_bytes + MAX_FORM_BYTES:
                     raise HTTPException(422, "论文文件超出大小限制")
             return await handle_upload(request)
 
@@ -90,7 +94,7 @@ def _version_query():
 
 def _version_payload(version, paper):
     return {key: getattr(version, key) for key in (
-        "id", "version_no", "spec_snapshot_id", "analysis_status", "parse_error", "note", "created_at",
+        "id", "version_no", "spec_snapshot_id", "analysis_status", "parse_error", "note", "ai_assisted", "created_at",
     )} | {"file_name": paper.file_name, "file_ext": paper.file_ext}
 
 
@@ -177,18 +181,23 @@ def _remove_unreferenced_upload(sessions, storage_path):
 
 @upload_router.post("/workspaces/{workspace_id}/versions", status_code=202)
 def upload_version(workspace_id: UUID, request: Request, actor: Actor, db: Database,
-                   file: Annotated[UploadFile, File()], note: Annotated[str | None, Form(max_length=4000)] = None):
+                   file: Annotated[UploadFile, File()], ai_assisted: Annotated[bool, Form()],
+                   responses: Annotated[str | None, Form()] = None,
+                   expected_issue_ids: Annotated[str | None, Form()] = None,
+                   note: Annotated[str | None, Form(max_length=4000)] = None):
     require_role(actor, "student")
     _workspace(db, workspace_id, actor)
     try:
         name = upload_name(file.filename)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    answers = parse_responses(responses, expected_issue_ids)
     data = file.file.read(settings.s0_max_upload_bytes + 1)
-    return _create_version(workspace_id, request, actor, db, data, name, note)
+    return _create_version(workspace_id, request, actor, db, data, name, note, ai_assisted, answers)
 
 
-def _create_version(workspace_id, request, actor, db, data, name, note):
+def _create_version(workspace_id, request, actor, db, data, name, note, ai_assisted, answers=None):
+    """Store a new version. `answers` is None only when the same original is parsed again, which changes nothing."""
     if not data or len(data) > settings.s0_max_upload_bytes:
         raise HTTPException(422, "论文文件为空或超出大小限制")
     workspace = _workspace(db, workspace_id, actor, lock=True)
@@ -202,6 +211,7 @@ def _create_version(workspace_id, request, actor, db, data, name, note):
         raise HTTPException(422, "文件格式不符合任务的交付要求")
     if task.active_spec_snapshot_id is None:
         raise HTTPException(409, "任务尚无生效规范")
+    matched = match_responses(db, workspace.id, *answers) if answers is not None else []
     identity = uuid4()
     sessions = sessionmaker(bind=db.get_bind())
     paper = store_paper(data, name, version_id=identity)
@@ -212,7 +222,8 @@ def _create_version(workspace_id, request, actor, db, data, name, note):
         db.flush()
         version = PaperVersion(id=identity, workspace_id=workspace.id, version_no=workspace.latest_version_no,
                                paper_id=paper.id, spec_snapshot_id=task.active_spec_snapshot_id,
-                               analysis_status="pending", note=note, uploaded_by=actor.id)
+                               analysis_status="pending", note=note, ai_assisted=ai_assisted,
+                               uploaded_by=actor.id)
         db.add(version)
         db.flush()
         emit_workspace_event(
@@ -223,6 +234,7 @@ def _create_version(workspace_id, request, actor, db, data, name, note):
             version_id=version.id,
             actor_id=actor.id,
         )
+        record_responses(db, version, matched, actor=actor)
         response = {"version_id": identity, "version_no": version.version_no, "spec_snapshot_id": version.spec_snapshot_id,
                     "analysis_status": "pending"}
         db.commit()
@@ -342,7 +354,7 @@ def reanalyze_version(workspace_id: UUID, version_id: UUID, request: Request, ac
     if sha256(data).hexdigest() != paper.sha256:
         raise HTTPException(409, "原件校验未通过，请重新上传")
     return _create_version(workspace_id, request, actor, db, data, paper.file_name,
-                           f"使用 v{version.version_no} 原件重新解析")
+                           f"使用 v{version.version_no} 原件重新解析", version.ai_assisted)
 
 
 @contextmanager

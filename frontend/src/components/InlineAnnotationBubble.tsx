@@ -37,6 +37,7 @@ export function InlineAnnotationBubble({
   const [category, setCategory] = useState('内容');
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
+  const [aiAssisted, setAiAssisted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const bubbleRef = useRef<HTMLDivElement | null>(null);
@@ -87,6 +88,7 @@ export function InlineAnnotationBubble({
               category,
               title: cleanTitle,
               body: cleanBody,
+              ai_assisted: aiAssisted,
             }
           : {
               anchor_kind: 'paragraph' as const,
@@ -95,6 +97,7 @@ export function InlineAnnotationBubble({
               category,
               title: cleanTitle,
               body: cleanBody,
+              ai_assisted: aiAssisted,
             };
 
       const created = isStudent
@@ -204,6 +207,11 @@ export function InlineAnnotationBubble({
           onChange={(e) => setBody(e.target.value)}
           required
         />
+
+        <label className="checkbox-inline">
+          <input type="checkbox" checked={aiAssisted} onChange={(e) => setAiAssisted(e.target.checked)} />
+          <span>{isStudent ? '这个问题使用了 AI 辅助' : '这条意见使用了 AI 辅助'}</span>
+        </label>
 
         <div className="inline-bubble-actions">
           <span className="inline-bubble-hint">提交后自动渲染至批注版 PDF</span>

@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import func, select
 
 from app.db.models import (
@@ -53,6 +53,7 @@ class ReviewSubmitInput(RequestModel):
     comment: str = Field(min_length=1, max_length=10000)
     excerpts: list[ReviewExcerpt] = Field(default_factory=list, max_length=30)
     create_issue: bool = False
+    ai_assisted: StrictBool
 
     @field_validator("comment")
     @classmethod
@@ -88,6 +89,7 @@ def _review_payload(review: FinalReview, reviewer_name: str | None = None) -> di
         "weighted_score": float(review.weighted_score) if review.weighted_score is not None else None,
         "comment": review.comment,
         "excerpts": review.excerpts,
+        "ai_assisted": review.ai_assisted,
         "submitted_at": review.submitted_at,
         "created_at": review.created_at,
         "updated_at": review.updated_at,
@@ -429,6 +431,7 @@ def submit_final_review(submission_id: UUID, data: ReviewSubmitInput, actor: Act
             weighted_score=weighted,
             comment=data.comment,
             excerpts=excerpts,
+            ai_assisted=data.ai_assisted,
             submitted_at=ts,
         )
         db.add(review)
@@ -440,6 +443,7 @@ def submit_final_review(submission_id: UUID, data: ReviewSubmitInput, actor: Act
         review.weighted_score = weighted
         review.comment = data.comment
         review.excerpts = excerpts
+        review.ai_assisted = data.ai_assisted
         review.submitted_at = ts
         review.updated_at = ts
 
@@ -462,9 +466,10 @@ def submit_final_review(submission_id: UUID, data: ReviewSubmitInput, actor: Act
                 category="内容",
                 body=data.comment[:3000],
                 anchor=anchor,
+                ai_assisted=data.ai_assisted,
             )
             db.add(issue)
-            record_event(db, issue, version, "create", actor=actor)
+            record_event(db, issue, version, "create", actor=actor, ai_assisted=data.ai_assisted)
 
     db.flush()
     next_id = _next_pending_submission_id(db, actor.id, workspace.id, task.id)

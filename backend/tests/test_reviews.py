@@ -49,7 +49,8 @@ def test_formal_submission_snapshot(s4_runtime, tmp_path):
     initial = preview(c, space, student, v1)
     assert initial["open_issues"] == [] and initial["manual_open"] == 0 and initial["spec_changes"] is None
     _json(c.post(issues, headers=mentor, json=dict(version_id=v1["id"],
-          paragraph_index=v1["paragraphs"][0]["index"], category="逻辑", title="补充论证", body="请解释。")), 201)
+          paragraph_index=v1["paragraphs"][0]["index"], category="逻辑", title="补充论证", body="请解释。",
+          ai_assisted=False)), 201)
     confirm(c, space, student, initial, 409)
     plan = preview(c, space, student, v1)
     assert plan["manual_open"] == 1 and plan["file_name"] == "bad.docx"
@@ -156,7 +157,7 @@ def test_continuous_review_queue(s4_runtime, tmp_path):
     # Superseded submission #1 cannot be overwritten or submitted.
     _json(c.put(f"{API}/submissions/{sub1['id']}/review/draft", headers=mentor, json=draft_body), 409)
     _json(c.post(f"{API}/submissions/{sub1['id']}/review/submit", headers=mentor,
-                 json={"verdict": "approved", "scores": scores, "comment": "旧版提交"}), 409)
+                 json={"verdict": "approved", "ai_assisted": False, "scores": scores, "comment": "旧版提交"}), 409)
 
     updated_ctx = _json(c.get(f"{API}/review-queue/{sub1_v2['id']}", headers=mentor))
     assert updated_ctx["resubmitted_since_draft"] is True
@@ -165,14 +166,14 @@ def test_continuous_review_queue(s4_runtime, tmp_path):
 
     # Validation: missing comment or incomplete rubric scores are rejected.
     _json(c.post(f"{API}/submissions/{sub1_v2['id']}/review/submit", headers=mentor,
-                 json={"verdict": "approved", "scores": scores, "comment": "   "}), 422)
+                 json={"verdict": "approved", "ai_assisted": False, "scores": scores, "comment": "   "}), 422)
     _json(c.post(f"{API}/submissions/{sub1_v2['id']}/review/submit", headers=mentor,
-                 json={"verdict": "approved", "scores": {"topic": 90}, "comment": "评语"}), 422)
+                 json={"verdict": "approved", "ai_assisted": False, "scores": {"topic": 90}, "comment": "评语"}), 422)
 
     # Save & Next: submitting paper 1 returns next_pending_submission_id pointing to paper 2.
     res1 = _json(c.post(f"{API}/submissions/{sub1_v2['id']}/review/submit", headers=mentor, json={
         "verdict": "approved",
-        "scores": scores,
+        "ai_assisted": False, "scores": scores,
         "comment": "结构清晰，数据详实，同意通过。",
         "excerpts": draft_body["excerpts"],
     }))
@@ -196,7 +197,7 @@ def test_continuous_review_queue(s4_runtime, tmp_path):
         task.submission_policy = dict(task.submission_policy, allow_resubmit=False)
     res2 = _json(c.post(f"{API}/submissions/{sub2['id']}/review/submit", headers=mentor, json={
         "verdict": "revision_requested",
-        "scores": {"topic": 75, "method": 70, "experiment": 68, "writing": 72},
+        "ai_assisted": False, "scores": {"topic": 75, "method": 70, "experiment": 68, "writing": 72},
         "comment": "实验对照组缺失，请补充后重交。",
     }))
     assert res2["workspace_status"] == "revision_requested"
@@ -215,10 +216,10 @@ def test_continuous_review_queue(s4_runtime, tmp_path):
         other_id = db.execute(text("SELECT id FROM users WHERE username='mentor_other'")).scalar_one()
         ws2.reviewer_id = other_id
     _json(c.post(f"{API}/submissions/{sub2_v2['id']}/review/submit", headers=mentor, json={
-        "verdict": "approved", "scores": scores, "comment": "越权终评",
+        "verdict": "approved", "ai_assisted": False, "scores": scores, "comment": "越权终评",
     }), 403)
     res2_v2 = _json(c.post(f"{API}/submissions/{sub2_v2['id']}/review/submit", headers=other_mentor, json={
-        "verdict": "approved", "scores": scores, "comment": "独立评审通过。",
+        "verdict": "approved", "ai_assisted": False, "scores": scores, "comment": "独立评审通过。",
     }))
     assert res2_v2["workspace_status"] == "reviewed"
 
@@ -277,7 +278,7 @@ def test_secretary_realtime_export(s4_runtime, tmp_path):
 
     # Mentor submits final review -> dashboard updates in real time.
     _json(c.post(f"{API}/submissions/{sub1['id']}/review/submit", headers=mentor, json={
-        "verdict": "approved", "scores": scores, "comment": "论文逻辑完整，同意通过。",
+        "verdict": "approved", "ai_assisted": False, "scores": scores, "comment": "论文逻辑完整，同意通过。",
     }))
     after = _json(c.get(board_url, headers=sec))
     assert after["summary"]["review_progress"]["draft"] == 0

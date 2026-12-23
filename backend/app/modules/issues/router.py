@@ -3,7 +3,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 from sqlalchemy import select
 
 from app.db.models import Issue, IssueEvent, PaperVersion, User
@@ -39,10 +39,11 @@ class ManualIssue(Basis):
     category: Literal["内容", "方法", "逻辑", "其他"]
     title: str = Field(min_length=1, max_length=100)
     body: str = Field(min_length=1, max_length=3000)
+    ai_assisted: StrictBool
 
 
 class Action(Basis):
-    action: Literal["comment", "request_review", "close", "reopen"]
+    action: Literal["comment", "request_review", "close", "reopen", "return"]
     message: str = Field(default="", max_length=3000)
 
 
@@ -51,7 +52,7 @@ def _threads(db, workspace_id, issue_id=None):
     if issue_id:
         query = query.where(Issue.id == issue_id)
     threads = {i.id: {k: getattr(i, k) for k in (
-        "id", "source", "title", "body", "category", "status",
+        "id", "source", "title", "body", "category", "status", "ai_assisted",
     )} | {"anchor": public_anchor(i.anchor), "events": []} for i in db.scalars(query.order_by(Issue.created_at.desc(), Issue.id))}
     if threads:
         events = (select(IssueEvent, PaperVersion.version_no, User.display_name, User.role)
@@ -62,7 +63,8 @@ def _threads(db, workspace_id, issue_id=None):
             threads[e.issue_id]["events"].append({
                 "id": e.id, "version_no": number, "version_id": e.version_id,
                 "action": e.action, "message": e.message, "author": name or "系统", "role": role or "system",
-                "status": e.status, "created_at": e.created_at, "anchor": public_anchor(e.anchor),
+                "status": e.status, "resolution": e.resolution, "ai_assisted": e.ai_assisted,
+                "created_at": e.created_at, "anchor": public_anchor(e.anchor),
             })
     return list(threads.values())
 
@@ -116,9 +118,9 @@ def _create_manual_thread(workspace_id: UUID, data: ManualIssue, request: Reques
     if actor.role == "student":
         anchor = anchor | {"authored_by_role": "student"}
     issue = Issue(workspace_id=workspace_id, source="manual", status="open", title=data.title,
-                  category=data.category, body=data.body, anchor=anchor)
+                  category=data.category, body=data.body, anchor=anchor, ai_assisted=data.ai_assisted)
     db.add(issue)
-    record_event(db, issue, version, "create", actor=actor)
+    record_event(db, issue, version, "create", actor=actor, ai_assisted=data.ai_assisted)
     db.flush()
     emit_workspace_event(
         db,
@@ -164,6 +166,10 @@ def add_event(workspace_id: UUID, issue_id: UUID, data: Action, actor: Actor, db
                 or version.version_no <= origin.version_no):
             raise HTTPException(409, "请上传修改稿，选择最新有效版本后申请复核")
         issue.status = "awaiting_review"
+    elif action == "return" and issue.status == "awaiting_review":
+        if not data.message:
+            raise HTTPException(422, "请写明哪里还没改好")
+        issue.status = "open"
     elif action == "close" and issue.status != "closed":
         issue.status = "closed"
     elif action == "reopen" and issue.status == "closed":

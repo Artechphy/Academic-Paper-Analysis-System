@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { GitCompareArrows, Sparkles } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
+import { ConstraintsFields, SUGGESTED_CONSTRAINTS } from './AgentConstraints';
 import { ModalDialog } from './ModalDialog';
+import { MaterialButton } from './TaskMaterials';
 import type { PaperTask, SpecTemplate, SpecUpgradeDiff, SpecUpgradeRecord, SpecUpgradeResponse } from '../types/v2';
 
 function bumpVersion(current: string | null): string {
@@ -14,7 +16,8 @@ function bumpVersion(current: string | null): string {
 }
 
 export function DiffSummaryBlock({ diff, summaries = [] }: { diff: SpecUpgradeDiff; summaries?: string[] }) {
-  const unchanged = diff.checklist_added.length === 0 && diff.checklist_removed.length === 0;
+  const unchanged = [diff.checklist_added, diff.checklist_removed, diff.constraints_added, diff.constraints_removed]
+    .every((items) => items.length === 0);
   return (
     <div className="diff-block">
       <div className="diff-head mono">
@@ -30,7 +33,9 @@ export function DiffSummaryBlock({ diff, summaries = [] }: { diff: SpecUpgradeDi
       <ul className="diff-list">
         {diff.checklist_added.map((item) => <li key={`+${item}`}>清单新增：{item}</li>)}
         {diff.checklist_removed.map((item) => <li key={`-${item}`}>清单移除：{item}</li>)}
-        {unchanged && <li>提交前清单没有变化</li>}
+        {diff.constraints_added.map((item, idx) => <li key={`c+${idx}`}>给 Agent 的约束新增：{item}</li>)}
+        {diff.constraints_removed.map((item, idx) => <li key={`c-${idx}`}>给 Agent 的约束移除：{item}</li>)}
+        {unchanged && <li>提交前清单和给 Agent 的约束没有变化</li>}
       </ul>
     </div>
   );
@@ -59,6 +64,9 @@ export function SpecUpgradeDialog({
   const [summary, setSummary] = useState('');
   const [currentChecklist, setCurrentChecklist] = useState<string[] | null>(null);
   const [checklistText, setChecklistText] = useState('');
+  const [currentConstraints, setCurrentConstraints] = useState('');
+  const [constraints, setConstraints] = useState('');
+  const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<SpecUpgradeResponse | null>(null);
@@ -73,6 +81,7 @@ export function SpecUpgradeDialog({
     setSummary('');
     setTemplateId('');
     setCurrentChecklist(null);
+    setConfirmed(false);
     apiV2
       .getSpecSnapshot(snapshotId)
       .then((snap) => {
@@ -80,6 +89,8 @@ export function SpecUpgradeDialog({
         setVersion(bumpVersion(snap.version));
         setCurrentChecklist(snap.manual_checklist);
         setChecklistText(snap.manual_checklist.join('\n'));
+        setCurrentConstraints(snap.agent_constraints);
+        setConstraints(snap.agent_constraints || SUGGESTED_CONSTRAINTS);
       })
       .catch((err) => {
         if (active) setError(err instanceof ApiError ? err.message : '加载当前规范快照失败');
@@ -92,8 +103,11 @@ export function SpecUpgradeDialog({
 
   function handleSource(id: string) {
     setTemplateId(id);
-    const checklist = id ? templates.find((t) => t.id === id)?.manual_checklist : currentChecklist;
+    const template = templates.find((t) => t.id === id);
+    const checklist = id ? template?.manual_checklist : currentChecklist;
     setChecklistText((checklist ?? []).join('\n'));
+    setConstraints((id && template?.agent_constraints) || currentConstraints || SUGGESTED_CONSTRAINTS);
+    setConfirmed(false);
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -108,6 +122,8 @@ export function SpecUpgradeDialog({
         base: templateId ? 'template' : 'current_snapshot',
         source_rule_set_id: templateId || null,
         manual_checklist: checklistText.split('\n').map((line) => line.trim()).filter(Boolean),
+        agent_constraints: constraints.trim(),
+        constraints_confirmed: confirmed,
       });
       setResult(res);
       onUpgraded();
@@ -124,13 +140,20 @@ export function SpecUpgradeDialog({
       <div className="dialog-stack">
         <div className="info-banner">
           <span>
-            已正式提交的论文保留原来的规范。还没提交的学生会看到变更说明和清单差异，之后的提交以新规范为准。
+            已正式提交的论文保留原来的规范。还没提交的学生会看到变更说明，以及清单和约束说明的差异，之后的提交以新规范为准。
           </span>
         </div>
 
         {error && (
           <div className="inline-error" role="alert">
             {error}
+          </div>
+        )}
+
+        {!result && task && (
+          <div className="constraints-source">
+            <span>修改约束说明前，请先核对规范原文</span>
+            <MaterialButton taskId={task.id} role="secretary" />
           </div>
         )}
 
@@ -188,6 +211,14 @@ export function SpecUpgradeDialog({
               />
             </div>
 
+            <ConstraintsFields
+              id="spec-upgrade-constraints"
+              text={constraints}
+              confirmed={confirmed}
+              onText={(value) => { setConstraints(value); setConfirmed(false); }}
+              onConfirmed={setConfirmed}
+            />
+
             <div className="dialog-actions">
               <button type="button" className="btn-subtle" onClick={onClose}>
                 取消
@@ -195,7 +226,7 @@ export function SpecUpgradeDialog({
               <button
                 type="submit"
                 className="cta-primary"
-                disabled={submitting || currentChecklist === null || !summary.trim()}
+                disabled={submitting || currentChecklist === null || !summary.trim() || !constraints.trim() || !confirmed}
               >
                 <Sparkles size={13} strokeWidth={1.65} />
                 <span>{submitting ? '发布中…' : '确认发布新规范快照'}</span>

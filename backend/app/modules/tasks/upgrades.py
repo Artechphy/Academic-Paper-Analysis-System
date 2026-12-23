@@ -8,13 +8,15 @@ from pydantic import Field, field_validator
 from sqlalchemy import select
 
 from app.db.models import SpecSnapshot, TaskAuditLog, TaskSpecUpgrade, User
-from app.modules.auth.router import Actor, Database, RequestModel, require_role
-from app.modules.tasks.router import _access_context, _task_visible, _template, freeze_snapshot, get_task
+from app.modules.auth.router import Actor, Database, require_role
+from app.modules.tasks.router import (
+    ConfirmedConstraints, _access_context, _task_visible, _template, freeze_snapshot, get_task,
+)
 
 router = APIRouter(tags=["规范升版"])
 
 
-class SpecUpgradeRequest(RequestModel):
+class SpecUpgradeRequest(ConfirmedConstraints):
     version: str = Field(min_length=1, max_length=32)
     summary: str = Field(min_length=1, max_length=2000)
     base: Literal["current_snapshot", "template"] = "current_snapshot"
@@ -34,11 +36,14 @@ class SpecUpgradeRequest(RequestModel):
 
 def compute_spec_diff(previous: SpecSnapshot, new: SpecSnapshot) -> dict:
     old, current = previous.manual_checklist or [], new.manual_checklist or []
+    old_lines, lines = previous.agent_constraints.splitlines(), new.agent_constraints.splitlines()
     return {
         "previous_version": previous.version,
         "new_version": new.version,
         "checklist_added": [item for item in current if item not in old],
         "checklist_removed": [item for item in old if item not in current],
+        "constraints_added": [line for line in lines if line.strip() and line not in old_lines],
+        "constraints_removed": [line for line in old_lines if line.strip() and line not in lines],
     }
 
 
@@ -52,6 +57,7 @@ def _snapshot_summary(snap: SpecSnapshot) -> dict:
         "degree_level": snap.degree_level,
         "sha256": snap.sha256,
         "manual_checklist": snap.manual_checklist,
+        "agent_constraints": snap.agent_constraints,
         "created_at": snap.created_at,
     }
 
@@ -65,10 +71,11 @@ def _upgrade_payload(record: TaskSpecUpgrade, prev_ver: str | None, new_ver: str
         "new_snapshot_id": record.new_snapshot_id,
         "new_version": new_ver,
         "summary": record.summary,
-        # Upgrades recorded before detection was removed also list rule changes. Only the checklist is reported.
+        # Upgrades recorded before detection was removed also list rule changes. Those are not reported.
         "diff": {
             "previous_version": prev_ver, "new_version": new_ver,
-            **{key: record.diff_payload.get(key, []) for key in ("checklist_added", "checklist_removed")},
+            **{key: record.diff_payload.get(key, []) for key in (
+                "checklist_added", "checklist_removed", "constraints_added", "constraints_removed")},
         },
         "upgraded_by": record.upgraded_by,
         "upgraded_by_name": actor_name,
@@ -105,7 +112,7 @@ def upgrade_task_spec(task_id: UUID, request: SpecUpgradeRequest, actor: Actor, 
 
     new_snapshot = freeze_snapshot(
         db, actor, source_rule_set_id=source_rule_set_id, code=code, version=request.version, name=name,
-        degree_level=degree_level, manual_checklist=checklist,
+        degree_level=degree_level, manual_checklist=checklist, agent_constraints=request.agent_constraints,
     )
     diff = compute_spec_diff(previous, new_snapshot)
 

@@ -15,7 +15,7 @@ updated_at: "2026-12-23"
 >
 > 2026-12-21 用户同意 pdf-parser-echarts-and-edge-cases、polyglot-worm-and-nul-lossless 改用合成样本，因为旧样本已归档，现有北大论文没有对应内容。这两行不再是真实论文的证据；原 9 份旧样本的回归要求一并去掉，真实论文由 golden matrix 测试覆盖，该项目前仍失败。
 
-> 2026-12-23 随 [ADR-009@v1](DESIGN.md#adr-009-v1) 的格式修订，调整 student-package-word-comments、student-package-isolation、import-version-and-locate、agent-exchange-migration 四行判据，新增 import-reply-to-issue 一行。
+> 2026-12-23 随 [ADR-009@v1](DESIGN.md#adr-009-v1) 的格式修订，调整 student-package-word-comments、student-package-isolation、import-version-and-locate、agent-exchange-migration 四行判据，新增 import-reply-to-issue、mentor-return-to-student 两行；ai-assisted-and-fixed-notice 补上手写意见的声明。
 
 ## 固定分母
 
@@ -71,6 +71,7 @@ updated_at: "2026-12-23"
 | REQ-015@v1 | API-015@v1 | import-version-and-locate | 导入文件的版本号或原件摘要与上传位置不符时整体返回 409 且不写入；摘录在原文中只出现一处即定位成功，不要求填序号；出现多处时用序号或页码区分，仍不能确定或找不到的标为未定位，未补位置即通过返回 422；定位成功的保存导入的摘录；标题、正文、摘录超长返回 422；超过 200 条返回 422，超过 1 MiB 返回 413；非导入者审核返回 403 | 导入表与草稿表实库查询、接口错误矩阵 | 有效 |
 | REQ-015@v1 | API-015@v1 | import-reply-to-issue | 导入对已有意见的回复，通过前学生侧全部读口看不到；通过后原意见下增加一条标明 AI 辅助的导师评论，意见状态与意见总数不变；编号不属于本工作空间或不是人工意见时整体返回 422 且不写入 | 意见表与事件表前后比对、学生侧读口核验、接口错误矩阵 | 有效 |
 | REQ-016@v1 | PR-12@v1 | response-atomic-with-version | 上传期间导师关闭或新增一条意见，版本与处理说明都不写入并返回 409；正常上传时版本与全部回应事件在同一事务写入，事务提交后才发出实时事件 | 并发注入用例、版本表与事件表对照、SSE 回滚探针 | 有效 |
+| REQ-016@v1 | API-016@v1 | mentor-return-to-student | 导师写明原因把待复核的意见退回，意见转为待处理并回到学生待办，下一版仍须回应；没写原因返回 422，意见不是待复核返回 409，学生退回返回 403 | 意见状态与事件表独立查询、学生待办核对、接口错误矩阵 | 有效 |
 | REQ-016@v1 | API-016@v1 | response-coverage | 处理说明须恰好覆盖全部未关闭的导师意见，漏项、多项或重复返回 422；学生提问不要求回应；「已改」的意见转为待复核，「未改」的状态不变；上传后处理说明不可修改 | 意见状态与事件表独立查询、接口错误矩阵 | 有效 |
-| BR-003@v1 | PR-12@v1 | ai-assisted-and-fixed-notice | 正式意见、处理说明、版本与终评都记录确认人和 AI 辅助标记，导入后通过的意见自动为真，旧版本为空表示未声明；缺少声明时上传与终评提交返回 422；每份指引开头与每个确认页显示固定提示且不可关闭；平台没有一键生成终评的入口 | 实库字段查询、接口错误矩阵与 Playwright 页面检查 | 有效 |
+| BR-003@v1 | PR-12@v1 | ai-assisted-and-fixed-notice | 正式意见、处理说明、版本与终评都记录确认人和 AI 辅助标记，导入后通过的意见自动为真，旧版本为空表示未声明；缺少声明时上传、手写意见、提问与终评提交返回 422；每份指引开头与每个确认页显示固定提示且不可关闭；平台没有一键生成终评的入口 | 实库字段查询、接口错误矩阵与 Playwright 页面检查 | 有效 |
 | REQ-015@v1 | DB-009@v1 | agent-exchange-migration | `0016_detection_optional ↔ 0017_agent_exchange` 迁移往返；草稿表满足「通过当且仅当已生成正式意见或回复，二者只有其一」；存在导入记录、回应事件或已确认的约束说明时拒绝降级 | Alembic 往返迁移实库验证与约束负向用例 | 有效 |

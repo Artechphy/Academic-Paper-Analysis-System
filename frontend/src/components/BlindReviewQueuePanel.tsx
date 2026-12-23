@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CheckCircle2, Download, Save, ShieldCheck, ShieldOff } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
+import { AiDeclaration, AiMark, FixedNotice } from './Declarations';
 import type { BlindReviewItem, BlindReviewQueueResponse, FinalVerdict } from '../types/v2';
 
 const BLIND_STORAGE_KEY = 'paper_platform_v2_blind_assignment_id';
@@ -38,6 +39,7 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
   const [verdict, setVerdict] = useState<FinalVerdict>('approved');
   const [scores, setScores] = useState<Record<string, string>>({});
   const [comment, setComment] = useState('');
+  const [aiAssisted, setAiAssisted] = useState<boolean | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -107,6 +109,7 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
         }
         setScores(nextScores);
         setComment(item.review?.comment ?? '');
+        setAiAssisted(null);
         setDraftSavedAt(item.review?.updated_at ?? null);
         setDirty(false);
         hydratedId.current = item.assignment_id;
@@ -205,12 +208,17 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
       onNotify('请填写盲审终评意见');
       return;
     }
+    if (aiAssisted === null) {
+      onNotify('请声明这份评语是否使用了 AI');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await apiV2.submitBlindReview(detail.assignment_id, {
         verdict,
         scores: finalScores,
         comment: comment.trim(),
+        ai_assisted: aiAssisted,
         excerpts: [],
       });
       setDirty(false);
@@ -473,12 +481,25 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
                 />
               </div>
 
+              {!isReadOnly && (
+                <>
+                  <AiDeclaration
+                    name="blind-review-ai"
+                    question="这份评语是否使用了 AI？"
+                    value={aiAssisted}
+                    onChange={setAiAssisted}
+                  />
+                  <FixedNotice />
+                </>
+              )}
+
               {isReadOnly ? (
                 <div className="info-banner" role="status">
                   <CheckCircle2 size={14} strokeWidth={1.65} />
                   <span>
                     本盲审终评已固化提交（{detail.review?.weighted_score ?? '-'} 分），不可修改。
                   </span>
+                  <AiMark show={detail.review?.ai_assisted} />
                 </div>
               ) : (
                 <div className="dialog-actions">

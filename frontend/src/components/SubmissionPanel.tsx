@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileCheck2, Send, ShieldCheck } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
+import { AiMark, FixedNotice } from './Declarations';
 import { ISSUE_STATUS_LABEL } from './IssuePanel';
 import { ModalDialog } from './ModalDialog';
 import { DiffSummaryBlock } from './SpecUpgradeDialog';
@@ -202,6 +203,7 @@ export function FormalSubmitDialog({
               </div>
             )}
 
+            <FixedNotice />
             <div className="dialog-actions">
               <button type="button" className="btn-subtle" onClick={onClose}>
                 取消
@@ -334,7 +336,7 @@ export function SubmissionHistorySection({
                       <span className="mono">{new Date(rev.submitted_at).toLocaleString()}</span>
                     )}
                   </div>
-                  <p className="review-result-comment">{rev.comment}</p>
+                  <p className="review-result-comment">{rev.comment} <AiMark show={rev.ai_assisted} /></p>
                 </div>
               ) : (
                 <div className="submission-pending-note">

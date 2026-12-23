@@ -28,6 +28,7 @@ from app.db.session import get_db
 from app.main import app
 from app.modules.auth import security
 from app.modules.auth.security import hash_password, issue_token
+from app.modules.workspaces.router import MAX_FORM_BYTES
 from app.services.paper_service import store_paper
 from tests.conftest import _install_sqlite_schema
 from tests.fixtures_generator import make_pku_docx, make_pku_pdf
@@ -101,17 +102,37 @@ def _task(client, secretary, *, targets=(), source=None):
     }), 201)
 
 
+CONSTRAINTS = {"agent_constraints": "只改文字，不改样式。\n不编造数字。", "constraints_confirmed": True}
+
+
+def forget_constraints(connection):
+    """Confirmed constraints block a downgrade below 0017. Tests of older revisions drop them first."""
+    connection.execute(text("ALTER TABLE spec_snapshots DISABLE TRIGGER s0_spec_snapshots_immutable"))
+    connection.execute(text("UPDATE spec_snapshots SET agent_constraints='', constraints_confirmed_by=NULL, "
+                            "constraints_confirmed_at=NULL"))
+    connection.execute(text("ALTER TABLE spec_snapshots ENABLE TRIGGER s0_spec_snapshots_immutable"))
+
+
 def _publish(client, secretary, task):
-    return _json(client.post(f"{API}/tasks/{task['id']}/publish", headers=secretary))
+    return _json(client.post(f"{API}/tasks/{task['id']}/publish", headers=secretary, json=CONSTRAINTS))
 
 
 def _claim(client, student, task):
     return client.post(f"{API}/tasks/{task['id']}/claim", headers=student)
 
 
-def _upload(client, student, workspace, name, data, status=202):
-    return _json(client.post(f"{API}/workspaces/{workspace['id']}/versions", headers=student,
-                             files={"file": (name, data)}, data={"note": "V2 原稿"}), status)
+def _answers(client, student, workspace, resolution="not_changed"):
+    """Upload fields that answer every unclosed opinion raised by a mentor."""
+    listed = client.get(f"{API}/workspaces/{workspace['id']}/issues", headers=student)
+    codes = [f"M-{issue['id']}" for issue in (listed.json() if listed.status_code == 200 else [])
+             if issue["status"] != "closed" and issue["events"][0]["role"] == "mentor"]
+    return {"ai_assisted": "false", "expected_issue_ids": json.dumps(codes),
+            "responses": json.dumps([{"issue_id": code, "resolution": resolution, "message": "见正文。"} for code in codes])}
+
+
+def _upload(client, student, workspace, name, data, status=202, **fields):
+    return _json(client.post(f"{API}/workspaces/{workspace['id']}/versions", headers=student, files={"file": (name, data)},
+                             data={"note": "V2 原稿"} | _answers(client, student, workspace) | fields), status)
 
 
 def _analysis(client, student, workspace, uploaded):
@@ -146,7 +167,8 @@ def test_snapshot_immutable_and_generic_templates(s0_client, s0_db):
     url = f"{API}/spec-snapshots/{task['active_spec_snapshot_id']}"
     initial = _json(client.get(url, headers=secretary))
     assert initial["rules_payload"] == []
-    payload = {key: initial[key] for key in ("code", "version", "name", "degree_level", "manual_checklist", "rules_payload")}
+    payload = {key: initial[key] for key in ("code", "version", "name", "degree_level", "manual_checklist", "rules_payload",
+                                           "agent_constraints")}
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     assert initial["sha256"] == sha256(canonical).hexdigest()
     with s0_db.begin() as db:
@@ -202,8 +224,8 @@ def test_task_publish_and_discover(s0_client):
     client = s0_client
     secretary, mentor, _, zhang, _, li, _, targeted, public = _actors_and_tasks(client)
     draft = _task(client, secretary)
-    _json(client.post(f"{API}/tasks/{draft['id']}/publish", headers=mentor), 403)
-    _json(client.post(f"{API}/tasks/{public['id']}/publish", headers=secretary), 409)
+    _json(client.post(f"{API}/tasks/{draft['id']}/publish", headers=mentor, json=CONSTRAINTS), 403)
+    _json(client.post(f"{API}/tasks/{public['id']}/publish", headers=secretary, json=CONSTRAINTS), 409)
     for headers, visible in ((zhang, {targeted["id"], public["id"]}), (li, {public["id"]})):
         assert {task["id"] for task in _json(client.get(f"{API}/tasks", headers=headers))} == visible
     _json(client.get(f"{API}/tasks/{targeted['id']}", headers=li), 403)
@@ -358,6 +380,11 @@ def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_clien
     assert _analysis(s0_client, student, workspace, uploaded)["analysis_status"] == "completed"
 
     config = Config(BACKEND_DIR / "alembic.ini")
+    with pytest.raises(DBAPIError, match="Cannot downgrade 0017"), db_engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.downgrade(config, "0016_detection_optional")
+    with db_engine.begin() as conn:
+        forget_constraints(conn)
     with pytest.raises(DBAPIError, match="Cannot downgrade S0: platform data exists"), db_engine.begin() as conn:
         config.attributes["connection"] = conn
         command.downgrade(config, "0003_spacing_rule_severity")
@@ -448,7 +475,7 @@ def test_s0_06_upload_preflight_and_transaction_cleanup(s0_client, s0_db, tmp_pa
 
     _json(s0_client.post(f"{workspace_url}/versions", content=fail_if_read(), headers=student | {
         "Content-Type": "multipart/form-data; boundary=not-read",
-        "Content-Length": str(settings.s0_max_upload_bytes + 65537),
+        "Content-Length": str(settings.s0_max_upload_bytes + MAX_FORM_BYTES + 1),
     }), 422)
 
     with s0_db.begin() as db:

@@ -116,7 +116,7 @@ def test_manual_issue_parallel(s4_runtime, tmp_path):
     assert _json(c.get(url, headers=mentor)) == []
     payload = dict(version_id=first["id"],
                    paragraph_index=first["paragraphs"][0]["index"],
-                   category="方法", title="补充依据", body="请说明样本选择。")
+                   category="方法", title="补充依据", body="请说明样本选择。", ai_assisted=False)
     _json(c.post(url, headers=student, json=payload), 403)
     _json(c.post(url, headers=mentor, json=payload | {"paragraph_index": 99999}), 422)
     _json(c.post(url, headers=mentor, json=payload | {"run_id": first["id"]}), 422)
@@ -138,12 +138,14 @@ def test_manual_issue_parallel(s4_runtime, tmp_path):
     event(student, "request_review", 409)
     current = upload()
     pending = next(i for i in _json(c.get(url, headers=student)) if i["id"] == issue["id"])
-    assert pending["status"] == "awaiting_review" and pending["events"][-1]["version_no"] == 2
+    assert pending["status"] == "awaiting_review"
+    assert [e["version_no"] for e in pending["events"] if e["action"] == "request_review"] == [2]
     assert event(mentor, "close", message="复核通过")["status"] == "closed"
     event(student, "reopen", 403)
     reopened = event(mentor, "reopen")
     assert reopened["status"] == "open"
-    assert [e["action"] for e in reopened["events"]] == ["create", "comment", "request_review", "close", "reopen"]
+    assert [e["action"] for e in reopened["events"]] == [
+        "create", "comment", "respond", "request_review", "respond", "close", "reopen"]
     assert reopened in _json(c.get(url, headers=student))
 
 
@@ -170,7 +172,7 @@ def test_issue_events_are_immutable(s4_runtime, tmp_path):
     c, sessions, _ = s4_runtime
     url, workspace, mentor, student, *_ = _discussion(c)
     version = _analysis(c, student, workspace, _upload(c, student, workspace, "one.docx", make_pku_docx(tmp_path).read_bytes()))
-    _json(c.post(url, headers=mentor, json={"version_id": version["id"], "paragraph_index": 0, "category": "方法",
+    _json(c.post(url, headers=mentor, json={"version_id": version["id"], "paragraph_index": 0, "ai_assisted": False, "category": "方法",
                                             "title": "补充依据", "body": "请说明样本选择。"}), 201)
     for sql in ("DELETE FROM issue_events", "UPDATE issue_events SET message='edited'"):
         with pytest.raises(DBAPIError, match="immutable"), sessions.begin() as db:

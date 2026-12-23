@@ -241,7 +241,7 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                     headers=b1_headers,
                     json={
                         "verdict": "approved",
-                        "scores": {"topic": 90, "method": 90, "experiment": 90, "writing": 90},
+                        "ai_assisted": False, "scores": {"topic": 90, "method": 90, "experiment": 90, "writing": 90},
                         "comment": "逻辑严密，通过。",
                         "excerpts": [],
                     },
@@ -261,7 +261,7 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                     headers=b2_headers,
                     json={
                         "verdict": "approved",
-                        "scores": {"topic": 80, "method": 90, "experiment": 80, "writing": 90},
+                        "ai_assisted": False, "scores": {"topic": 80, "method": 90, "experiment": 80, "writing": 90},
                         "comment": "结构清晰，同意通过。",
                         "excerpts": [],
                     },
@@ -289,7 +289,7 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                     headers=b1_headers,
                     json={
                         "verdict": "approved",
-                        "scores": _default_scores_for_rubric(custom_rubric, 92),
+                        "ai_assisted": False, "scores": _default_scores_for_rubric(custom_rubric, 92),
                         "comment": "实验充分，建议通过。",
                         "excerpts": [],
                     },
@@ -301,7 +301,7 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                     headers=b2_headers,
                     json={
                         "verdict": "revision_requested",
-                        "scores": _default_scores_for_rubric(custom_rubric, 70),
+                        "ai_assisted": False, "scores": _default_scores_for_rubric(custom_rubric, 70),
                         "comment": "论证仍有缺口，建议退回修改。",
                         "excerpts": [],
                     },
@@ -394,7 +394,7 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                     headers=arb_headers,
                     json={
                         "verdict": "approved",
-                        "scores": _default_scores_for_rubric(custom_rubric, 86),
+                        "ai_assisted": False, "scores": _default_scores_for_rubric(custom_rubric, 86),
                         "comment": "综合复核实验数据与论述，仲裁结论为通过。",
                         "excerpts": [],
                     },
@@ -482,7 +482,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
             headers=b1_headers,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 95, "method": 95, "experiment": 95, "writing": 95},
+                "ai_assisted": False, "scores": {"topic": 95, "method": 95, "experiment": 95, "writing": 95},
                 "comment": "=CMD|' /C calc'!A0 创新突出",
                 "excerpts": [],
             },
@@ -494,7 +494,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
             headers=b2_headers,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 75, "method": 75, "experiment": 75, "writing": 75},
+                "ai_assisted": False, "scores": {"topic": 75, "method": 75, "experiment": 75, "writing": 75},
                 "comment": "基本合格但论述偏弱",
                 "excerpts": [],
             },
@@ -510,7 +510,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
             headers=b1_headers,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 85, "method": 85, "experiment": 85, "writing": 85},
+                "ai_assisted": False, "scores": {"topic": 85, "method": 85, "experiment": 85, "writing": 85},
                 "comment": "符合要求",
                 "excerpts": [],
             },
@@ -522,7 +522,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
             headers=b2_headers,
             json={
                 "verdict": "rejected",
-                "scores": {"topic": 55, "method": 55, "experiment": 55, "writing": 55},
+                "ai_assisted": False, "scores": {"topic": 55, "method": 55, "experiment": 55, "writing": 55},
                 "comment": "实验方法存在严重错误",
                 "excerpts": [],
             },
@@ -552,7 +552,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
             headers=arb_headers,
             json={
                 "verdict": "revision_requested",
-                "scores": {"topic": 72, "method": 70, "experiment": 68, "writing": 75},
+                "ai_assisted": False, "scores": {"topic": 72, "method": 70, "experiment": 68, "writing": 75},
                 "comment": "仲裁退回修改实验章节",
                 "excerpts": [],
             },

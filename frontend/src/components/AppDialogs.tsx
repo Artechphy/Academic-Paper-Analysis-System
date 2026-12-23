@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react';
-import { Upload } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
 import { BlindRoundsDialog } from './BlindRoundsDialog';
 import { ModalDialog } from './ModalDialog';
@@ -7,6 +6,8 @@ import { CreateTaskForm, SnapshotInspectBody } from './RoleViews';
 import { SpecDiffDialog, SpecUpgradeDialog } from './SpecUpgradeDialog';
 import { FormalSubmitDialog } from './SubmissionPanel';
 import { TaskManageDialog } from './TaskLifecycleDialogs';
+import { PublishTaskDialog } from './AgentConstraints';
+import { UploadVersionDialog } from './UploadVersionDialog';
 import type {
   Account,
   ClassGroup,
@@ -14,6 +15,7 @@ import type {
   PaperTask,
   SpecSnapshot,
   SpecTemplate,
+  VersionUpload,
   WorkspaceSummary,
 } from '../types/v2';
 
@@ -23,7 +25,6 @@ interface AppDialogsProps {
   templates: SpecTemplate[];
   activeWorkspace: WorkspaceSummary | null;
   selectedVersionId: string | null;
-  uploading: boolean;
 
   joinOpen: boolean;
   onCloseJoin: () => void;
@@ -44,6 +45,9 @@ interface AppDialogsProps {
   onCloseSubmit: () => void;
   specDiffOpen: boolean;
   onCloseSpecDiff: () => void;
+  publishTask: PaperTask | null;
+  onClosePublishTask: () => void;
+  onTaskPublished: (updated: PaperTask) => void;
   upgradeTask: PaperTask | null;
   onCloseUpgradeTask: () => void;
   manageTask: PaperTask | null;
@@ -61,7 +65,7 @@ interface AppDialogsProps {
   onClassCreated: (classId: string) => void;
   onMembersImported: (classId: string) => Promise<void>;
   onTaskCreated: (created: PaperTask) => void;
-  onUploadFileSubmit: (file: File, note: string) => Promise<void>;
+  onUploadVersion: (upload: VersionUpload) => Promise<void>;
   onWorkspaceRefreshed: (updated: WorkspaceSummary) => void;
   onLoadWorkspaceDelivery: (workspaceId: string) => void;
 }
@@ -72,7 +76,6 @@ export function AppDialogs({
   templates,
   activeWorkspace,
   selectedVersionId,
-  uploading,
   joinOpen,
   onCloseJoin,
   createClassOpen,
@@ -92,6 +95,9 @@ export function AppDialogs({
   onCloseSubmit,
   specDiffOpen,
   onCloseSpecDiff,
+  publishTask,
+  onClosePublishTask,
+  onTaskPublished,
   upgradeTask,
   onCloseUpgradeTask,
   manageTask,
@@ -108,7 +114,7 @@ export function AppDialogs({
   onClassCreated,
   onMembersImported,
   onTaskCreated,
-  onUploadFileSubmit,
+  onUploadVersion,
   onWorkspaceRefreshed,
   onLoadWorkspaceDelivery,
 }: AppDialogsProps) {
@@ -119,8 +125,6 @@ export function AppDialogs({
   const [cloneCode, setCloneCode] = useState('');
   const [cloneName, setCloneName] = useState('');
   const [cloneDegree, setCloneDegree] = useState<DegreeLevel>('bachelor');
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [uploadNote, setUploadNote] = useState('');
 
   async function handleJoinClass(e: FormEvent) {
     e.preventDefault();
@@ -197,14 +201,6 @@ export function AppDialogs({
     } catch (err) {
       onNotify(err instanceof ApiError ? err.message : '创建模板失败');
     }
-  }
-
-  async function handleUploadSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!uploadFile) return;
-    await onUploadFileSubmit(uploadFile, uploadNote);
-    setUploadFile(null);
-    setUploadNote('');
   }
 
   return (
@@ -356,41 +352,14 @@ export function AppDialogs({
         </div>
       </ModalDialog>
 
-      <ModalDialog open={uploadOpen} title="上传新论文版本" onClose={onCloseUpload}>
-        <form onSubmit={handleUploadSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="info-banner" role="note">
-            <span>草稿推荐上传 .docx，平台会生成排版预览；终稿与盲审按任务要求的格式提交。</span>
-          </div>
-          <div className="form-field">
-            <label htmlFor="paper-file-input">选择论文原件（.docx 或 .pdf）</label>
-            <input
-              id="paper-file-input"
-              type="file"
-              accept=".docx,.pdf"
-              className="form-input"
-              onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
-              required
-            />
-          </div>
-          <div className="form-field">
-            <label htmlFor="paper-note-input">版本说明（可选）</label>
-            <input
-              id="paper-note-input"
-              className="form-input"
-              placeholder="例如：修订第三章图题与参考文献编号"
-              value={uploadNote}
-              onChange={(e) => setUploadNote(e.target.value)}
-            />
-          </div>
-          <div className="dialog-actions">
-            <button type="button" className="btn-subtle" onClick={onCloseUpload}>取消</button>
-            <button type="submit" className="cta-primary" disabled={uploading || !uploadFile}>
-              <Upload size={13} strokeWidth={1.65} />
-              <span>{uploading ? '上传中…' : '上传新版本'}</span>
-            </button>
-          </div>
-        </form>
-      </ModalDialog>
+      {activeWorkspace && (
+        <UploadVersionDialog
+          open={uploadOpen}
+          workspaceId={activeWorkspace.id}
+          onClose={onCloseUpload}
+          onUpload={onUploadVersion}
+        />
+      )}
 
       <BlindRoundsDialog
         task={blindRoundsTask}
@@ -432,6 +401,12 @@ export function AppDialogs({
 
       {user.role === 'secretary' && (
         <>
+          <PublishTaskDialog
+            task={publishTask}
+            templates={templates}
+            onClose={onClosePublishTask}
+            onPublished={onTaskPublished}
+          />
           <SpecUpgradeDialog
             open={upgradeTask !== null}
             task={upgradeTask}

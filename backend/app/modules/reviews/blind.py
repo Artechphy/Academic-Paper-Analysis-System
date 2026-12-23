@@ -339,6 +339,7 @@ def _sanitized_review_dto(review: FinalReview | None) -> dict[str, Any] | None:
         "weighted_score": float(review.weighted_score) if review.weighted_score is not None else None,
         "comment": review.comment,
         "excerpts": review.excerpts or [],
+        "ai_assisted": review.ai_assisted,
         "submitted_at": review.submitted_at.isoformat() if review.submitted_at else None,
         "updated_at": review.updated_at.isoformat() if review.updated_at else None,
     }

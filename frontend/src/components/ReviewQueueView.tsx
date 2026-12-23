@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
 import { BlindReviewQueuePanel } from './BlindReviewQueuePanel';
+import { AiDeclaration, AiMark, FixedNotice } from './Declarations';
 import type {
   FinalVerdict,
   ReviewExcerpt,
@@ -71,6 +72,7 @@ export function ReviewQueueView({
   const [comment, setComment] = useState('');
   const [excerpts, setExcerpts] = useState<ReviewExcerpt[]>([]);
   const [createIssue, setCreateIssue] = useState(false);
+  const [aiAssisted, setAiAssisted] = useState<boolean | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -148,6 +150,7 @@ export function ReviewQueueView({
         }
         setScores(nextScores);
         setComment(source?.comment ?? '');
+        setAiAssisted(null);
         setExcerpts(source?.excerpts ?? []);
         setCreateIssue(false);
         setDraftSavedAt(source?.updated_at ?? null);
@@ -258,12 +261,17 @@ export function ReviewQueueView({
       onNotify('请填写终评评语');
       return;
     }
+    if (aiAssisted === null) {
+      onNotify('请声明这份评语是否使用了 AI');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await apiV2.submitFinalReview(detail.submission.id, {
         verdict,
         scores: finalScores,
         comment: comment.trim(),
+        ai_assisted: aiAssisted,
         excerpts,
         create_issue: verdict === 'revision_requested' && createIssue,
       });
@@ -499,7 +507,7 @@ export function ReviewQueueView({
                             ? '通过'
                             : '不通过'}
                       </span>
-                      <span>{prev.comment}</span>
+                      <span>{prev.comment} <AiMark show={prev.ai_assisted} /></span>
                     </div>
                   ))}
                 </div>
@@ -671,6 +679,20 @@ export function ReviewQueueView({
                     }}
                   />
                 </div>
+
+                {isReadOnly ? (
+                  <AiMark show={detail.review?.ai_assisted} />
+                ) : (
+                  <>
+                    <AiDeclaration
+                      name="final-review-ai"
+                      question="这份评语是否使用了 AI？"
+                      value={aiAssisted}
+                      onChange={setAiAssisted}
+                    />
+                    <FixedNotice />
+                  </>
+                )}
 
                 {!isReadOnly ? (
                   <div className="dialog-actions">

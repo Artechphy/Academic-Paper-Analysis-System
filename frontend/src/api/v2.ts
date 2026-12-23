@@ -28,6 +28,7 @@ import type {
   TaskDashboardResponse,
   WorkspaceIssue,
   ClassGroup,
+  ConfirmedConstraints,
   DegreeLevel,
   ImportMembersResult,
   LoginResponse,
@@ -41,6 +42,7 @@ import type {
   SpecSnapshot,
   SpecTemplate,
   VersionDetail,
+  VersionUpload,
   WorkspaceSummary,
 } from '../types/v2';
 
@@ -205,8 +207,8 @@ export const apiV2 = {
       body: JSON.stringify(payload),
     });
   },
-  publishTask(taskId: string) {
-    return request<PaperTask>(`/tasks/${taskId}/publish`, { method: 'POST' });
+  publishTask(taskId: string, payload: ConfirmedConstraints) {
+    return request<PaperTask>(`/tasks/${taskId}/publish`, { method: 'POST', body: JSON.stringify(payload) });
   },
   claimTask(taskId: string) {
     return request<WorkspaceSummary>(`/tasks/${taskId}/claim`, { method: 'POST' });
@@ -217,11 +219,14 @@ export const apiV2 = {
   getWorkspace(workspaceId: string) {
     return request<WorkspaceSummary>(`/workspaces/${workspaceId}`);
   },
-  uploadVersion(workspaceId: string, file: File, note?: string) {
+  uploadVersion(workspaceId: string, upload: VersionUpload) {
     const form = new FormData();
-    form.append('file', file);
-    if (note?.trim()) {
-      form.append('note', note.trim());
+    form.append('file', upload.file);
+    form.append('ai_assisted', String(upload.aiAssisted));
+    form.append('responses', JSON.stringify(upload.responses));
+    form.append('expected_issue_ids', JSON.stringify(upload.expectedIssueIds));
+    if (upload.note.trim()) {
+      form.append('note', upload.note.trim());
     }
     return request<{
       version_id: string;
@@ -371,7 +376,7 @@ export const apiV2 = {
   workspaceEventsUrl(workspaceId: string) {
     return `/api/v2/workspaces/${workspaceId}/events/stream`;
   },
-  issueEvent(workspaceId: string, id: string, version_id: string, action: IssueAction, message: string) {
+  issueEvent(workspaceId: string, id: string, version_id: string, action: Exclude<IssueAction, 'respond'>, message: string) {
     return request<WorkspaceIssue>(`/workspaces/${workspaceId}/issues/${id}/events`, {
       method: 'POST', body: JSON.stringify({ version_id, action, message }),
     });
@@ -479,6 +484,7 @@ export const apiV2 = {
     payload: {
       verdict: FinalVerdict;
       scores: Record<string, number>;
+      ai_assisted: boolean;
       comment: string;
       excerpts: ReviewExcerpt[];
       create_issue?: boolean;
@@ -532,7 +538,7 @@ export const apiV2 = {
       base?: 'current_snapshot' | 'template';
       source_rule_set_id?: string | null;
       manual_checklist?: string[] | null;
-    },
+    } & ConfirmedConstraints,
   ) {
     return request<SpecUpgradeResponse>(`/tasks/${taskId}/spec-upgrades`, {
       method: 'POST',
@@ -653,6 +659,7 @@ export const apiV2 = {
     payload: {
       verdict: FinalVerdict;
       scores: Record<string, number>;
+      ai_assisted: boolean;
       comment: string;
       excerpts: ReviewExcerpt[];
     },

@@ -545,6 +545,7 @@ export function PdfAnnotationCanvas({
   const [draftCategory, setDraftCategory] = useState<string>('内容');
   const [draftTitle, setDraftTitle] = useState<string>('');
   const [draftBody, setDraftBody] = useState<string>('');
+  const [draftAi, setDraftAi] = useState(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string>('');
 
@@ -827,11 +828,13 @@ export function PdfAnnotationCanvas({
         category: draftCategory,
         title: draftTitle.trim(),
         body: draftBody.trim(),
+        ai_assisted: draftAi,
       };
       const created = isStudent
         ? await apiV2.createQuestion(workspaceId, payload)
         : await apiV2.createIssue(workspaceId, payload);
       setDraft(null);
+      setDraftAi(false);
       setBoxMode(false);
       onIssueCreated(created);
       onNotify(
@@ -1094,6 +1097,10 @@ export function PdfAnnotationCanvas({
                 required
               />
             </div>
+            <label className="checkbox-inline">
+              <input type="checkbox" checked={draftAi} onChange={(e) => setDraftAi(e.target.checked)} />
+              <span>{isStudent ? '这个问题使用了 AI 辅助' : '这条意见使用了 AI 辅助'}</span>
+            </label>
             <div className="dialog-actions">
               <button type="button" className="btn-subtle" onClick={() => setDraft(null)}>
                 取消

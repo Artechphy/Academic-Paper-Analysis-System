@@ -181,6 +181,7 @@ def _build_preview(
         "spec_version": spec.version,
         "spec_name": spec.name,
         "spec_sha256": spec.sha256,
+        "constraints_sha256": sha256(spec.agent_constraints.encode("utf-8")).hexdigest(),
         "file_name": paper.file_name,
         "file_ext": paper.file_ext,
         "file_size": paper.file_size,
@@ -377,6 +378,7 @@ def list_workspace_reviews(workspace_id: UUID, actor: Actor, db: Database):
             "weighted_score": float(review.weighted_score) if review.weighted_score is not None else None,
             "comment": review.comment,
             "excerpts": review.excerpts,
+            "ai_assisted": review.ai_assisted,
             "submitted_at": review.submitted_at,
             "updated_at": review.updated_at,
         })

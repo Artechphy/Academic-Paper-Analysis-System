@@ -7,7 +7,7 @@ from docx import Document
 from sqlalchemy import func, select
 
 from app.db.models import CheckRun, SpecSnapshot
-from tests.test_s0_platform_core import _json, _upload, login
+from tests.test_s0_platform_core import CONSTRAINTS, _json, _upload, login
 from tests.test_s4_polyglot_mongo_render import _completed, _rich_docx, _version_url, real_mongo, s4_pg, s4_runtime
 
 
@@ -49,7 +49,7 @@ def _setup_two_student_task(client, *, submit_deadline: datetime | None = None, 
         ),
         201,
     )
-    task = _json(client.post(f"/api/v2/tasks/{task['id']}/publish", headers=sec))
+    task = _json(client.post(f"/api/v2/tasks/{task['id']}/publish", headers=sec, json=CONSTRAINTS))
     ws1 = _json(client.post(f"/api/v2/tasks/{task['id']}/claim", headers=stu1), 201)
     ws2 = _json(client.post(f"/api/v2/tasks/{task['id']}/claim", headers=stu2), 201)
     return {
@@ -98,7 +98,7 @@ def test_spec_upgrade_notifies_without_rejudging(s4_runtime):
             headers=mentor,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 88, "method": 90, "experiment": 86, "writing": 92},
+                "ai_assisted": False, "scores": {"topic": 88, "method": 90, "experiment": 86, "writing": 92},
                 "comment": "依据旧版规范评审通过。",
                 "excerpts": [],
             },
@@ -111,7 +111,7 @@ def test_spec_upgrade_notifies_without_rejudging(s4_runtime):
         client.post(
             f"/api/v2/tasks/{task['id']}/spec-upgrades",
             headers=stu2,
-            json={"version": "1.1.0", "summary": "越权升版"},
+            json=CONSTRAINTS | {"version": "1.1.0", "summary": "越权升版"},
         ),
         403,
     )
@@ -119,7 +119,7 @@ def test_spec_upgrade_notifies_without_rejudging(s4_runtime):
         client.post(
             f"/api/v2/tasks/{task['id']}/spec-upgrades",
             headers=mentor,
-            json={"version": "1.1.0", "summary": "越权升版"},
+            json=CONSTRAINTS | {"version": "1.1.0", "summary": "越权升版"},
         ),
         403,
     )
@@ -127,23 +127,24 @@ def test_spec_upgrade_notifies_without_rejudging(s4_runtime):
     url = f"/api/v2/tasks/{task['id']}/spec-upgrades"
     checklist = _json(client.get(f"/api/v2/spec-snapshots/{old_snap_id}", headers=sec))["manual_checklist"]
     # Rule edits are gone and a summary is always needed.
-    _json(client.post(url, headers=sec, json={"version": "1.1.0", "summary": "调整", "rule_overrides": []}), 422)
-    _json(client.post(url, headers=sec, json={"version": "1.1.0"}), 422)
-    _json(client.post(url, headers=sec, json={"version": "1.1.0", "summary": "  "}), 422)
+    _json(client.post(url, headers=sec, json=CONSTRAINTS | {"version": "1.1.0", "summary": "调整", "rule_overrides": []}), 422)
+    _json(client.post(url, headers=sec, json=CONSTRAINTS | {"version": "1.1.0"}), 422)
+    _json(client.post(url, headers=sec, json=CONSTRAINTS | {"version": "1.1.0", "summary": "  "}), 422)
 
     # The student confirmed a preview before the upgrade. That confirmation must not go through afterwards.
     stale = _json(client.get(f"/api/v2/workspaces/{ws2['id']}/submissions/preview",
                              params={"version_id": v1_s2["version_id"]}, headers=stu2))
     assert stale["spec_changes"] is None
 
-    upgraded = _json(client.post(url, headers=sec, json={
+    upgraded = _json(client.post(url, headers=sec, json=CONSTRAINTS | {
         "version": "1.1.0", "summary": "新增数据来源说明要求。", "manual_checklist": checklist[1:] + ["附数据来源说明"],
     }), 201)
     new_snap_id = upgraded["new_snapshot"]["id"]
     assert new_snap_id != old_snap_id and upgraded["previous_snapshot"]["id"] == old_snap_id
     assert upgraded["upgrade"]["summary"] == "新增数据来源说明要求。" and "pending_rejudge_count" not in upgraded
     changes = {"previous_version": "1.0.0", "new_version": "1.1.0",
-               "checklist_added": ["附数据来源说明"], "checklist_removed": checklist[:1]}
+               "checklist_added": ["附数据来源说明"], "checklist_removed": checklist[:1],
+               "constraints_added": [], "constraints_removed": []}
     assert upgraded["diff"] == changes
     with sessions() as db:
         assert db.get(SpecSnapshot, UUID(new_snap_id)).rules_payload == []
@@ -178,7 +179,7 @@ def test_spec_upgrade_notifies_without_rejudging(s4_runtime):
         "version_id": v1_s2["version_id"], "confirmation": stale["confirmation"]}), 409)
 
     # An upgrade that leaves the checklist alone is allowed. The preview lists both summaries in order.
-    second = _json(client.post(url, headers=sec, json={"version": "1.2.0", "summary": "更正措辞。"}), 201)
+    second = _json(client.post(url, headers=sec, json=CONSTRAINTS | {"version": "1.2.0", "summary": "更正措辞。"}), 201)
     assert second["diff"]["checklist_added"] == second["diff"]["checklist_removed"] == []
     fresh = _json(client.get(submissions2 + "/preview", params={"version_id": v1_s2["version_id"]}, headers=stu2))
     assert fresh["spec_changes"] == changes | {
@@ -344,6 +345,7 @@ def test_grace_grant_deadline_extension_archive_and_audit(s4_runtime):
             f"/api/v2/workspaces/{ws2['id']}/versions",
             headers=stu2,
             files={"file": ("after_archive.docx", _sample_docx("归档后上传"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            data={"ai_assisted": "false"},
         ),
         409,
     )
@@ -402,7 +404,7 @@ def test_return_resubmit_and_mentor_transfer_permissions(s4_runtime):
         ),
         201,
     )
-    pub_task = _json(client.post(f"/api/v2/tasks/{pub_task['id']}/publish", headers=sec))
+    pub_task = _json(client.post(f"/api/v2/tasks/{pub_task['id']}/publish", headers=sec, json=CONSTRAINTS))
     ws = _json(client.post(f"/api/v2/tasks/{pub_task['id']}/claim", headers=stu1), 201)
     assert ws["mentor_id"] == ctx["mentor_u"]["id"]
 
@@ -417,7 +419,7 @@ def test_return_resubmit_and_mentor_transfer_permissions(s4_runtime):
             headers=mentor_a,
             json={
                 "verdict": "revision_requested",
-                "scores": {"topic": 70, "method": 72, "experiment": 68, "writing": 75},
+                "ai_assisted": False, "scores": {"topic": 70, "method": 72, "experiment": 68, "writing": 75},
                 "comment": "请补充对比实验后重交。",
                 "excerpts": [],
                 "create_issue": True,
@@ -463,7 +465,7 @@ def test_return_resubmit_and_mentor_transfer_permissions(s4_runtime):
             headers=mentor_b,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 88, "method": 89, "experiment": 90, "writing": 87},
+                "ai_assisted": False, "scores": {"topic": 88, "method": 89, "experiment": 90, "writing": 87},
                 "comment": "新导师复核确认实验完整，通过。",
                 "excerpts": [],
             },
@@ -508,7 +510,7 @@ def test_role_todos_derived_from_real_records(s4_runtime):
         ),
         201,
     )
-    task = _json(client.post(f"/api/v2/tasks/{task['id']}/publish", headers=sec))
+    task = _json(client.post(f"/api/v2/tasks/{task['id']}/publish", headers=sec, json=CONSTRAINTS))
 
     # Student 1 sees claim_task todo before claiming
     stu_todos_0 = _json(client.get("/api/v2/todos", headers=stu1))
@@ -527,7 +529,7 @@ def test_role_todos_derived_from_real_records(s4_runtime):
             json={
                 "version_id": v1["version_id"],
                 "paragraph_index": 0,
-                "category": "内容",
+                "ai_assisted": False, "category": "内容",
                 "title": "请完善研究背景论述",
                 "body": "第一章背景偏薄，请补充近三年文献。",
             },
@@ -564,7 +566,7 @@ def test_role_todos_derived_from_real_records(s4_runtime):
             headers=mentor,
             json={
                 "verdict": "revision_requested",
-                "scores": {"topic": 76, "method": 74, "experiment": 72, "writing": 78},
+                "ai_assisted": False, "scores": {"topic": 76, "method": 74, "experiment": 72, "writing": 78},
                 "comment": "请补齐消融实验表后重交。",
                 "excerpts": [],
             },
@@ -610,7 +612,7 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
                 "anchor_kind": "pdf_bbox",
                 "page": 1,
                 "bbox": {"x0": 0.1, "y0": 0.2, "x1": 0.6, "y1": 0.3},
-                "category": "逻辑",
+                "ai_assisted": False, "category": "逻辑",
                 "title": "摘要结论需补充数据",
                 "body": "请在摘要中补充实验对比数据。",
             },
@@ -628,7 +630,7 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
                 "anchor_kind": "pdf_bbox",
                 "page": 1,
                 "bbox": {"x0": 0.15, "y0": 0.45, "x1": 0.65, "y1": 0.55},
-                "category": "方法",
+                "ai_assisted": False, "category": "方法",
                 "title": "请问这里需要加消融实验表吗",
                 "body": "老师，这一节的对比表格是否需要再拆出一个消融表？",
             },
@@ -644,7 +646,7 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
                 "anchor_kind": "pdf_bbox",
                 "page": 1,
                 "bbox": {"x0": 0.15, "y0": 0.45, "x1": 0.65, "y1": 0.55},
-                "category": "方法",
+                "ai_assisted": False, "category": "方法",
                 "title": "请问这里需要加消融实验表吗",
                 "body": "老师，这一节的对比表格是否需要再拆出一个消融表？",
             },

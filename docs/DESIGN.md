@@ -26,7 +26,7 @@ updated_at: "2026-12-23"
 
 2026-12-21 修订检测退役的做法：由分步停用改为一次删除，不再兼容旧交付。改动的是 ADR-008、PR-11、DB-008、API-013 四条，以及 PR-03、DB-004、DB-006、API-006、API-008、ADR-009 中引用它们的句子。四条已于同日由用户确认冻结。
 
-2026-12-23 按 [P-1 试跑](../report/v3/p1-trial/README.md)修订交换格式：意见以摘录定位、保存真正的摘录、旧版本的意见先对上原文才挂批注、导入时可以回复已有意见，另有几处小改动。改动的是 ADR-009、DB-009、API-014、API-015、API-016 五条，用户确认正文前状态为 draft，确认前不开始 T-4。
+2026-12-23 按 [P-1 试跑](../report/v3/p1-trial/README.md)修订交换格式：意见以摘录定位、保存真正的摘录、旧版本的意见先对上原文才挂批注、导入时可以回复已有意见，另有几处小改动。改动的是 ADR-009、DB-009、API-014、API-015、API-016 五条，同日由用户确认冻结，并增加「退回待修改」：导师可以把待复核的意见退回，不必先关闭再重开。
 
 未列出的条款正文不变，只更新了所引用条款的版本号。其中仍写有检测、重判或规则摘要的旧契约描述的是现有代码，与 [API-013@v1](#api-013-v1) 冲突时以后者为准。
 
@@ -920,7 +920,7 @@ flowchart LR
       "kind": "issue_created|issue_event|version_uploaded|analysis_completed|analysis_failed|rejudge_completed",
       "entity_id": "uuid|string|null",
       "version_id": "uuid|null",
-      "action": "string|null（issue_event 附带 comment|request_review|close|reopen）",
+      "action": "string|null（issue_event 附带 comment|request_review|close|reopen|respond|return）",
       "actor_id": "uuid|null",
       "ts": "ISO-8601 UTC timestamp"
     },
@@ -1547,7 +1547,7 @@ flowchart LR
 
 ## API-014@v1 学生下载包
 <a id="api-014-v1"></a>
-状态：draft
+状态：frozen
 依赖：REQ-014@v1,ADR-009@v1,PR-02@v1,PR-03@v2,PR-09@v1,PR-11@v1,PR-12@v1
 
 学生选一个版本下载，不选时取最新有效版本。解压后不需要专用软件就能读。
@@ -1645,7 +1645,7 @@ flowchart LR
 
 ## ADR-009@v1 平台作为师生 Agent 之间的中介
 <a id="adr-009-v1"></a>
-状态：draft
+状态：frozen
 依赖：REQ-014@v1,REQ-015@v1,REQ-016@v1,BR-001@v2,BR-003@v1,ADR-008@v1
 
 决策内容：平台用下载包和导入文件与本地 Agent 交换内容，格式公开并带版本号。平台不调用模型，也不给 Agent 发放凭据。Agent 的产出只能由登录的本人上传，先成为草稿或预览，经本人确认后才生效。
@@ -1684,6 +1684,7 @@ flowchart LR
 | 原件 | 批注版是副本。版本说明记录版本号和原件摘要，Agent 用原件做对比 |
 | 回复已有意见 | 草稿写明意见编号，通过后成为该意见下的导师评论，不新建意见，也不改变状态；关闭和重开仍由导师在页面上操作 |
 | 意见编号 | 清单、处理说明和导入文件都用同一个编号，不需要转换 |
+| 退回待修改 | 学生说已改、导师发现没改好时，导师写明原因把意见从待复核退回待处理，学生的待办随即更新 |
 | 终评退回 | 退回时已自动生成意见的，清单只列这条意见，并写上终评的结论和评分；正文不同时两条都列 |
 | 版本一致 | 导入文件须写明所针对的版本号和原件摘要，与上传位置不符时整体拒收 |
 | 应回应的意见 | 导师提出、尚未关闭的人工意见，以首条事件的提出人判断；学生提问不要求回应 |
@@ -1736,10 +1737,10 @@ flowchart TD
 
 ## DB-009@v1 Agent 交换记录（Expand）
 <a id="db-009-v1"></a>
-状态：draft
+状态：frozen
 依赖：ADR-009@v1,DB-008@v1,PR-12@v1
 
-新增两张表保存导入文件和草稿。草稿有两种：新意见通过时在问题表生成正式意见，回复通过时在原意见下生成一条评论事件。位置多记一项，区分整段和摘录，写在现有位置字段里；旧意见没有这一项，按整段处理。处理说明复用意见事件：每条回应是一条事件，带新版本编号、处理结果和 AI 辅助标记。规范快照增加约束说明和确认人。旧数据的新列取默认值，不回填。
+新增两张表保存导入文件和草稿。草稿有两种：新意见通过时在问题表生成正式意见，回复通过时在原意见下生成一条评论事件。位置多记一项，区分整段和摘录，写在现有位置字段里；旧意见没有这一项，按整段处理。处理说明复用意见事件：每条回应是一条事件，带新版本编号、处理结果和 AI 辅助标记。规范快照增加约束说明和确认人，规范模板保存约束说明的草稿，发布和升版时预填。旧数据的新列取默认值，不回填。
 
 ### 契约 contracts/db/agent-exchange.json
 ```json
@@ -1761,7 +1762,7 @@ flowchart TD
       "v2.3-agent-exchange"
     ],
     "reader_limit": "v2.2-no-detection 读不到草稿、处理结果和 AI 辅助标记，但不会误读",
-    "rollback": "存在导入记录、respond 事件或已确认的约束说明时拒绝降级",
+    "rollback": "存在导入记录、respond 或 return 事件、模板中的约束说明草稿、已确认的约束说明时拒绝降级",
     "operations": [
       {
         "op": "create_table",
@@ -1849,6 +1850,13 @@ flowchart TD
           "constraints_confirmed_at timestamptz null"
         ],
         "detail": "旧快照约束为空、未确认，只读不受影响"
+      },
+      {
+        "op": "add_column",
+        "table": "rule_sets",
+        "column": "agent_constraints",
+        "type": "text not null default ''",
+        "detail": "草稿，不代表已确认"
       }
     ]
   }
@@ -1857,7 +1865,7 @@ flowchart TD
 
 ## API-015@v1 审稿包与意见导入
 <a id="api-015-v1"></a>
-状态：draft
+状态：frozen
 依赖：REQ-012@v2,REQ-015@v1,ADR-009@v1,DB-009@v1,PR-12@v1
 
 | 操作 | 谁能用 | 结果 |
@@ -1938,13 +1946,15 @@ flowchart TD
 
 ## API-016@v1 处理说明、约束说明与 AI 辅助标记
 <a id="api-016-v1"></a>
-状态：draft
+状态：frozen
 依赖：REQ-002@v2,REQ-016@v1,ADR-009@v1,DB-009@v1,PR-12@v1
 
 | 场景 | 现在 | 改为 |
 |---|---|---|
 | 上传新版本 | 只有文件和备注 | 须声明是否 AI 辅助；有未关闭的导师意见时须逐条附处理结果 |
 | 学生申请复核 | 逐条单独申请 | 保留；随新版本提交的“已改”等同申请复核 |
+| 导师认为没改好 | 只能先关闭再重开 | 直接退回待处理，须写明原因 |
+| 手写意见和提问 | 没有声明 | 须声明是否 AI 辅助 |
 | 发布任务、升版 | 没有约束说明 | 约束说明不能为空，且须确认已对照规范原文 |
 | 意见、事件、版本、终评 | 没有 AI 辅助信息 | 返回 AI 辅助标记，事件另返回处理结果 |
 
@@ -1964,8 +1974,12 @@ flowchart TD
       "v2.3-agent-exchange"
     ],
     "request_changes": {
-      "POST /api/v2/workspaces/{workspace_id}/versions": "multipart 增加 ai_assisted（必填）与 responses（JSON 数组）",
-      "spec-templates, publish, spec-upgrades": "增加 agent_constraints 文本与 constraints_confirmed；发布和升版时约束说明不能为空，且必须确认已对照规范原文"
+      "POST /api/v2/workspaces/{workspace_id}/versions": "multipart 增加 ai_assisted（必填）、responses（JSON 数组）与 expected_issue_ids（JSON 数组，页面当时显示的应回应意见编号）",
+      "POST /api/v2/workspaces/{workspace_id}/versions/{version_id}/reanalyze": "不变；原件相同，不要求处理说明，沿用原版本的 ai_assisted",
+      "POST issues, questions": "增加必填 ai_assisted",
+      "POST /api/v2/workspaces/{workspace_id}/issues/{issue_id}/events": "action 增加 return：仅导师，意见须为待复核，message 必填，意见转为待处理",
+      "spec-templates": "增加 agent_constraints 草稿，可为空",
+      "publish, spec-upgrades": "增加 agent_constraints（最多 10000 字）与 constraints_confirmed；约束说明不能为空，且必须确认已对照规范原文"
     },
     "responses_item": {
       "issue_id": "意见编号，形如 M-<uuid>，与意见清单一致",
@@ -1980,8 +1994,8 @@ flowchart TD
       "submission_snapshot": "记录规范快照中的约束说明摘要"
     },
     "error_semantics": {
-      "409": "上传期间应回应的意见集合发生变化，版本与处理说明都不写入",
-      "422": "缺少 ai_assisted；responses 漏项、多项或重复；约束说明为空或未确认"
+      "409": "expected_issue_ids 与当前应回应的意见不一致，说明填写期间意见有变化，版本与处理说明都不写入；退回时意见不是待复核",
+      "422": "缺少 ai_assisted；有应回应的意见却没有 expected_issue_ids；responses 漏项、多项或重复；退回没有写原因；约束说明为空或未确认"
     }
   }
 }

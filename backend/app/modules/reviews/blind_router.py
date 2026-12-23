@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from pydantic import Field, JsonValue, field_validator
+from pydantic import Field, JsonValue, StrictBool, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
@@ -105,6 +105,7 @@ class BlindReviewSubmitInput(RequestModel):
     scores: dict[str, int | float]
     comment: str = Field(min_length=1, max_length=10000)
     excerpts: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    ai_assisted: StrictBool
 
     @field_validator("comment")
     @classmethod
@@ -779,6 +780,7 @@ def submit_blind_review(assignment_id: UUID, data: BlindReviewSubmitInput, actor
             weighted_score=weighted,
             comment=data.comment,
             excerpts=data.excerpts,
+            ai_assisted=data.ai_assisted,
             submitted_at=ts,
             updated_at=ts,
         )
@@ -790,6 +792,7 @@ def submit_blind_review(assignment_id: UUID, data: BlindReviewSubmitInput, actor
         review.weighted_score = weighted
         review.comment = data.comment
         review.excerpts = data.excerpts
+        review.ai_assisted = data.ai_assisted
         review.submitted_at = ts
         review.updated_at = ts
 

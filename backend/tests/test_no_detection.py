@@ -20,7 +20,7 @@ from app.modules.workspaces import analysis
 from app.modules.workspaces.analysis import gc_unreferenced_documents
 from app.parsers.entry import ParseResult, can_open, parse_paper
 from tests.fixtures_generator import make_pku_docx, make_pku_pdf
-from tests.test_s0_platform_core import API, _actors_and_tasks, _analysis, _claim, _json, _upload, login
+from tests.test_s0_platform_core import forget_constraints, API, _actors_and_tasks, _analysis, _claim, _json, _upload, login
 from tests.test_s4_polyglot_mongo_render import ARTIFACTS, real_mongo, s4_pg, s4_runtime  # noqa: F401
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
@@ -65,7 +65,7 @@ def _confirm(client, student, url, version_id, status=200):
 
 def _review(client, mentor, submission, verdict="approved"):
     return _json(client.post(f"{API}/submissions/{submission['id']}/review/submit", headers=mentor, json={
-        "verdict": verdict, "scores": SCORES, "comment": "已阅读原件。", "excerpts": []}))
+        "verdict": verdict, "ai_assisted": False, "scores": SCORES, "comment": "已阅读原件。", "excerpts": []}))
 
 
 def _add_old_detection(sessions, store, version_id):
@@ -158,7 +158,7 @@ def test_same_original_can_be_submitted_in_every_parse_state(s4_runtime, tmp_pat
         detail = _analysis(client, student, space, {"version_id": version_id})
         assert detail["analysis_status"] == state
         assert (detail["parse_error"] == "版面过于复杂，未能读出段落") is (state == "failed")
-    opinion = {"version_id": version_id, "paragraph_index": 0, "category": "逻辑", "title": "补充论证", "body": "请解释。"}
+    opinion = {"version_id": version_id, "paragraph_index": 0, "ai_assisted": False, "category": "逻辑", "title": "补充论证", "body": "请解释。"}
     _json(client.post(f"{url}/issues", headers=mentor, json=opinion), 201 if state == "completed" else 409)
 
     plan, submission = _confirm(client, student, url, version_id)
@@ -263,6 +263,7 @@ def test_detection_optional_migration(s4_runtime, tmp_path):
     _analysis(client, student, space, {"version_id": version_id})
     run_id, _, _ = _add_old_detection(sessions, store, version_id)
     before = _old_data(sessions, store)
+    workspace_spec = UUID(space["active_spec_snapshot_id"])
 
     def nullable():
         with sessions() as db:
@@ -271,6 +272,8 @@ def test_detection_optional_migration(s4_runtime, tmp_path):
                 "table_schema=current_schema() AND table_name IN ('formal_submissions','issue_events') ORDER BY 1"
             )).all()
 
+    with sessions.kw["bind"].begin() as connection:
+        forget_constraints(connection)
     _migrate(sessions, "downgrade", "0015_blind_review_rounds")
     assert nullable() == [("formal_submissions", "NO"), ("issue_events", "NO")]
     _migrate(sessions, "upgrade", "0016_detection_optional")
@@ -280,11 +283,10 @@ def test_detection_optional_migration(s4_runtime, tmp_path):
     # A delivery frozen with a detection run blocks the upgrade and changes nothing.
     _migrate(sessions, "downgrade", "0015_blind_review_rounds")
     with sessions() as db, db.begin() as transaction:
-        version = db.get(PaperVersion, UUID(version_id))
-        workspace, user = db.get(PaperWorkspace, version.workspace_id), db.scalar(select(User).limit(1))
+        workspace, user = db.get(PaperWorkspace, UUID(space["id"])), db.scalar(select(User).limit(1))
         db.add(FormalSubmission(
             workspace_id=workspace.id, task_id=workspace.task_id, student_id=workspace.student_id, sequence=1,
-            version_id=version.id, run_id=run_id, spec_snapshot_id=version.spec_snapshot_id, confirmation="c" * 64,
+            version_id=UUID(version_id), run_id=run_id, spec_snapshot_id=workspace_spec, confirmation="c" * 64,
             file_name=path.name, file_ext="docx", file_size=1, sha256="b" * 64, snapshot={}, submitted_by=user.id))
         db.flush()
         config = Config(BACKEND_DIR / "alembic.ini")
@@ -295,13 +297,13 @@ def test_detection_optional_migration(s4_runtime, tmp_path):
     assert nullable() == [("formal_submissions", "NO"), ("issue_events", "NO")]
 
     # An opinion without a run, then a delivery without a run, each block the downgrade.
-    _migrate(sessions, "upgrade", "0016_detection_optional")
+    _migrate(sessions, "upgrade", "head")
     _json(client.post(f"{url}/issues", headers=mentor, json={
-        "version_id": version_id, "paragraph_index": 0, "category": "逻辑", "title": "补充论证", "body": "请解释。"}), 201)
+        "version_id": version_id, "paragraph_index": 0, "ai_assisted": False, "category": "逻辑", "title": "补充论证", "body": "请解释。"}), 201)
     with pytest.raises(DBAPIError, match="without a detection run"):
         _migrate(sessions, "downgrade", "0015_blind_review_rounds")
     with sessions.begin() as db:
-        db.execute(text("TRUNCATE issue_events, issues"))
+        db.execute(text("TRUNCATE issue_events, issues CASCADE"))
     _confirm(client, student, url, version_id)
     with pytest.raises(DBAPIError, match="without a detection run"):
         _migrate(sessions, "downgrade", "0015_blind_review_rounds")
