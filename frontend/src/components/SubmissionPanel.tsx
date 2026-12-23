@@ -254,7 +254,6 @@ export function SubmissionHistorySection({
 }: SubmissionHistorySectionProps) {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const publishedReviews = reviews.filter((r) => r.status === 'submitted');
-  const reviewBySubId = new Map(publishedReviews.map((r) => [r.submission_id, r]));
 
   if (submissions.length === 0 && publishedReviews.length === 0) {
     return null;
@@ -283,8 +282,10 @@ export function SubmissionHistorySection({
 
       <div className="action-list">
         {submissions.map((sub) => {
-          const rev = reviewBySubId.get(sub.id);
-          const vMeta = rev?.verdict ? VERDICT_META[rev.verdict] : null;
+          const subReviews = publishedReviews.filter((r) => r.submission_id === sub.id);
+          const { conclusion } = sub;
+          const final = conclusion?.state === 'final' && conclusion.verdict ? VERDICT_META[conclusion.verdict] : null;
+          const byRound = conclusion?.by === 'round';
           return (
             <div key={sub.id} className="submission-card">
               <div className="submission-card-head">
@@ -321,26 +322,43 @@ export function SubmissionHistorySection({
                 <span className="mono">{new Date(sub.submitted_at).toLocaleString()}</span>
               </div>
 
-              {rev && vMeta ? (
+              {final || subReviews.length > 0 ? (
                 <div className="review-result-box">
                   <div className="review-result-head">
-                    <span className="status-inline" data-tone={vMeta.tone}>
-                      <CheckCircle2 size={13} strokeWidth={1.65} />
-                      <span>{vMeta.label}</span>
-                    </span>
-                    {rev.weighted_score !== null && (
-                      <span className="mono">终评加权分 {rev.weighted_score}</span>
-                    )}
-                    {rev.reviewer_name && <span>评审导师：{rev.reviewer_name}</span>}
-                    {rev.submitted_at && (
-                      <span className="mono">{new Date(rev.submitted_at).toLocaleString()}</span>
+                    {final ? (
+                      <>
+                        <span className="status-inline" data-tone={final.tone}>
+                          <CheckCircle2 size={13} strokeWidth={1.65} />
+                          <span>{final.label}</span>
+                        </span>
+                        {conclusion?.weighted_score != null && (
+                          <span className="mono">终评加权分 {conclusion.weighted_score}</span>
+                        )}
+                      </>
+                    ) : (
+                      <span>评委评审中，下面是已提交的意见，以最终结论为准</span>
                     )}
                   </div>
-                  <p className="review-result-comment">{rev.comment} <AiMark show={rev.ai_assisted} /></p>
+                  {subReviews.map((rev) => (
+                    <div key={rev.id}>
+                      <div className="review-result-head">
+                        <span>
+                          {rev.review_mode === 'mentor_default' ? '评审导师：' : ''}
+                          {rev.reviewer_name}
+                        </span>
+                        {byRound && rev.verdict && <span>{VERDICT_META[rev.verdict].label}</span>}
+                        {byRound && rev.weighted_score !== null && <span className="mono">{rev.weighted_score} 分</span>}
+                        {rev.submitted_at && (
+                          <span className="mono">{new Date(rev.submitted_at).toLocaleString()}</span>
+                        )}
+                      </div>
+                      <p className="review-result-comment">{rev.comment} <AiMark show={rev.ai_assisted} /></p>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="submission-pending-note">
-                  已固化交付快照，等待评审结论。
+                  {conclusion?.state === 'reviewing' ? '已固化交付快照，评委评审中。' : '已固化交付快照，等待评审结论。'}
                 </div>
               )}
             </div>

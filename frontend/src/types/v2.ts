@@ -499,9 +499,19 @@ export interface FormalSubmission {
   snapshot: SubmissionSnapshot;
   submitted_by: string;
   submitted_at: string;
+  /** Only in the submission list. */
+  conclusion?: SubmissionConclusion;
 }
 
 export type FinalVerdict = 'approved' | 'revision_requested' | 'rejected';
+
+/** The only source for what a page shows as the result. Do not derive it from single reviews. */
+export interface SubmissionConclusion {
+  state: 'waiting' | 'reviewing' | 'final';
+  by: 'mentor' | 'round';
+  verdict: FinalVerdict | null;
+  weighted_score: number | null;
+}
 
 export interface ReviewExcerpt {
   paragraph_index?: number | null;

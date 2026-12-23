@@ -11,6 +11,7 @@ from app.db.models import (
 )
 from app.modules.auth.guidance import pending_guidance
 from app.modules.auth.router import Actor, Database
+from app.modules.reviews.consensus import submission_conclusions
 from app.modules.reviews.dashboard import _build_dashboard
 from app.modules.reviews.queue import _queue_entries
 from app.modules.tasks.router import _access_context, _task_visible
@@ -59,6 +60,7 @@ def _student_todos(db, actor: User) -> dict:
 
     latest_subs: dict[UUID, FormalSubmission] = {}
     latest_revs: dict[UUID, FinalReview] = {}
+    conclusions: dict[UUID, dict] = {}
     if ws_ids:
         for sub in db.scalars(
             select(FormalSubmission)
@@ -68,10 +70,16 @@ def _student_todos(db, actor: User) -> dict:
             latest_subs.setdefault(sub.workspace_id, sub)
         sub_ids = [s.id for s in latest_subs.values()]
         if sub_ids:
+            conclusions = submission_conclusions(db, sub_ids)
+            # The review that settled the conclusion: the arbitrator's or the last reviewer's, or else the mentor's.
             for rev in db.scalars(
-                select(FinalReview).where(FinalReview.submission_id.in_(sub_ids), FinalReview.status == "submitted")
+                select(FinalReview)
+                .where(FinalReview.submission_id.in_(sub_ids), FinalReview.status == "submitted")
+                .order_by(FinalReview.submitted_at.asc(), FinalReview.id)
             ):
-                latest_revs[rev.workspace_id] = rev
+                conclusion = conclusions[rev.submission_id]
+                if conclusion["state"] == "final" and (rev.assignment_id is not None) == (conclusion["by"] == "round"):
+                    latest_revs[rev.workspace_id] = rev
 
     active_grants: dict[UUID, SubmissionGraceGrant] = {}
     for grant in db.scalars(
@@ -107,12 +115,12 @@ def _student_todos(db, actor: User) -> dict:
             continue
         if ws.status == "revision_requested":
             rev = latest_revs.get(ws.id)
-            excerpt = (rev.comment[:80] + ("…" if len(rev.comment) > 80 else "")) if rev and rev.comment else "导师已退回修改，请查看终评意见"
+            excerpt = (rev.comment[:80] + ("…" if len(rev.comment) > 80 else "")) if rev and rev.comment else "论文已退回修改，请查看终评意见"
             items.append({
                 "id": f"resubmit:{ws.id}",
                 "kind": "resubmit_revision",
                 "priority": "high",
-                "title": f"按导师退回意见修改并重新交付《{task.title}》",
+                "title": f"按退回意见修改并重新交付《{task.title}》",
                 "why": f"终评退回修改：{excerpt}",
                 "context": f"当前版本 v{ws.latest_version_no} · 提交截止 {_fmt_deadline(task.submit_deadline)}",
                 "action_label": "进入空间修改重交",
@@ -264,22 +272,24 @@ def _student_todos(db, actor: User) -> dict:
             task = task_map.get(ws.task_id) or db.get(PaperTask, ws.task_id)
             if task is None:
                 continue
-            verdict_text = "终评通过" if rev.verdict == "approved" else "终评不通过"
+            conclusion = conclusions[rev.submission_id]
+            verdict_text = "终评通过" if conclusion["verdict"] == "approved" else "终评不通过"
+            by_round = conclusion["by"] == "round"
             items.append({
                 "id": f"result:{rev.id}",
                 "kind": "view_result",
                 "priority": "low",
                 "title": f"查看《{task.title}》最终评审结果（{verdict_text}）",
-                "why": f"导师已发布终评结论（加权分 {float(rev.weighted_score):g}）",
+                "why": f"{'评委' if by_round else '导师'}已给出终评结论（加权分 {conclusion['weighted_score']:g}）",
                 "context": rev.comment[:80] if rev.comment else "点击进入空间查看完整评审意见",
                 "action_label": "查看终评结论",
-                "completion_hint": "查阅评分明细与导师评语",
+                "completion_hint": "查阅评分明细与评语",
                 "outcome_hint": "历史交付快照与评语永久留档可查",
                 "task_id": task.id,
                 "workspace_id": ws.id,
                 "submission_id": rev.submission_id,
                 "issue_id": None,
-                "meta": {"verdict": rev.verdict, "weighted_score": float(rev.weighted_score) if rev.weighted_score is not None else None},
+                "meta": {"verdict": conclusion["verdict"], "weighted_score": conclusion["weighted_score"]},
             })
 
     return {

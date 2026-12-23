@@ -18,6 +18,7 @@ from app.db.models import (
 )
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
 from app.modules.reviews.blind import BLIND_SELF_CHECKLIST, active_blind_round_mode
+from app.modules.reviews.consensus import submission_conclusions
 from app.modules.tasks.router import FIXED_RUBRIC, SubmissionPolicy
 from app.modules.tasks.upgrades import compute_spec_diff
 from app.modules.workspaces.router import _version_for_actor, _workspace
@@ -305,7 +306,8 @@ def list_submissions(workspace_id: UUID, actor: Actor, db: Database):
         .where(FormalSubmission.workspace_id == workspace_id)
         .order_by(FormalSubmission.sequence.desc())
     ).all()
-    return [_submission_payload(item) for item in rows]
+    conclusions = submission_conclusions(db, [item.id for item in rows])
+    return [_submission_payload(item) | {"conclusion": conclusions[item.id]} for item in rows]
 
 
 @router.get("/workspaces/{workspace_id}/submissions/{submission_id}/original")

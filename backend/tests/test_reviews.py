@@ -66,8 +66,9 @@ def test_formal_submission_snapshot(s4_runtime, tmp_path):
     assert first == retry and first["sequence"] == 1
     assert first["snapshot"]["manual_open"] == 1
     v2 = draft(c, space, student, path)
-    assert _json(c.get(url, headers=mentor)) == [first]
-    assert _json(c.get(url, headers=student)) == [first]
+    waiting = {"state": "waiting", "by": "mentor", "verdict": None, "weighted_score": None}
+    assert _json(c.get(url, headers=mentor)) == [first | {"conclusion": waiting}]
+    assert _json(c.get(url, headers=student)) == [first | {"conclusion": waiting}]
     with sessions() as db:
         paper_id = db.get(PaperVersion, UUID(v1["id"])).paper_id
         Path(db.get(Paper, paper_id).storage_path).unlink()
@@ -76,7 +77,7 @@ def test_formal_submission_snapshot(s4_runtime, tmp_path):
     _json(c.get(original, headers=sec), 403)
     second = confirm(c, space, student, preview(c, space, student, v2))
     assert second["sequence"] == 2 and second["snapshot"]["manual_open"] == 1
-    assert _json(c.get(url, headers=mentor)) == [second, first]
+    assert _json(c.get(url, headers=mentor)) == [item | {"conclusion": waiting} for item in (second, first)]
     assert confirm(c, space, student, plan) == first
     for sql in ("DELETE FROM formal_submissions", "UPDATE formal_submissions SET snapshot='{}'"):
         with pytest.raises(DBAPIError, match="immutable"), sessions.begin() as db:

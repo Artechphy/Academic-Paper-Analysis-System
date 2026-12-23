@@ -378,20 +378,24 @@ def evaluate_submission_consensus(
 
 def evaluate_task_consensus(
     db: Session,
-    task_id: UUID,
+    task_id: UUID | None,
     submission_ids: list[UUID] | None = None,
 ) -> dict[UUID, dict[str, Any]]:
-    """Batch consensus evaluation for all (or selected) submissions of a task in O(1) queries."""
+    """Batch consensus evaluation for all (or selected) submissions of a task in O(1) queries.
+
+    Without a task, submission_ids is required and may span several tasks.
+    """
+    if task_id is None and submission_ids is None:
+        raise ValueError("submission_ids is required when task_id is None")
     query = (
         select(ReviewRound, ReviewAssignment, FinalReview)
         .join(ReviewAssignment, ReviewAssignment.round_id == ReviewRound.id)
         .outerjoin(FinalReview, FinalReview.assignment_id == ReviewAssignment.id)
-        .where(
-            ReviewRound.task_id == task_id,
-            ReviewRound.status.in_(("locked", "completed")),
-        )
+        .where(ReviewRound.status.in_(("locked", "completed")))
         .order_by(ReviewRound.round_no.asc(), ReviewAssignment.blind_code.asc())
     )
+    if task_id is not None:
+        query = query.where(ReviewRound.task_id == task_id)
     if submission_ids is not None:
         if not submission_ids:
             return {}
@@ -426,6 +430,56 @@ def evaluate_task_consensus(
             round_entries=grouped.get(sub_id, []),
             user_names=user_names,
         )
+    return out
+
+
+def assigned_submission_ids(db: Session, submission_ids: list[UUID]) -> set[UUID]:
+    """Submissions whose conclusion belongs to a review round, not to the mentor's ordinary final review.
+
+    Assignments are only written when a round is locked. A recused one still counts, because the secretary reassigns it.
+    """
+    if not submission_ids:
+        return set()
+    return set(db.scalars(
+        select(ReviewAssignment.submission_id).where(ReviewAssignment.submission_id.in_(submission_ids)).distinct()
+    ))
+
+
+def submission_conclusions(db: Session, submission_ids: list[UUID]) -> dict[UUID, dict[str, Any]]:
+    """The one conclusion that every page shows for a submission, whoever finalizes it (ADR-007@v1)."""
+    if not submission_ids:
+        return {}
+    assigned = assigned_submission_ids(db, submission_ids)
+    consensus = evaluate_task_consensus(db, None, submission_ids)
+    mentor_reviews = {
+        review.submission_id: review
+        for review in db.scalars(select(FinalReview).where(
+            FinalReview.submission_id.in_(submission_ids),
+            FinalReview.assignment_id.is_(None),
+            FinalReview.status == "submitted",
+        ))
+    }
+    out: dict[UUID, dict[str, Any]] = {}
+    for submission_id in submission_ids:
+        review = mentor_reviews.get(submission_id)
+        if submission_id in assigned:
+            result = consensus[submission_id]
+            final = result["consensus_status"] in ("agreed", "arbitrated")
+            out[submission_id] = {
+                "state": "final" if final else "reviewing",
+                "by": "round",
+                "verdict": result["final_verdict"] if final else None,
+                "weighted_score": result["final_weighted_score"] if final else None,
+            }
+        elif review is not None:
+            out[submission_id] = {
+                "state": "final",
+                "by": "mentor",
+                "verdict": review.verdict,
+                "weighted_score": float(review.weighted_score) if review.weighted_score is not None else None,
+            }
+        else:
+            out[submission_id] = {"state": "waiting", "by": "mentor", "verdict": None, "weighted_score": None}
     return out
 
 

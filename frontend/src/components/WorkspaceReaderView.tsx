@@ -32,6 +32,12 @@ import type {
   WorkspaceSummary,
 } from '../types/v2';
 
+const CONCLUSION_META = {
+  approved: { tone: 'ok', text: '终评通过' },
+  revision_requested: { tone: 'warn', text: '退回修改（可重新正式提交）' },
+  rejected: { tone: 'danger', text: '终评不通过' },
+} as const;
+
 interface WorkspaceReaderViewProps {
   issueAnchor: IssueAnchor | null;
   issues: WorkspaceIssue[];
@@ -300,29 +306,18 @@ export function WorkspaceReaderView({
           </div>
 
           <div className="prop-row">
-            <span className="prop-key">导师终评</span>
+            <span className="prop-key">终评</span>
             <span className="prop-val prop-val-inline">
               {(() => {
-                const latestPublished = workspaceReviews.find((r) => r.status === 'submitted');
                 const latestSub = submissions[0];
-                if (latestPublished && (!latestSub || latestPublished.submission_id === latestSub.id)) {
-                  const tone =
-                    latestPublished.verdict === 'approved'
-                      ? 'ok'
-                      : latestPublished.verdict === 'revision_requested'
-                        ? 'warn'
-                        : 'danger';
-                  const text =
-                    latestPublished.verdict === 'approved'
-                      ? '终评通过'
-                      : latestPublished.verdict === 'revision_requested'
-                        ? '退回修改（可重新正式提交）'
-                        : '终评不通过';
+                const conclusion = latestSub?.conclusion;
+                if (conclusion?.state === 'final' && conclusion.verdict) {
+                  const { tone, text } = CONCLUSION_META[conclusion.verdict];
                   return (
                     <span className="status-inline" data-tone={tone}>
                       <span className="status-dot" data-tone={tone} />
                       {text}
-                      {latestPublished.weighted_score !== null ? ` · ${latestPublished.weighted_score} 分` : ''}
+                      {conclusion.weighted_score !== null ? ` · ${conclusion.weighted_score} 分` : ''}
                     </span>
                   );
                 }
@@ -330,7 +325,7 @@ export function WorkspaceReaderView({
                   return (
                     <span className="status-inline" data-tone="auto">
                       <span className="status-dot" data-tone="auto" />
-                      已正式提交（#{latestSub.sequence} · 待导师终评）
+                      已正式提交（#{latestSub.sequence} · {conclusion?.state === 'reviewing' ? '评委评审中' : '待导师终评'}）
                     </span>
                   );
                 }

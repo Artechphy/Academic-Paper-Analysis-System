@@ -5,13 +5,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 
 from app.db.models import (
-    ClassGroup, FinalReview, FormalSubmission, Issue, PaperTask, PaperVersion, PaperWorkspace, User,
+    ClassGroup, FinalReview, FormalSubmission, Issue, PaperTask, PaperVersion, PaperWorkspace,
+    ReviewAssignment, User,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
 from app.modules.issues.service import public_anchor, record_event, returned_title
+from app.modules.reviews.consensus import assigned_submission_ids
 from app.modules.reviews.router import _rubric, _submission_payload, now
 
 router = APIRouter(tags=["连续终评"])
@@ -73,6 +75,11 @@ def _assert_reviewer(workspace: PaperWorkspace, actor: User) -> None:
     require_role(actor, "mentor")
     if _effective_reviewer_id(workspace) != actor.id:
         raise HTTPException(403, "仅指定评审导师可执行终评")
+
+
+def _assert_mentor_decides(db, sub: FormalSubmission) -> None:
+    if assigned_submission_ids(db, [sub.id]):
+        raise HTTPException(409, "这次提交已分派评委，由评委给出终评，导师不能再提交")
 
 
 def _review_payload(review: FinalReview, reviewer_name: str | None = None) -> dict:
@@ -137,6 +144,7 @@ def _carried_draft(db, workspace_id: UUID, latest_sub: FormalSubmission, current
             FormalSubmission.sequence < latest_sub.sequence,
             FormalSubmission.sequence > last_submitted_seq,
             FinalReview.status == "draft",
+            FinalReview.assignment_id.is_(None),
         )
         .order_by(FormalSubmission.sequence.desc())
         .limit(1)
@@ -189,7 +197,12 @@ def _queue_entries(db, actor_id: UUID, task_id: UUID | None = None) -> list[dict
             FinalReview,
             (FinalReview.submission_id == FormalSubmission.id) & FinalReview.assignment_id.is_(None),
         )
-        .where(func.coalesce(PaperWorkspace.reviewer_id, PaperWorkspace.mentor_id) == actor_id)
+        .where(
+            func.coalesce(PaperWorkspace.reviewer_id, PaperWorkspace.mentor_id) == actor_id,
+            # Reviewers of a round decide the submissions assigned to them. What the mentor submitted before stays listed.
+            (FinalReview.status == "submitted")
+            | ~exists().where(ReviewAssignment.submission_id == FormalSubmission.id),
+        )
     )
     if task_id is not None:
         query = query.where(PaperWorkspace.task_id == task_id)
@@ -292,6 +305,8 @@ def review_queue_detail(submission_id: UUID, actor: Actor, db: Database):
     current_review = db.scalar(
         select(FinalReview).where(FinalReview.submission_id == sub.id, FinalReview.assignment_id.is_(None))
     )
+    if current_review is None or current_review.status != "submitted":
+        _assert_mentor_decides(db, sub)
     carried = _carried_draft(db, workspace.id, sub, current_review) if is_latest else None
 
     prev_reviews = [
@@ -374,6 +389,8 @@ def _lock_submission_for_review(db, submission_id: UUID, actor: User):
     )
     if review is not None and review.status == "submitted":
         raise HTTPException(409, "该正式交付已完成终评，不可修改")
+    # Read after the workspace row is locked: locking a round waits for that row, so the two cannot miss each other.
+    _assert_mentor_decides(db, sub)
     task = db.get(PaperTask, workspace.task_id)
     return sub, workspace, task, review
 
