@@ -1,6 +1,6 @@
 # 交接
 
-2026-12-22 ｜ 分支 `claude/v3-impl-7e13fd`，未推送。上一版交接在 [history/HANDOFF-2026-12-21.md](history/HANDOFF-2026-12-21.md)。
+2026-12-23 ｜ 分支 `claude/v3-impl-7e13fd`，未推送。上一版交接在 [history/HANDOFF-2026-12-21.md](history/HANDOFF-2026-12-21.md)。
 
 ## 现在停在哪
 
@@ -12,7 +12,7 @@
 | T-3 删除检测主体 | 已验证并提交：200 项，199 通过 / 1 失败 / 0 跳过，失败的同上。迁移头是 `0016_detection_optional` |
 | T-3 独立审查 | 有条件通过。用户选择只修四项，已修完：206 项，205 通过 / 1 失败 / 0 跳过。没修的列在任务表的审查记录里 |
 
-**下一步**：做 P-1，需要用户提供一篇 Word 论文；P-1 做完才能开始 [T-4](report/v3-plan.md)。
+**下一步**：P-1 已用合成稿试跑完，见[试跑报告](report/v3/p1-trial/README.md)。用户确认四处格式修改后，先改 ADR-009、API-014 至 API-016 和 DB-009，再开始 [T-4](report/v3-plan.md)。
 
 ## 分工
 
