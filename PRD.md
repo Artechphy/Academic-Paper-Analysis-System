@@ -591,7 +591,7 @@ flowchart TD
 | 5 | 审稿包与意见导入审核 | [REQ-015@v1](docs/REQUIREMENT.md#req-015-v1)、[API-015@v1](docs/DESIGN.md#api-015-v1) |
 | 6 | 用新建数据走通全流程，由用户验收 | [PRD 第 16 章](#product-acceptance) |
 
-第 1 至 5 项已完成并测试。第 6 项已走查，结果见[验收报告](report/v3/acceptance/README.md)，等用户确认验收。任务拆分、完成定义与实施约束见 [v3 任务拆分](report/v3-plan.md)。
+第 1 至 5 项已完成并测试。第 6 项已于 2026-12-23 由用户确认验收，已知问题和没有验证的内容见[验收报告](report/v3/acceptance/README.md)。任务拆分、完成定义与实施约束见 [v3 任务拆分](report/v3-plan.md)。
 
 个人论文工作区是另一个项目，首版只支持 Word，需求见[个人论文工作区需求](paper-workspace/docs/requirements.md)。
 
