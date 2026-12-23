@@ -767,3 +767,25 @@
   display: flex;
   gap: 18px;
 }
+
+/* Imported drafts waiting for the mentor who imported them. */
+.draft-review { margin-bottom: 14px; }
+.draft-review :is(p, blockquote) { margin: 0; }
+.draft-review .fixed-notice {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface-inspector);
+}
+.draft-batch { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.draft-actions { justify-content: space-between; }
+.position-picker ul {
+  display: grid;
+  gap: 6px;
+  max-height: 220px;
+  margin: 6px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.position-picker li button { text-align: left; }

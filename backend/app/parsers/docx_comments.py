@@ -9,6 +9,7 @@ from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
 from app.parsers.docx_parser import paragraph_elements
+from app.parsers.utils import squash
 
 _NOT_XML = re.compile("[^\t\n\r\u0020-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]")
 _NOT_BODY_TEXT = {qn("w:del"), qn("w:txbxContent"), "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"}
@@ -19,7 +20,8 @@ class WordComment(NamedTuple):
     author: str
     initials: str
     text: str
-    excerpt: str | None = None  # Frame only these words. None frames the whole paragraph.
+    excerpt: str | None = None  # Frame only these words. None frames whole paragraphs.
+    last_index: int | None = None  # The last paragraph to frame, when the words run on past the first.
 
 
 def _texts(element):
@@ -67,11 +69,11 @@ def _split(text, offset):
     return run, right
 
 
-def _frame_excerpt(paragraph, excerpt, comment_id):
-    """Frame the excerpt if it occurs exactly once in the paragraph. Returns whether it did."""
-    letters = [(text, offset) for text in _texts(paragraph) for offset, letter in enumerate(text.text or "")
-               if not letter.isspace()]
-    needle = "".join(excerpt.split())
+def _frame_excerpt(paragraphs, excerpt, comment_id):
+    """Frame the excerpt if it occurs exactly once in the paragraphs taken together. Returns whether it did."""
+    letters = [(text, offset) for paragraph in paragraphs for text in _texts(paragraph)
+               for offset, letter in enumerate(text.text or "") if squash(letter)]
+    needle = squash(excerpt)
     body = "".join(text.text[offset] for text, offset in letters)
     at = body.find(needle)
     if not needle or at < 0 or body.find(needle, at + 1) >= 0:
@@ -86,14 +88,14 @@ def _frame_excerpt(paragraph, excerpt, comment_id):
     return True
 
 
-def _frame_paragraph(paragraph, comment_id):
+def _frame_paragraphs(first, last, comment_id):
     start = _marker("w:commentRangeStart", comment_id)
-    if paragraph.pPr is not None:
-        paragraph.pPr.addnext(start)
+    if first.pPr is not None:
+        first.pPr.addnext(start)
     else:
-        paragraph.insert(0, start)
-    paragraph.append(_marker("w:commentRangeEnd", comment_id))
-    paragraph.append(_reference(comment_id))
+        first.insert(0, start)
+    last.append(_marker("w:commentRangeEnd", comment_id))
+    last.append(_reference(comment_id))
 
 
 def add_comments(raw: bytes, comments: list[WordComment]) -> bytes:
@@ -102,13 +104,15 @@ def add_comments(raw: bytes, comments: list[WordComment]) -> bytes:
     paragraphs = dict(paragraph_elements(document))
     for item in comments:
         # A table has a number of its own but no paragraph, so its comment goes on the first cell.
-        paragraph = paragraphs.get(item.paragraph_index, paragraphs.get(item.paragraph_index + 1))
-        if paragraph is None:
+        first = paragraphs.get(item.paragraph_index, paragraphs.get(item.paragraph_index + 1))
+        if first is None:
             raise ValueError(f"Word 中没有第 {item.paragraph_index + 1} 段")
+        rest = range(item.paragraph_index + 1, (item.last_index or 0) + 1)
+        framed = [first] + [paragraphs[index] for index in rest if index in paragraphs]
         comment_id = document.comments.add_comment(
             text=_NOT_XML.sub("", item.text), author=_NOT_XML.sub("", item.author), initials=item.initials).comment_id
-        if not (item.excerpt and _frame_excerpt(paragraph, item.excerpt, comment_id)):
-            _frame_paragraph(paragraph, comment_id)
+        if not (item.excerpt and _frame_excerpt(framed, item.excerpt, comment_id)):
+            _frame_paragraphs(framed[0], framed[-1], comment_id)
     output = BytesIO()
     document.save(output)
     return output.getvalue()

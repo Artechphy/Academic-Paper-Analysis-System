@@ -139,12 +139,12 @@ export default function App() {
     ws.setIssuesRefresh((n) => n + 1);
   }
 
-  function openWorkspace(workspaceId: string) {
+  function openWorkspace(workspaceId: string, versionId?: string) {
     const existing = session.workspaces.find((w) => w.id === workspaceId);
     if (workspaceId !== ws.activeWorkspaceId) ws.setVersionDetail(null);
     ws.setActiveWorkspaceId(workspaceId);
     ws.setSelectedVersionId(
-      existing && existing.versions.length > 0 ? existing.versions[existing.versions.length - 1].id : null,
+      versionId ?? existing?.versions[existing.versions.length - 1]?.id ?? null,
     );
     setView('workspace-reader');
     drawerRef.current?.close();
@@ -152,7 +152,7 @@ export default function App() {
       .getWorkspace(workspaceId)
       .then((fresh) => {
         handleWorkspaceUpdated(fresh);
-        if (!existing && fresh.versions.length > 0) {
+        if (!versionId && !existing && fresh.versions.length > 0) {
           ws.setSelectedVersionId(fresh.versions[fresh.versions.length - 1].id);
         }
       })
@@ -203,6 +203,10 @@ export default function App() {
     if (item.kind === 'task_board' && item.task_id) {
       setDashboardTaskId(item.task_id);
       return setView('secretary-dashboard');
+    }
+    if (item.kind === 'review_drafts' && item.workspace_id) {
+      setInspectorCollapsed(false);
+      return openWorkspace(item.workspace_id, String(item.meta.version_id));
     }
     if (item.workspace_id) {
       openWorkspace(item.workspace_id);
@@ -460,6 +464,7 @@ export default function App() {
               issueSelectTick: ws.issueSelectTick,
               onIssuesRefresh: () => ws.setIssuesRefresh((n) => n + 1),
             }}
+            onDraftsChanged={session.refreshTodos}
             versionDetail={ws.versionDetail}
           />
         </aside>

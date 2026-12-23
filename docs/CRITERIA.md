@@ -17,7 +17,7 @@ updated_at: "2026-12-23"
 
 > 2026-12-23 随 [ADR-009@v1](DESIGN.md#adr-009-v1) 的格式修订，调整 student-package-word-comments、student-package-isolation、import-version-and-locate、agent-exchange-migration 四行判据，新增 import-reply-to-issue、mentor-return-to-student 两行；ai-assisted-and-fixed-notice 补上手写意见的声明。
 >
-> 2026-12-23 随 [ADR-009@v1](DESIGN.md#adr-009-v1) 放宽摘录定位，调整 student-package-word-comments、import-version-and-locate 两行判据，待用户确认。
+> 2026-12-23 随 [ADR-009@v1](DESIGN.md#adr-009-v1) 放宽摘录定位，调整 student-package-word-comments、import-version-and-locate 两行判据，已随 T-6 实现。
 
 ## 固定分母
 

@@ -1,8 +1,9 @@
 """Opinions and returned final reviews, as they are written into a package (API-014)."""
 from typing import Any, NamedTuple
 
-from app.modules.issues.locate import Place, locate, squash
+from app.modules.issues.locate import Paragraphs, Place, locate
 from app.modules.issues.service import returned_title
+from app.parsers.utils import squash
 
 NOTICE = "Agent 不是许愿机，确认即由本人负责。Agent 的产出只是草稿，确认和发出由本人负责。"
 ROLES = {"mentor": "导师", "student": "学生"}
@@ -14,7 +15,7 @@ VERDICTS = {"approved": "通过", "revision_requested": "退回修改", "rejecte
 
 
 class Version(NamedTuple):
-    """One version of the paper. `paragraphs` maps the parser's index to its text and page; empty if unparsed."""
+    """One version of the paper. `paragraphs` is empty if it was not parsed."""
     id: str
     version_no: int
     file_name: str
@@ -23,7 +24,7 @@ class Version(NamedTuple):
     storage_path: str
     parsed: bool
     ai_assisted: bool | None
-    paragraphs: dict[int, dict[str, Any]]
+    paragraphs: Paragraphs
 
 
 class Entry(NamedTuple):

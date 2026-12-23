@@ -12,7 +12,7 @@ from sqlalchemy import select, text
 
 from app.config import settings
 from app.db.models import CommentDraft, CommentImport, Issue, PaperVersion, User
-from app.modules.issues.locate import locate
+from app.modules.issues.locate import Paragraphs, locate
 from app.modules.packages import router as packages
 from app.modules.packages.opinions import NOTICE
 from app.modules.workspaces import annotated_export
@@ -26,6 +26,7 @@ from tests.test_s4_polyglot_mongo_render import real_mongo, s4_pg, s4_runtime  #
 MOVED = "本文收集了某校二手书平台一个学期的交易记录。"
 TWICE = "实验结果见下表，差异在两组之间并不明显。"
 CHANGED = "混合推荐显著优于其他两种推荐方法。"
+SPLIT = "这一段在新版本里被拆成了两段，前后两半的文字都没有改动。"
 LONG = "推荐方法的效果取决于数据的规模与质量，" * 8
 CELL = "表格里的召回率为零点一八七。"
 
@@ -151,17 +152,37 @@ def _rows(sessions):
     ({"paragraph_index": 0, "excerpt": "删掉的话"}, False, None, "找不到"),
 ])
 def test_locate(anchor, same, index, reason):
-    paragraphs = {i: {"text": value, "page": page} for i, (value, page) in enumerate(
-        [("采用甲方法。", 1), ("重复的话。", 2), ("重复的话。", 3), ("", 3)])}
+    paragraphs = Paragraphs((i, {"text": value, "page": page}) for i, (value, page) in enumerate(
+        [("采用甲方法。", 1), ("重复的话。", 2), ("重复的话。", 3), ("", 3)]))
     place = locate(paragraphs, anchor, same_version=same)
-    assert place.paragraph_index == index
+    assert place.paragraph_index == place.last_index == index
     assert reason in place.reason and bool(place.reason) == (index is None)
+
+
+@pytest.mark.parametrize("anchor,same,span,reason", [
+    ({"excerpt": "前半句后半句"}, False, (0, 1), ""),
+    ({"excerpt": "半句后半句，又断一次"}, False, (0, 3), ""),  # An empty paragraph in between does not count.
+    ({"excerpt": "一次。接着说"}, False, None, "找不到"),  # A page header stands in between.
+    ({"excerpt": "甲乙丙"}, False, (6, 6), ""),  # Scanned PDFs hide placeholder characters in the text.
+    ({"excerpt": "相同的一句话"}, False, None, "出现 2 处"),  # Once inside a paragraph, once across two.
+    ({"excerpt": "相同的一句话", "paragraph_index": 9}, True, (8, 9), ""),
+    ({"excerpt": "相同的一句话", "paragraph_index": 9}, False, None, "出现 2 处"),
+    ({"excerpt": "相同的一句话", "page": 3}, True, (8, 9), ""),
+    ({"excerpt": "相同的一句话", "page": 1}, True, None, "出现 2 处"),
+])
+def test_locate_across_paragraphs(anchor, same, span, reason):
+    paragraphs = Paragraphs((i, {"text": value, "page": page}) for i, (value, page) in enumerate([
+        ("这里是前半句", 1), ("后半 句，又断", 1), ("", 1), ("一次。", 1), ("北京大学硕士学位论文", 2), ("接着说。", 2),
+        ("甲\ue5d2乙\u200b丙", 2), ("相同的一句话。", 2), ("相同的", 3), ("一句话。", 3)]))
+    place = locate(paragraphs, anchor | {"scope": "excerpt"}, same_version=same)
+    assert (place.paragraph_index, place.last_index) == (span or (None, None))
+    assert reason in place.reason and bool(place.reason) == (span is None)
 
 
 def test_student_word_package(s4_runtime):
     client, sessions, _ = s4_runtime
     at = Room(client, sessions)
-    v1 = at.upload("论文.docx", _docx(MOVED, TWICE, TWICE, CHANGED, LONG))
+    v1 = at.upload("论文.docx", _docx(MOVED, TWICE, TWICE, CHANGED, LONG, SPLIT))
     at.raise_opinion(v1, MOVED, "位置移动")
     at.raise_opinion(v1, TWICE, "两处相同")
     at.raise_opinion(v1, CHANGED, "原文已改")
@@ -169,11 +190,14 @@ def test_student_word_package(s4_runtime):
     at.raise_opinion(v1, CELL, "表格内容", body="含控制字符\x0b的正文")
     framed = at.raise_opinion(v1, MOVED, "只框摘录")
     at.reanchor(framed, excerpt="一个学期的交易记录", scope="excerpt")
+    at.raise_opinion(v1, SPLIT, "拆成两段")
+    across = at.raise_opinion(v1, SPLIT, "摘录跨段")
+    at.reanchor(across, excerpt=SPLIT[10:20], scope="excerpt")
     page_only = at.raise_opinion(v1, MOVED, "只有页面")
     at.reanchor(page_only, anchor_kind="pdf_bbox", page=1, bbox={"x0": .1, "y0": .1, "x1": .2, "y1": .2}, excerpt="",
                 paragraph_index=None)
     at.raise_opinion(v1, LONG[:20], "学生提问", actor=at.student, path="questions")
-    data = _docx("新增的一段说明文字，放在全文最前面。", MOVED, TWICE, TWICE, CHANGED.replace("显著", ""), LONG)
+    data = _docx("新增的一段说明文字，放在全文最前面。", MOVED, TWICE, TWICE, CHANGED.replace("显著", ""), LONG, SPLIT[:15], SPLIT[15:])
     v2 = at.upload("论文.docx", data, ai_assisted="true")
     here = at.raise_opinion(v2, TWICE, "本版重复段")
 
@@ -185,18 +209,20 @@ def test_student_word_package(s4_runtime):
     assert info["版本号"] == 2 and info["sha256"] == sha256(data).hexdigest() == sha256(pack.files["原件/论文.docx"]).hexdigest()
 
     comments = {text.split("】")[0][1:]: (author, words, home) for author, text, words, home in _comments(pack.files["批注版/论文.docx"])}
-    assert set(comments) == {"位置移动", "长段落", "表格内容", "只框摘录", "学生提问", "本版重复段"}
+    assert set(comments) == {"位置移动", "长段落", "表格内容", "只框摘录", "学生提问", "本版重复段", "拆成两段", "摘录跨段"}
     assert comments["位置移动"][1:] == (MOVED, MOVED)
     assert comments["长段落"][1:] == (LONG, LONG)  # The stored excerpt stops at 120 characters. The frame does not.
     assert comments["表格内容"][1:] == (CELL, CELL)
     assert comments["只框摘录"][1:] == ("一个学期的交易记录", MOVED)
+    assert comments["拆成两段"][1] == SPLIT and comments["摘录跨段"][1] == SPLIT[10:20]
     assert comments["本版重复段"][0] == f"导师 M-{here['id']}" and comments["学生提问"][0].startswith("学生 M-")
 
     shown = {p["index"] + 1: p["text"] for p in v2["paragraphs"]}  # "原文第 N 段" on the page
     for title in comments:
         item = pack.item(title)
         assert item["未挂上的原因"] is None
-        assert "".join(item["原文摘录"].rstrip("…").split()) in "".join(shown[item["所下载版本中的段落序号"]].split())
+        start = item["所下载版本中的段落序号"]
+        assert "".join(item["原文摘录"].rstrip("…").split()) in "".join((shown[start] + shown.get(start + 1, "")).split())
     moved = pack.item("位置移动")
     assert (moved["论文版本"], moved["段落序号"], moved["所下载版本中的段落序号"]) == (1, 1, 2)
     assert pack.item("长段落")["原文摘录"].endswith("…") and not moved["原文摘录"].endswith("…")

@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiV2 } from '../api/v2';
 import { AiMark } from './Declarations';
-import type { IssueAction, IssueAnchor, VersionDetail, WorkspaceIssue, WorkspaceSummary } from '../types/v2';
+import type { DocumentParagraph, IssueAction, IssueAnchor, VersionDetail, WorkspaceIssue, WorkspaceSummary } from '../types/v2';
 
 export const ISSUE_STATUS_LABEL = { open: '待修改', awaiting_review: '待导师复核', closed: '已关闭' };
 export const RESOLUTION_LABEL = { changed: '已改', not_changed: '未改' };
+export const ISSUE_CATEGORIES = ['内容', '方法', '逻辑', '其他'];
+
+/** Paragraphs an opinion can sensibly point at: without the contents page and page numbers, if that leaves any. */
+export function selectable(paragraphs: DocumentParagraph[]) {
+  const usable = paragraphs.filter((p) => p.annotatable !== false);
+  return usable.length > 0 ? usable : paragraphs;
+}
+
 const actions = {
   create: '提出问题', comment: '评论',
   request_review: '已修改请复核', respond: '处理说明', return: '退回待修改', close: '关闭', reopen: '重新打开',
@@ -43,8 +51,7 @@ export function IssuePanel({
   const [messages, setMessages] = useState<Record<string, string>>({});
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
   const editable = version.analysis_status === 'completed';
-  const annotatableParagraphs = version.paragraphs.filter((p) => p.annotatable !== false);
-  const selectableParagraphs = annotatableParagraphs.length > 0 ? annotatableParagraphs : version.paragraphs;
+  const selectableParagraphs = selectable(version.paragraphs);
   const paragraph = version.paragraphs.find(p => p.index === draftIndex);
   const items = externalIssues ?? localItems;
   const filtered = items.filter(i => (!status || status === i.status)
@@ -129,7 +136,7 @@ export function IssuePanel({
         </select>
       </label>
       <blockquote>{paragraph.text.slice(0, 120)}</blockquote>
-      <select name="category" aria-label={mentor ? '批注类别' : '提问类别'}>{['内容', '方法', '逻辑', '其他'].map(k => <option key={k}>{k}</option>)}</select>
+      <select name="category" aria-label={mentor ? '批注类别' : '提问类别'}>{ISSUE_CATEGORIES.map(k => <option key={k}>{k}</option>)}</select>
       <input name="title" aria-label={mentor ? '批注标题' : '提问标题'} placeholder={mentor ? '批注标题' : '简明描述你的疑问'} maxLength={100} required />
       <textarea name="body" aria-label={mentor ? '修改建议' : '提问详情'} placeholder={mentor ? '说明问题和修改建议' : '详细说明遇到的问题或需要导师确认的地方'} maxLength={3000} required />
       <label className="checkbox-inline">

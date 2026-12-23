@@ -3,6 +3,9 @@ from bisect import bisect_left
 import re
 import unicodedata
 
+# Spaces, line breaks and characters that show nothing. Scanned PDFs are full of private-use placeholders.
+UNSEEN = re.compile("[\\s\x00-\x1f\x7f-\x9f\xad\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff"
+                    "\ue000-\uf8ff\U000f0000-\U0010ffff]+")
 CHINESE_FONT_SIZES = {"一号": 26.0, "二号": 22.0, "小二号": 18.0, "三号": 16.0,
                       "小三号": 15.0, "四号": 14.0, "小四号": 12.0, "五号": 10.5}
 HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002ffff\U00030000-\U000323af]")
@@ -183,3 +186,8 @@ def heading_level(text: str, style: str | None = None) -> int | None:
     if re.match(r"^\([一二三四五六七八九十\d]+\)\s*\S", text):
         return 4
     return None
+
+
+def squash(text: str | None) -> str:
+    """What is left to compare when quoted text is looked up. Word, PDF and copied text space it differently."""
+    return UNSEEN.sub("", text or "")

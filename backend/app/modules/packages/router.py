@@ -18,6 +18,7 @@ from app.db.models import (
     FinalReview, FormalSubmission, IssueEvent, Paper, PaperTask, PaperVersion, SpecSnapshot, TaskMaterial,
 )
 from app.modules.auth.router import Actor, Database, require_role
+from app.modules.issues.locate import Paragraphs
 from app.modules.issues.router import _threads
 from app.modules.packages.opinions import (
     NOTICE, RESOLUTIONS, Version, build_entries, comment_text, one_line, opinions_markdown, yes_no,
@@ -112,12 +113,7 @@ def _load_version(store, version: PaperVersion, paper: Paper) -> Version:
         boxes = (store.get_render_summary(version.render_doc_id) or {}).get("preview_paragraph_boxes") or {}
     elif parsed:
         rows = (paper.parsed_ir or {}).get("paragraphs", [])
-    # Word files have no pages of their own. Theirs come from the preview, or stay empty without one.
-    is_pdf = paper.file_ext == "pdf"
-    paragraphs = {row["index"]: {
-        "text": row.get("text") or "",
-        "page": row.get("page_no") if is_pdf else (boxes.get(str(row["index"])) or {}).get("page_no"),
-    } for row in rows}
+    paragraphs = Paragraphs.read(rows, boxes, is_pdf=paper.file_ext == "pdf")
     return Version(str(version.id), version.version_no, _safe(paper.file_name), paper.file_ext, paper.sha256,
                    paper.storage_path, parsed, version.ai_assisted, paragraphs)
 
@@ -219,7 +215,7 @@ def _task_files(db, actor, task) -> tuple[list[Stored], str | None, list[str]]:
 
 def _word_copy(raw: bytes, entries) -> bytes | None:
     comments = [WordComment(entry.place.paragraph_index, f"{entry.item['提出者角色']} {entry.item['编号']}",
-                            entry.item["提出者角色"][0], comment_text(entry.item), entry.excerpt)
+                            entry.item["提出者角色"][0], comment_text(entry.item), entry.excerpt, entry.place.last_index)
                 for entry in entries if entry.place.paragraph_index is not None]
     return add_comments(raw, comments) if comments else None
 
@@ -311,7 +307,7 @@ def review_package(workspace_id: UUID, request: Request, actor: Actor, db: Datab
         PaperVersion.workspace_id == workspace.id, PaperVersion.is_void.is_(False),
         PaperVersion.version_no < version.version_no).order_by(PaperVersion.version_no.desc()).limit(1)).one_or_none()
     before = Version(str(previous[0].id), previous[0].version_no, _safe(previous[1].file_name), previous[1].file_ext,
-                     previous[1].sha256, previous[1].storage_path, False, previous[0].ai_assisted, {}
+                     previous[1].sha256, previous[1].storage_path, False, previous[0].ai_assisted, Paragraphs()
                      ) if previous else None
     db.close()
 

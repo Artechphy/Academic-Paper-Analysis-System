@@ -14,13 +14,13 @@ import pymupdf
 
 from app.config import settings
 from app.db.mongo_store import DocumentStoreError
-from app.modules.issues.locate import locate
+from app.modules.issues.locate import Paragraphs, locate
 from app.parsers.docx_parser import parse_docx
 from app.parsers.latex_annotator import acquire_compile_lock, compile_annotated_pdf, convert_docx_to_pdf
 from app.schemas.annotations import AnchorLocation, MarginNote, PageMode
 from app.schemas.ir import DocumentIR, ParagraphIR
 
-_CACHE_SCHEMA_VERSION = "v4_relocated"
+_CACHE_SCHEMA_VERSION = "v5_spans"
 CACHE_MAX_BYTES = 512 * 1024 * 1024  # 512 MiB combined LRU cap
 _JOB_TTL_SECONDS = 3600.0
 _EXPORT_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="annotated-export")
@@ -230,7 +230,7 @@ def _margin_notes(
     """Opinions anchored to this version or discussed on it, each with its latest reply."""
     notes: list[MarginNote] = []
     version_str = str(version_id)
-    texts = {p.index: {"text": p.text, "page": p.page_no} for p in paragraphs}
+    texts = Paragraphs((p.index, {"text": p.text, "page": p.page_no}) for p in paragraphs)
     for item in workspace_issues:
         anchor = item.get("anchor") or {}
         events = item.get("events") or []

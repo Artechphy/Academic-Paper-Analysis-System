@@ -6,7 +6,7 @@ from fastapi import APIRouter
 from sqlalchemy import func, select
 
 from app.db.models import (
-    ClassGroup, FinalReview, FormalSubmission, Issue, PaperTask, PaperVersion, PaperWorkspace,
+    ClassGroup, CommentDraft, CommentImport, FinalReview, FormalSubmission, Issue, PaperTask, PaperVersion, PaperWorkspace,
     SpecSnapshot, SubmissionGraceGrant, TaskSpecUpgrade, User,
 )
 from app.modules.auth.guidance import pending_guidance
@@ -356,7 +356,43 @@ def _mentor_todos(db, actor: User) -> dict:
             "meta": {"student_name": student.display_name, "version_no": ws.latest_version_no},
         })
 
-    # 3. Active supervised workspaces without formal submission yet (recent progress)
+    # 3. Imported drafts that this mentor has not decided on
+    draft_rows = db.execute(
+        select(PaperVersion, func.count().label("drafts"), PaperWorkspace, PaperTask, User)
+        .select_from(CommentDraft)
+        .join(CommentImport, CommentImport.id == CommentDraft.import_id)
+        .join(PaperVersion, PaperVersion.id == CommentImport.version_id)
+        .join(PaperWorkspace, PaperWorkspace.id == CommentImport.workspace_id)
+        .join(PaperTask, PaperTask.id == PaperWorkspace.task_id)
+        .join(User, User.id == PaperWorkspace.student_id)
+        .where(
+            (PaperWorkspace.mentor_id == actor.id) | (PaperWorkspace.reviewer_id == actor.id),
+            CommentImport.mentor_id == actor.id,
+            CommentDraft.review_status == "pending",
+        )
+        .group_by(PaperVersion.id, PaperWorkspace.id, PaperTask.id, User.id)
+        .order_by(func.max(CommentImport.created_at).desc(), PaperVersion.id)
+    ).all()
+    for version, drafts, ws, task, student in draft_rows:
+        items.append({
+            "id": f"review-drafts:{version.id}",
+            "kind": "review_drafts",
+            "priority": "high",
+            "title": f"审核 {drafts} 条导入的意见草稿：{student.display_name} v{version.version_no}",
+            "why": "逐条通过之前，学生看不到这些草稿",
+            "context": f"任务《{task.title}》",
+            "action_label": "逐条审核",
+            "completion_hint": "每条通过、修改后通过，或驳回",
+            "outcome_hint": "通过的意见和回复会标明 AI 辅助，学生即时可见",
+            "task_id": task.id,
+            "workspace_id": ws.id,
+            "submission_id": None,
+            "issue_id": None,
+            "meta": {"student_name": student.display_name, "version_no": version.version_no,
+                     "version_id": version.id, "draft_count": drafts},
+        })
+
+    # 4. Active supervised workspaces without formal submission yet (recent progress)
     active_ws = db.execute(
         select(PaperWorkspace, PaperTask, User)
         .join(PaperTask, PaperTask.id == PaperWorkspace.task_id)
@@ -397,6 +433,7 @@ def _mentor_todos(db, actor: User) -> dict:
             "pending_reviews": len(pending_items),
             "draft_reviews": draft_count,
             "awaiting_issues": len(awaiting_rows),
+            "pending_drafts": sum(row.drafts for row in draft_rows),
             "active_classes": classes_count,
         },
         "items": items,

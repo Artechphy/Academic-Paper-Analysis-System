@@ -322,6 +322,39 @@ export type CreateIssuePayload =
       ai_assisted: boolean;
     };
 
+export interface CommentDraft {
+  id: string;
+  seq: number;
+  /** Set for a new opinion. A reply has only a body. */
+  title: string | null;
+  body: string;
+  category: string | null;
+  anchor: (IssueAnchor & { reason?: string }) | null;
+  locate_status: 'located' | 'unlocated' | null;
+  review_status: 'pending' | 'approved' | 'rejected';
+  issue_id: string | null;
+  reviewed_at: string | null;
+  reply_to: { issue_id: string; title: string; status: WorkspaceIssue['status'] } | null;
+}
+
+export interface CommentImport {
+  id: string;
+  version_id: string;
+  version_no: number;
+  file_name: string;
+  item_count: number;
+  created_at: string;
+  drafts: CommentDraft[];
+}
+
+export interface DraftDecision {
+  decision: 'approve' | 'reject';
+  title?: string;
+  body?: string;
+  category?: string;
+  position?: { paragraph_index: number };
+}
+
 export type IssueAction = 'comment' | 'request_review' | 'respond' | 'return' | 'close' | 'reopen';
 export type WorkspaceEventKind =
   | 'issue_created'

@@ -14,7 +14,10 @@ from app.modules.workspaces.events import emit_workspace_event
 def _issue_id(code: str) -> UUID:
     if not code.startswith("M-"):
         raise ValueError("意见编号须以 M- 开头")
-    return UUID(code[2:])
+    try:
+        return UUID(code[2:])
+    except ValueError as exc:
+        raise ValueError("意见编号不完整") from exc
 
 
 def _text(value: str) -> str:
@@ -77,12 +80,34 @@ def match_responses(db, workspace_id, answers, expected) -> list[tuple[Issue, Ve
     return [(opinions[item.issue_id], item) for item in answers]
 
 
-def record_event(db, issue, version, action, message="", *, actor, ai_assisted=False, resolution=None):
+def record_event(db, issue, version, action, message="", *, actor, ai_assisted=False, resolution=None) -> IssueEvent:
     if issue.id is None:
         issue.id = uuid4()
-    db.add(IssueEvent(issue_id=issue.id, version_id=version.id, actor_id=actor.id, action=action,
-                      status=issue.status, message=message, anchor=issue.anchor, ai_assisted=ai_assisted,
-                      resolution=resolution))
+    event = IssueEvent(issue_id=issue.id, version_id=version.id, actor_id=actor.id, action=action,
+                       status=issue.status, message=message, anchor=issue.anchor, ai_assisted=ai_assisted,
+                       resolution=resolution)
+    db.add(event)
+    return event
+
+
+def open_issue(db, workspace_id, version, *, actor, title, body, category, anchor, ai_assisted) -> Issue:
+    """Raise an opinion or a question in the caller's transaction, and tell open pages about it once committed."""
+    issue = Issue(workspace_id=workspace_id, source="manual", status="open", title=title, category=category,
+                  body=body, anchor=anchor, ai_assisted=ai_assisted)
+    db.add(issue)
+    record_event(db, issue, version, "create", actor=actor, ai_assisted=ai_assisted)
+    db.flush()
+    emit_workspace_event(db, workspace_id=workspace_id, kind="issue_created", entity_id=issue.id,
+                         version_id=version.id, actor_id=actor.id)
+    return issue
+
+
+def record_action(db, issue, version, action, message="", *, actor, ai_assisted=False) -> IssueEvent:
+    """Add to an opinion's discussion in the caller's transaction, and tell open pages about it once committed."""
+    event = record_event(db, issue, version, action, message, actor=actor, ai_assisted=ai_assisted)
+    emit_workspace_event(db, workspace_id=issue.workspace_id, kind="issue_event", entity_id=issue.id,
+                         version_id=version.id, action=action, actor_id=actor.id)
+    return event
 
 
 def record_responses(db, version, matched, *, actor):

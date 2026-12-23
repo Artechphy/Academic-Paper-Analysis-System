@@ -3,7 +3,10 @@ import type {
   BlindConsensusSummary,
   BlindReviewItem,
   BlindReviewQueueResponse,
+  CommentDraft,
+  CommentImport,
   CreateIssuePayload,
+  DraftDecision,
   DashboardStageFilter,
   DrawPreviewResponse,
   FinalReview,
@@ -258,6 +261,21 @@ export const apiV2 = {
   },
   listIssues(workspaceId: string) {
     return request<WorkspaceIssue[]>(`/workspaces/${workspaceId}/issues`);
+  },
+  listCommentImports(workspaceId: string) {
+    return request<CommentImport[]>(`/workspaces/${workspaceId}/comment-imports`);
+  },
+  importComments(workspaceId: string, versionId: string, file: File) {
+    const form = new FormData();
+    form.append('file', file);
+    return request<CommentImport>(`/workspaces/${workspaceId}/versions/${versionId}/comment-imports`, {
+      method: 'POST', body: form,
+    });
+  },
+  decideCommentDraft(draftId: string, data: DraftDecision) {
+    return request<CommentDraft>(`/comment-drafts/${draftId}/decision`, {
+      method: 'POST', body: JSON.stringify(data),
+    });
   },
   createIssue(workspaceId: string, data: CreateIssuePayload) {
     return request<WorkspaceIssue>(`/workspaces/${workspaceId}/issues`, {

@@ -9,17 +9,15 @@ from sqlalchemy import select
 from app.db.models import Issue, IssueEvent, PaperVersion, User
 from app.modules.auth.router import Actor, Database, require_role
 from app.modules.issues.anchor import AnchorValidationError, validate_and_normalize_anchor
-from app.modules.issues.service import public_anchor, record_event
-from app.modules.workspaces.events import emit_workspace_event
+from app.modules.issues.service import open_issue, public_anchor, record_action
 from app.parsers.preview_pdf import get_preview_pdf_page_count, has_preview_pdf
 from app.modules.workspaces.router import _document_store, _version_for_actor, _workspace
 
 router = APIRouter(tags=["论文问题"])
 
 
-class Basis(BaseModel):
+class Input(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
-    version_id: UUID
 
     @field_validator("*", mode="before")
     @classmethod
@@ -29,14 +27,24 @@ class Basis(BaseModel):
         return value
 
 
-class ManualIssue(Basis):
+class Basis(Input):
+    version_id: UUID
+
+
+class Position(Input):
     anchor_kind: Literal["paragraph", "pdf_bbox"] = "paragraph"
     paragraph_index: int | None = None
     page: int | None = None
     bbox: dict[str, Any] | None = None
     quads: list[Any] | None = None
     excerpt: str | None = None
-    category: Literal["内容", "方法", "逻辑", "其他"]
+
+
+Category = Literal["内容", "方法", "逻辑", "其他"]
+
+
+class ManualIssue(Basis, Position):
+    category: Category
     title: str = Field(min_length=1, max_length=100)
     body: str = Field(min_length=1, max_length=3000)
     ai_assisted: StrictBool
@@ -82,16 +90,17 @@ def list_issues(workspace_id: UUID, actor: Actor, db: Database):
     return _threads(db, workspace_id)
 
 
-def _create_manual_thread(workspace_id: UUID, data: ManualIssue, request: Request, actor: Actor, db: Database):
-    _workspace(db, workspace_id, actor, lock=True)
-    version, paper = _version_for_actor(workspace_id, data.version_id, actor, db)
+def read_paragraphs(request, version, paper):
+    """The parsed paragraphs an opinion can point at."""
     if version.analysis_status != "completed":
         raise HTTPException(409, "请先选择解析完成的版本")
     if paper.ir_doc_id:
         with _document_store(request) as store:
-            paragraphs = store.load_paragraphs_preview(paper.ir_doc_id)
-    else:
-        paragraphs = (paper.parsed_ir or {}).get("paragraphs", [])
+            return store.load_paragraphs_preview(paper.ir_doc_id)
+    return (paper.parsed_ir or {}).get("paragraphs", [])
+
+
+def build_anchor(data: Position, version, paper, paragraphs):
     preview_ready = False
     preview_pages = None
     if (paper.file_ext or "").lower() == "docx":
@@ -99,7 +108,7 @@ def _create_manual_thread(workspace_id: UUID, data: ManualIssue, request: Reques
         if preview_ready:
             preview_pages = get_preview_pdf_page_count(paper.sha256)
     try:
-        anchor = validate_and_normalize_anchor(
+        return validate_and_normalize_anchor(
             anchor_kind=data.anchor_kind,
             version_id=version.id,
             file_ext=paper.file_ext,
@@ -115,22 +124,16 @@ def _create_manual_thread(workspace_id: UUID, data: ManualIssue, request: Reques
         )
     except AnchorValidationError as exc:
         raise HTTPException(exc.status_code, exc.detail) from exc
+
+
+def _create_manual_thread(workspace_id: UUID, data: ManualIssue, request: Request, actor: Actor, db: Database):
+    _workspace(db, workspace_id, actor, lock=True)
+    version, paper = _version_for_actor(workspace_id, data.version_id, actor, db)
+    anchor = build_anchor(data, version, paper, read_paragraphs(request, version, paper))
     if actor.role == "student":
         anchor = anchor | {"authored_by_role": "student"}
-    issue = Issue(workspace_id=workspace_id, source="manual", status="open", title=data.title,
-                  category=data.category, body=data.body, anchor=anchor, ai_assisted=data.ai_assisted)
-    db.add(issue)
-    record_event(db, issue, version, "create", actor=actor, ai_assisted=data.ai_assisted)
-    db.flush()
-    emit_workspace_event(
-        db,
-        workspace_id=workspace_id,
-        kind="issue_created",
-        entity_id=issue.id,
-        version_id=version.id,
-        actor_id=actor.id,
-    )
-    return _save(db, issue)
+    return _save(db, open_issue(db, workspace_id, version, actor=actor, title=data.title, body=data.body,
+                                category=data.category, anchor=anchor, ai_assisted=data.ai_assisted))
 
 
 @router.post("/workspaces/{workspace_id}/issues", status_code=201)
@@ -176,14 +179,5 @@ def add_event(workspace_id: UUID, issue_id: UUID, data: Action, actor: Actor, db
         issue.status = "open"
     else:
         raise HTTPException(409, "问题状态已变化，请刷新")
-    record_event(db, issue, version, action, data.message, actor=actor)
-    emit_workspace_event(
-        db,
-        workspace_id=workspace_id,
-        kind="issue_event",
-        entity_id=issue.id,
-        version_id=version.id,
-        action=action,
-        actor_id=actor.id,
-    )
+    record_action(db, issue, version, action, data.message, actor=actor)
     return _save(db, issue)

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { AiMark } from './Declarations';
+import { DraftReview } from './DraftReview';
 import { IssuePanel, type DiscussionProps } from './IssuePanel';
 import { SelfCheckList } from './SelfCheckList';
 import { StructuredDocumentCanvas } from './StructuredDocumentCanvas';
@@ -469,11 +470,21 @@ export function WorkspaceReaderView({
 interface WorkspaceInspectorProps {
   discussion: DiscussionProps;
   versionDetail: VersionDetail | null;
+  onDraftsChanged: () => void;
 }
 
-export function WorkspaceInspector({ versionDetail, discussion }: WorkspaceInspectorProps) {
+export function WorkspaceInspector({ versionDetail, discussion, onDraftsChanged }: WorkspaceInspectorProps) {
   return (
     <div className="inspector-scroll scroller">
+      {versionDetail && discussion.mentor && (
+        <DraftReview
+          workspaceId={discussion.workspace.id}
+          version={versionDetail}
+          onLocate={discussion.onLocate}
+          onApproved={() => discussion.onIssuesRefresh?.()}
+          onChanged={onDraftsChanged}
+        />
+      )}
       {versionDetail
         ? <IssuePanel {...discussion} version={versionDetail} />
         : <div className="empty-state">上传论文版本后，此处显示导师批注与提问。</div>}

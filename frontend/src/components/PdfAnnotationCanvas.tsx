@@ -688,10 +688,17 @@ export function PdfAnnotationCanvas({
     [pageCount],
   );
 
+  // Read through a ref: a version refreshed in the background must not scroll the reader back.
+  const paragraphsRef = useRef(version.paragraphs);
+  paragraphsRef.current = version.paragraphs;
+
   // Scroll to target page when focusAnchor belongs to the currently displayed version.
   useEffect(() => {
-    if (!focusAnchor || focusAnchor.version_id !== version.id || !focusAnchor.page) return;
-    jumpToPage(focusAnchor.page);
+    if (!focusAnchor || focusAnchor.version_id !== version.id) return;
+    // Opinions on a Word file carry no page. The preview knows which page their paragraph is on.
+    const page = focusAnchor.page
+      ?? paragraphsRef.current.find((p) => p.index === focusAnchor.paragraph_index)?.page_no;
+    if (page) jumpToPage(page);
   }, [focusAnchor, version.id, jumpToPage]);
 
   // Strict same-version overlay projection: never fabricate cross-version bbox alignment.
