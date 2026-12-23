@@ -2,16 +2,22 @@
 
 from contextlib import nullcontext
 from io import BytesIO
-from pathlib import PurePath
+from pathlib import Path, PurePath
+import subprocess
+import sys
+from threading import BoundedSemaphore
 from time import perf_counter
 from typing import Literal
 
 from docx import Document
 from pydantic import BaseModel
-import pymupdf
 
 from app.parsers.base import ParseError, parse_document, pdf_lock
 from app.schemas.ir import DocumentIR
+
+PDF_CHECK = Path(__file__).with_name("pdf_check.py")
+PDF_CHECK_TIMEOUT = 30
+_pdf_checks = BoundedSemaphore(2)
 
 
 class ParseResult(BaseModel):
@@ -38,11 +44,15 @@ def parse_paper(*, file_name: str, file_ext: str, file_bytes: bytes) -> ParseRes
 
 
 def can_open(file_bytes: bytes, file_ext: str) -> bool:
-    """Whether a reader could open the original. Independent of whether it can be parsed into paragraphs."""
+    """Whether a reader could open the original. Independent of whether it can be parsed into paragraphs.
+
+    Never waits for parsing. Raises subprocess.TimeoutExpired when a PDF could not be checked in time.
+    """
+    if file_ext == "pdf":
+        with _pdf_checks:
+            return subprocess.run([sys.executable, "-I", PDF_CHECK], input=file_bytes, timeout=PDF_CHECK_TIMEOUT,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
     try:
-        if file_ext == "pdf":
-            with pdf_lock, pymupdf.open(stream=file_bytes, filetype="pdf") as pdf:
-                return not pdf.needs_pass and pdf.page_count > 0
         return Document(BytesIO(file_bytes)).element.body is not None
-    except Exception:  # Damaged files raise many unrelated errors from the zip, XML and PDF libraries.
+    except Exception:  # Damaged files raise many unrelated errors from the zip and XML libraries.
         return False

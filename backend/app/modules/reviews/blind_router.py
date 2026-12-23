@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from hashlib import sha256
 from pathlib import Path
 import secrets
 from typing import Any, Literal
@@ -14,7 +13,6 @@ from pydantic import Field, JsonValue, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.config import settings
 from app.db.models import (
     FinalReview,
     FormalSubmission,
@@ -39,7 +37,7 @@ from app.modules.reviews.consensus import (
     validate_consensus_policy,
 )
 from app.modules.reviews.queue import ReviewDraftInput, Verdict, _validate_scores
-from app.modules.reviews.router import DOCX_TYPE, _rubric, now
+from app.modules.reviews.router import _rubric, now
 from app.modules.tasks.router import get_task
 from app.modules.workspaces.events import emit_workspace_event
 from app.modules.workspaces.router import _parse_single_range, _stream_file_slice
@@ -925,27 +923,15 @@ def get_blind_source_pdf(assignment_id: UUID, request: Request, actor: Actor, db
 def download_blind_original(assignment_id: UUID, actor: Actor, db: Database):
     assignment, _, _, submission = _get_assignment_for_reviewer(db, assignment_id, actor)
     safe_code = "".join(ch for ch in assignment.blind_code if ch.isalnum() or ch in ("-", "_")) or "blind"
-    if submission.file_ext == "pdf":
-        redacted_path, _ = _resolve_redacted_pdf(submission)
-        data = redacted_path.read_bytes()
-        media_type = "application/pdf"
-        ext = "pdf"
-    else:
-        orig_path = settings.storage_dir / "formal-submissions" / submission.sha256
-        try:
-            data = orig_path.read_bytes()
-        except OSError as exc:
-            raise HTTPException(503, "正式交付原件暂不可用") from exc
-        if sha256(data).hexdigest() != submission.sha256:
-            raise HTTPException(409, "正式交付原件完整性校验失败")
-        media_type = DOCX_TYPE
-        ext = "docx"
+    db.close()  # Converting a Word file can take a while.
+    # Word files carry their author inside, so reviewers get the redacted PDF copy whatever was submitted.
+    redacted_path, _ = _resolve_redacted_pdf(submission)
     return Response(
-        data,
-        media_type=media_type,
+        redacted_path.read_bytes(),
+        media_type="application/pdf",
         headers={
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": f'attachment; filename="{safe_code}.{ext}"',
+            "Content-Disposition": f'attachment; filename="{safe_code}.pdf"',
         },
     )

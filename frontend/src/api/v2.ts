@@ -674,7 +674,11 @@ export const apiV2 = {
       headers: { Authorization: `Bearer ${getStoredToken()}` },
     });
     if (!response.ok) {
-      throw new ApiError(response.status, `脱敏原件下载失败 (${response.status})`);
+      const body = await response.json().catch(() => null);
+      throw new ApiError(
+        response.status,
+        typeof body?.detail === 'string' ? body.detail : `脱敏原件下载失败 (${response.status})`,
+      );
     }
     return response.blob();
   },

@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 import json
 from pathlib import Path
+from subprocess import TimeoutExpired
 from urllib.parse import quote
 from uuid import UUID
 
@@ -107,15 +108,25 @@ def _ensure_submittable(db, workspace, task: PaperTask, version: PaperVersion, p
     return policy, is_overdue, grace_grant
 
 
-def _read_original(paper: Paper) -> bytes:
-    """The original is checked on its own. Whether it has been parsed, or could be, does not matter here."""
+def _read_original(db, paper: Paper) -> bytes:
+    """The original is checked on its own. Whether it has been parsed, or could be, does not matter here.
+
+    Ends the current transaction first, so a slow check never holds a row lock or a database connection.
+    A version keeps its file forever, so the result is still valid afterwards.
+    """
+    path, digest, file_ext = Path(paper.storage_path), paper.sha256, paper.file_ext
+    db.rollback()
     try:
-        raw = Path(paper.storage_path).read_bytes()
+        raw = path.read_bytes()
     except OSError as exc:
         raise HTTPException(503, "论文原件暂不可用") from exc
-    if sha256(raw).hexdigest() != paper.sha256:
+    if sha256(raw).hexdigest() != digest:
         raise HTTPException(503, "论文原件校验失败")
-    if not can_open(raw, paper.file_ext):
+    try:
+        usable = can_open(raw, file_ext)
+    except TimeoutExpired as exc:
+        raise HTTPException(503, "暂时无法检查论文原件，请稍后重试") from exc
+    if not usable:
         raise HTTPException(409, "论文原件无法打开，请检查文件后重新上传")
     return raw
 
@@ -148,6 +159,9 @@ def _build_preview(
     ]
     open_issues = [i for i in manual_issues if i["status"] != "closed"]
     rubric_config = _rubric(task)
+    next_sequence = (db.scalar(
+        select(func.max(FormalSubmission.sequence)).where(FormalSubmission.workspace_id == workspace.id)
+    ) or 0) + 1
     grace_info = None
     if grace_grant is not None:
         granter = db.get(User, grace_grant.granted_by)
@@ -159,6 +173,7 @@ def _build_preview(
             "reason": grace_grant.reason,
         }
     snapshot = {
+        "sequence": next_sequence,
         "version_id": str(version.id),
         "version_no": version.version_no,
         "spec_snapshot_id": str(spec.id),
@@ -178,9 +193,6 @@ def _build_preview(
         "grace_grant": grace_info,
     }
     confirmation = sha256(json.dumps(snapshot, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-    max_seq = db.scalar(
-        select(func.max(FormalSubmission.sequence)).where(FormalSubmission.workspace_id == workspace.id)
-    ) or 0
     blind_mode = active_blind_round_mode(db, task.id)
     return {
         "version_id": version.id,
@@ -203,7 +215,7 @@ def _build_preview(
         "grace_grant": grace_info,
         "blind_review_mode": blind_mode,
         "blind_self_checklist": list(BLIND_SELF_CHECKLIST) if blind_mode else [],
-        "next_sequence": max_seq + 1,
+        "next_sequence": next_sequence,
         "confirmation": confirmation,
         "snapshot": snapshot,
     }
@@ -216,23 +228,36 @@ def preview_submission(workspace_id: UUID, actor: Actor, db: Database, version_i
     task = db.get(PaperTask, workspace.task_id)
     version, paper = _version_for_actor(workspace_id, version_id, actor, db)
     policy, is_overdue, grace_grant = _ensure_submittable(db, workspace, task, version, paper)
-    _read_original(paper)
+    _read_original(db, paper)
     return _build_preview(db, workspace, task, version, paper, policy, is_overdue=is_overdue, grace_grant=grace_grant)
 
 
-@router.post("/workspaces/{workspace_id}/submissions")
-def confirm_submission(workspace_id: UUID, data: ConfirmSubmission, actor: Actor, db: Database):
-    require_role(actor, "student")
-    workspace = _workspace(db, workspace_id, actor, lock=True)
-    existing = db.scalar(
+def _already_delivered(db, workspace, data: ConfirmSubmission) -> FormalSubmission | None:
+    """The delivery this request already made. Once the paper is returned, its confirmation is simply out of date."""
+    if workspace.status == "revision_requested":
+        return None
+    return db.scalar(
         select(FormalSubmission).where(
             FormalSubmission.workspace_id == workspace.id,
             FormalSubmission.version_id == data.version_id,
             FormalSubmission.confirmation == data.confirmation,
         )
     )
-    if existing is not None:
-        return _submission_payload(existing)
+
+
+@router.post("/workspaces/{workspace_id}/submissions")
+def confirm_submission(workspace_id: UUID, data: ConfirmSubmission, actor: Actor, db: Database):
+    require_role(actor, "student")
+    delivered = _already_delivered(db, _workspace(db, workspace_id, actor), data)
+    if delivered is not None:
+        return _submission_payload(delivered)
+    _, paper = _version_for_actor(workspace_id, data.version_id, actor, db)
+    raw = _read_original(db, paper)
+    # The same request may have been completed while the file was being checked, so look again under the lock.
+    workspace = _workspace(db, workspace_id, actor, lock=True)
+    delivered = _already_delivered(db, workspace, data)
+    if delivered is not None:
+        return _submission_payload(delivered)
 
     # Hold the task so its specification cannot be upgraded between this check and the commit.
     task = db.get(PaperTask, workspace.task_id, with_for_update={"read": True}, populate_existing=True)
@@ -240,9 +265,8 @@ def confirm_submission(workspace_id: UUID, data: ConfirmSubmission, actor: Actor
     policy, is_overdue, grace_grant = _ensure_submittable(db, workspace, task, version, paper)
     plan = _build_preview(db, workspace, task, version, paper, policy, is_overdue=is_overdue, grace_grant=grace_grant)
     if data.confirmation != plan["confirmation"]:
-        raise HTTPException(409, "意见或规范已变化，请重新确认后再提交")
+        raise HTTPException(409, "意见、规范或提交状态已变化，请重新确认后再提交")
 
-    raw = _read_original(paper)
     _store(raw, settings.storage_dir / "formal-submissions" / paper.sha256)
 
     submission = FormalSubmission(

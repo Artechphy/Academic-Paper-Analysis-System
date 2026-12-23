@@ -439,7 +439,10 @@ def get_or_create_redacted_pdf(submission: FormalSubmission) -> Path:
     else:
         raise ValueError("当前正式交付格式不支持脱敏 PDF 预览")
 
-    cleaned = strip_pdf_metadata_bytes(source_pdf_bytes)
+    try:
+        cleaned = strip_pdf_metadata_bytes(source_pdf_bytes)
+    except Exception as exc:  # MuPDF raises its own error types for damaged files.
+        raise ValueError("原件无法脱敏，暂不能提供，请联系教秘处理") from exc
     tmp_path = cache_dir / f".{submission.sha256}.{uuid4().hex}.tmp"
     try:
         tmp_path.write_bytes(cleaned)

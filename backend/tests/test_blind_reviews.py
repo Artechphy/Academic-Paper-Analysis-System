@@ -28,6 +28,8 @@ from app.db.models import (
 )
 from app.db.seed import seed_builtin_templates, seed_s0_demo_users
 from app.modules.auth.security import hash_password, issue_token
+from app.config import settings
+from app.modules.reviews import blind
 from app.modules.reviews.blind import DOUBLE_BLIND_FORBIDDEN_FIELDS
 from tests.fixtures_generator import make_pku_pdf
 from tests.test_s0_platform_core import (
@@ -579,8 +581,9 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
     assert str(mentor_c_id) not in json.dumps(stu_reviews, ensure_ascii=False)
 
 
-def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path):
+def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path, monkeypatch):
     """Blind reviewers can inspect DOCX formal submissions via metadata-stripped redacted PDF stream."""
+    from docx import Document
     from tests.fixtures_generator import make_pku_docx
 
     client, db_sessions, _ = s4_runtime
@@ -593,6 +596,9 @@ def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path):
     workspace = _json(_claim(client, student, task), 201)
 
     docx_path = make_pku_docx(tmp_path / "blind_docx")
+    document = Document(docx_path)
+    document.core_properties.author = document.core_properties.last_modified_by = "张明"
+    document.save(docx_path)
     ver = _upload(client, student, workspace, "20220101_张明_双盲DOCX.docx", docx_path.read_bytes())
     detail = _analysis(client, student, workspace, ver)
     assert detail["analysis_status"] == "completed"
@@ -632,3 +638,20 @@ def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path):
     finally:
         doc.close()
     assert "张明".encode() not in resp.content
+
+    # The download is the same redacted copy. The Word file itself carries the author and is never handed out.
+    download = client.get(f"{API}/blind-reviews/{assign_id}/original", headers=mentor_c)
+    assert download.status_code == 200 and download.headers["content-type"] == "application/pdf"
+    assert download.content == resp.content
+    assert f'filename="{locked["assignments"][0]["blind_code"]}.pdf"' in download.headers["content-disposition"]
+
+    # When a copy cannot be redacted the reviewer gets nothing but a reason.
+    def fail(_):
+        raise pymupdf.mupdf.FzErrorFormat("broken object")
+
+    monkeypatch.setattr(blind, "strip_pdf_metadata_bytes", fail)
+    for cached in (settings.storage_dir / "blind-redacted-pdfs").iterdir():
+        cached.unlink()
+    for path in ("source-pdf", "original"):
+        refused = client.get(f"{API}/blind-reviews/{assign_id}/{path}", headers=mentor_c)
+        assert refused.status_code == 409 and "教秘" in refused.json()["detail"]

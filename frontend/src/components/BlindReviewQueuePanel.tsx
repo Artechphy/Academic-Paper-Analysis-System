@@ -339,14 +339,14 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
                     onClick={async () => {
                       try {
                         const blob = await apiV2.downloadBlindOriginal(detail.assignment_id);
-                        triggerBlobDownload(blob, `${detail.blind_code}.${detail.file_ext}`);
+                        triggerBlobDownload(blob, `${detail.blind_code}.pdf`);
                       } catch (err) {
                         onNotify(err instanceof ApiError ? err.message : '脱敏原件下载失败');
                       }
                     }}
                   >
                     <Download size={13} strokeWidth={1.65} />
-                    <span>下载脱敏原件 ({detail.blind_code}.{detail.file_ext})</span>
+                    <span>下载脱敏原件 ({detail.blind_code}.pdf)</span>
                   </button>
                   {!isReadOnly && (
                     <button
