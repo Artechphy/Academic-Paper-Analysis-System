@@ -23,6 +23,11 @@ def _text(value: str) -> str:
     return value
 
 
+def returned_title(sequence: int) -> str:
+    """Title of the opinion raised by returning a delivery. Packages use it to pair the two."""
+    return f"终评退回修改（第 {sequence} 次交付）"
+
+
 IssueCode = Annotated[str, AfterValidator(_issue_id)]
 
 

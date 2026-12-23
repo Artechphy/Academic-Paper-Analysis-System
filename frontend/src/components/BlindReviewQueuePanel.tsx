@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CheckCircle2, Download, Save, ShieldCheck, ShieldOff } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
 import { AiDeclaration, AiMark, FixedNotice } from './Declarations';
+import { PackageButton } from './PackageButton';
 import type { BlindReviewItem, BlindReviewQueueResponse, FinalVerdict } from '../types/v2';
 
 const BLIND_STORAGE_KEY = 'paper_platform_v2_blind_assignment_id';
@@ -341,6 +342,13 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
                   </div>
                 </div>
                 <div className="action-row-ops">
+                  <PackageButton
+                    key={detail.assignment_id}
+                    label="下载审稿包"
+                    title="脱敏原件、评审标准、约束说明和评委指引，供本地 Agent 使用"
+                    load={() => apiV2.downloadBlindPackage(detail.assignment_id)}
+                    onNotify={onNotify}
+                  />
                   <button
                     type="button"
                     className="btn-subtle"

@@ -332,6 +332,7 @@ export default function App() {
           onOpenCreateTask={() => setCreateTaskOpen(true)}
           onOpenCloneSpec={() => setCloneSpecOpen(true)}
           onOpenReviewQueue={() => setView('mentor-review-queue')}
+          onNotify={notify}
         />
 
         <div className="doc-scroller scroller">

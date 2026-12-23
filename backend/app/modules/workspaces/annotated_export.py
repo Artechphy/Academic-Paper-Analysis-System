@@ -14,12 +14,13 @@ import pymupdf
 
 from app.config import settings
 from app.db.mongo_store import DocumentStoreError
+from app.modules.issues.locate import locate
 from app.parsers.docx_parser import parse_docx
 from app.parsers.latex_annotator import acquire_compile_lock, compile_annotated_pdf, convert_docx_to_pdf
 from app.schemas.annotations import AnchorLocation, MarginNote, PageMode
 from app.schemas.ir import DocumentIR, ParagraphIR
 
-_CACHE_SCHEMA_VERSION = "v3_human"
+_CACHE_SCHEMA_VERSION = "v4_relocated"
 CACHE_MAX_BYTES = 512 * 1024 * 1024  # 512 MiB combined LRU cap
 _JOB_TTL_SECONDS = 3600.0
 _EXPORT_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="annotated-export")
@@ -224,15 +225,23 @@ def _margin_notes(
     workspace_issues: list[dict[str, Any]],
     version_id: UUID,
     page_rects: dict[int, tuple[float, float]],
+    paragraphs: list[ParagraphIR],
 ) -> list[MarginNote]:
     """Opinions anchored to this version or discussed on it, each with its latest reply."""
     notes: list[MarginNote] = []
     version_str = str(version_id)
+    texts = {p.index: {"text": p.text, "page": p.page_no} for p in paragraphs}
     for item in workspace_issues:
         anchor = item.get("anchor") or {}
         events = item.get("events") or []
         if anchor.get("version_id") != version_str and not any(e.get("version_id") == version_str for e in events):
             continue
+        if anchor.get("version_id") != version_str:
+            # Its paragraph and page belong to an older version, so find the quoted text in this one.
+            index = locate(texts, anchor, same_version=False).paragraph_index
+            anchor = {"authored_by_role": anchor.get("authored_by_role"), "paragraph_index": index,
+                      "page": None if index is None else texts[index]["page"],
+                      "excerpt": None if index is None else anchor.get("excerpt")}
         author = "student" if "student" in (events[0].get("role") if events else None, anchor.get("authored_by_role")) else "mentor"
         title = str(item.get("title") or "").strip()
         body = str(item.get("body") or "").strip()
@@ -367,8 +376,11 @@ def build_version_annotated_pdf(
         else:
             source_pdf = storage_path
 
-        notes = _margin_notes(workspace_issues, version_id, _page_rects(source_pdf)) if workspace_issues else []
-        needs_paragraphs = any(n.anchor.bbox is None and n.anchor.paragraph_index is not None for n in notes)
+        needs_paragraphs = any(
+            (item.get("anchor") or {}).get("version_id") != str(version_id)
+            or (not item["anchor"].get("bbox") and item["anchor"].get("paragraph_index") is not None)
+            for item in workspace_issues
+        )
         paragraphs = (
             _load_paragraphs(
                 store=store,
@@ -381,6 +393,8 @@ def build_version_annotated_pdf(
             if needs_paragraphs
             else []
         )
+        notes = (_margin_notes(workspace_issues, version_id, _page_rects(source_pdf), paragraphs)
+                 if workspace_issues else [])
 
         cache_dir.mkdir(parents=True, exist_ok=True)
         enforce_cache_lru(

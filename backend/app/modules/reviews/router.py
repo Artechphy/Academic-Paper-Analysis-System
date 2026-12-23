@@ -335,6 +335,11 @@ def download_submission_original(workspace_id: UUID, submission_id: UUID, actor:
 @router.get("/workspaces/{workspace_id}/reviews")
 def list_workspace_reviews(workspace_id: UUID, actor: Actor, db: Database):
     _workspace(db, workspace_id, actor)
+    return visible_reviews(db, workspace_id, as_student=actor.role == "student")
+
+
+def visible_reviews(db, workspace_id: UUID, *, as_student: bool) -> list[dict]:
+    """Students see submitted reviews only, and blind reviewers under a code name."""
     query = (
         select(FinalReview, FormalSubmission.sequence, User.display_name, ReviewRound.mode)
         .join(FormalSubmission, FormalSubmission.id == FinalReview.submission_id)
@@ -344,14 +349,14 @@ def list_workspace_reviews(workspace_id: UUID, actor: Actor, db: Database):
         .where(FinalReview.workspace_id == workspace_id)
         .order_by(FormalSubmission.sequence.desc(), FinalReview.round_no.asc(), FinalReview.created_at.asc(), FinalReview.id.asc())
     )
-    if actor.role == "student":
+    if as_student:
         query = query.where(FinalReview.status == "submitted")
     rows = db.execute(query).all()
     blind_index_by_sub_round: dict[tuple[UUID, int], int] = {}
     items = []
     for review, seq, name, round_mode in rows:
         is_blind = round_mode in {"single_blind", "double_blind", "arbitration"}
-        if actor.role == "student" and is_blind:
+        if as_student and is_blind:
             key = (review.submission_id, review.round_no)
             idx = blind_index_by_sub_round.get(key, 0)
             blind_index_by_sub_round[key] = idx + 1

@@ -643,27 +643,12 @@ def get_source_pdf(workspace_id: UUID, version_id: UUID, request: Request, actor
     )
 
 
-@router.post("/workspaces/{workspace_id}/versions/{version_id}/annotated-pdf")
-def export_version_annotated_pdf(
-    workspace_id: UUID,
-    version_id: UUID,
-    request: Request,
-    actor: Actor,
-    db: Database,
-    payload: AnnotatedPdfExportRequest | None = None,
-):
-    """Export an annotated PDF for any completed DOCX or PDF version (200 on cache hit, 202 async job on miss)."""
-    version, paper = _version_for_actor(workspace_id, version_id, actor, db)
-    if version.analysis_status != "completed":
-        raise HTTPException(409, "仅支持对解析完成的论文版本导出批注版")
-    file_ext = (paper.file_ext or "").lower()
-    if file_ext not in {"docx", "pdf"}:
-        raise HTTPException(409, "当前文件格式不支持导出批注版 PDF")
-
+def annotated_export_args(db, version, paper, *, page_mode, store):
+    """What the annotated PDF of a version is built from. Identical arguments mean the same cached file."""
     issues_list = list(
         db.scalars(
             select(Issue)
-            .where(Issue.workspace_id == workspace_id, Issue.source == "manual")
+            .where(Issue.workspace_id == version.workspace_id, Issue.source == "manual")
             .order_by(Issue.created_at.asc(), Issue.id.asc())
         )
     )
@@ -700,19 +685,41 @@ def export_version_annotated_pdf(
         for item in issues_list
     ]
 
-    export_args = {
+    return {
         "version_id": version.id,
         "version_no": version.version_no,
         "file_name": paper.file_name,
-        "file_ext": file_ext,
+        "file_ext": (paper.file_ext or "").lower(),
         "paper_sha256": paper.sha256,
         "storage_path": Path(paper.storage_path),
         "ir_doc_id": paper.ir_doc_id,
         "parsed_ir": paper.parsed_ir,
         "workspace_issues": workspace_issue_rows,
-        "page_mode": (payload or AnnotatedPdfExportRequest()).page_mode,
-        "store": getattr(request.app.state, "document_store", None),
+        "page_mode": page_mode,
+        "store": store,
     }
+
+
+@router.post("/workspaces/{workspace_id}/versions/{version_id}/annotated-pdf")
+def export_version_annotated_pdf(
+    workspace_id: UUID,
+    version_id: UUID,
+    request: Request,
+    actor: Actor,
+    db: Database,
+    payload: AnnotatedPdfExportRequest | None = None,
+):
+    """Export an annotated PDF for any completed DOCX or PDF version (200 on cache hit, 202 async job on miss)."""
+    version, paper = _version_for_actor(workspace_id, version_id, actor, db)
+    if version.analysis_status != "completed":
+        raise HTTPException(409, "仅支持对解析完成的论文版本导出批注版")
+    file_ext = (paper.file_ext or "").lower()
+    if file_ext not in {"docx", "pdf"}:
+        raise HTTPException(409, "当前文件格式不支持导出批注版 PDF")
+
+    export_args = annotated_export_args(
+        db, version, paper, page_mode=(payload or AnnotatedPdfExportRequest()).page_mode,
+        store=getattr(request.app.state, "document_store", None))
     # Release DB connection before file I/O or background compilation.
     db.close()
 

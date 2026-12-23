@@ -9,6 +9,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { AnnotatedExportPopover } from './AnnotatedExportPopover';
+import { WorkspacePackageButton } from './PackageButton';
 import type { ActiveView } from './AppSidebar';
 import type { Account, VersionDetail, WorkspaceSummary } from '../types/v2';
 
@@ -64,6 +65,7 @@ interface AppTopbarProps {
   onOpenCreateTask: () => void;
   onOpenCloneSpec: () => void;
   onOpenReviewQueue: () => void;
+  onNotify: (msg: string) => void;
 }
 
 export function AppTopbar({
@@ -89,6 +91,7 @@ export function AppTopbar({
   onOpenCreateTask,
   onOpenCloneSpec,
   onOpenReviewQueue,
+  onNotify,
 }: AppTopbarProps) {
   const reviewState = REVIEW_STATE[activeWorkspace?.status ?? 'in_progress'];
   return (
@@ -142,6 +145,15 @@ export function AppTopbar({
                 <span>终评 {reviewState.label}</span>
               </span>
             </div>
+            {activeWorkspace && (
+              <WorkspacePackageButton
+                key={versionDetail.id}
+                role={user.role}
+                workspaceId={activeWorkspace.id}
+                version={versionDetail}
+                onNotify={onNotify}
+              />
+            )}
             <AnnotatedExportPopover
               versionDetail={versionDetail}
               annotatedPageMode={annotatedPageMode}

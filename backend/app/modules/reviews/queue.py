@@ -11,7 +11,7 @@ from app.db.models import (
     ClassGroup, FinalReview, FormalSubmission, Issue, PaperTask, PaperVersion, PaperWorkspace, User,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
-from app.modules.issues.service import public_anchor, record_event
+from app.modules.issues.service import public_anchor, record_event, returned_title
 from app.modules.reviews.router import _rubric, _submission_payload, now
 
 router = APIRouter(tags=["连续终评"])
@@ -462,7 +462,7 @@ def submit_final_review(submission_id: UUID, data: ReviewSubmitInput, actor: Act
                 workspace_id=workspace.id,
                 source="manual",
                 status="open",
-                title=f"终评退回修改（第 {sub.sequence} 次交付）",
+                title=returned_title(sub.sequence),
                 category="内容",
                 body=data.comment[:3000],
                 anchor=anchor,

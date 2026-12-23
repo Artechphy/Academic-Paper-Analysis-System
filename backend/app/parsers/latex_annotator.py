@@ -155,7 +155,7 @@ class _TextIndex:
 
 
 def _locate(notes, pdf, paragraphs):
-    """Give every note a page, and a box when its text can be found there."""
+    """Give every note a box when its text can be found. A note without any position keeps no page."""
     page_count = pdf.page_count
     by_index = {p.index: p for p in paragraphs}
     index = None
@@ -172,18 +172,21 @@ def _locate(notes, pdf, paragraphs):
             if found:
                 page, bbox = found
         located.append(note.model_copy(update={
-            "anchor": anchor.model_copy(update={"page": page or 1, "bbox": bbox}),
+            "anchor": anchor.model_copy(update={"page": page, "bbox": bbox}),
         }))
     return located
 
 
 def select_notes(notes, *, max_per_page=_MAX_PER_PAGE, max_total=_MAX_NOTES):
-    """Bound the cards on each page. Unresolved opinions with a known position come first."""
+    """Bound the cards on each page. Unresolved opinions with a known position come first.
+
+    Opinions without a page are only listed on the cover, since any spot on a page would be a guess.
+    """
     rank = {"open": 0, "awaiting_review": 1, "closed": 2}
     per_page = defaultdict(int)
     selected = []
     for note in sorted(notes, key=lambda n: (rank[n.status], n.anchor.bbox is None)):
-        if per_page[note.anchor.page] < max_per_page and len(selected) < max_total:
+        if note.anchor.page and per_page[note.anchor.page] < max_per_page and len(selected) < max_total:
             per_page[note.anchor.page] += 1
             selected.append(note)
     return selected
@@ -269,10 +272,12 @@ def _tex(pdf, notes, selected, file_name, page_mode):
     ]
     if notes:
         text.append(r"{\large\textbf{人工批注与师生问答摘要}}\par\vspace{2mm}")
-        for note in (mentor_notes + student_notes)[:12]:
+        # Opinions that are not drawn on any page come first, since the cover is the only place they appear.
+        for note in sorted(mentor_notes + student_notes, key=lambda n: n.anchor.page is not None)[:12]:
             tag = "导师批注" if note.author == "mentor" else "学生提问"
             text.append(
-                r"\textbf{[" + tag + "] " + latex_escape(note.title[:42]) + f"（P{note.anchor.page}）" + r"}："
+                r"\textbf{[" + tag + "] " + latex_escape(note.title[:42])
+                + (f"（P{note.anchor.page}）" if note.anchor.page else "（未标在页面上）") + r"}："
                 + latex_escape(note.text[:70]) + r"\par"
             )
         text.append(r"\vspace{4mm}")

@@ -52,6 +52,19 @@ export function getStoredToken(): string | null {
   return sessionStorage.getItem(TOKEN_KEY);
 }
 
+async function downloadPackage(path: string): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch(`/api/v2${path}`, { headers: { Authorization: `Bearer ${getStoredToken()}` } });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(
+      response.status,
+      typeof body?.detail === 'string' ? body.detail : `下载包生成失败 (${response.status})`,
+    );
+  }
+  const encoded = response.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  return { blob: await response.blob(), filename: encoded ? decodeURIComponent(encoded) : '下载包.zip' };
+}
+
 export function setStoredToken(token: string | null): void {
   if (token) {
     sessionStorage.setItem(TOKEN_KEY, token);
@@ -372,6 +385,15 @@ export const apiV2 = {
       // ignore non-JSON error body
     }
     throw new ApiError(response.status, detail);
+  },
+  downloadStudentPackage(workspaceId: string, versionId: string) {
+    return downloadPackage(`/workspaces/${workspaceId}/package?version_id=${versionId}`);
+  },
+  downloadReviewPackage(workspaceId: string, versionId: string) {
+    return downloadPackage(`/workspaces/${workspaceId}/review-package?version_id=${versionId}`);
+  },
+  downloadBlindPackage(assignmentId: string) {
+    return downloadPackage(`/blind-reviews/${assignmentId}/package`);
   },
   workspaceEventsUrl(workspaceId: string) {
     return `/api/v2/workspaces/${workspaceId}/events/stream`;
