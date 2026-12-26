@@ -354,13 +354,25 @@ def _table_rows(sessions):
                 if not table.name.startswith("format_check")}
 
 
+def _exports(room):
+    """All words in both exports of the secretary's board."""
+    csv, xlsx = (room.c.get(f"{API}/tasks/{room.task['id']}/dashboard/export", headers=room.sec, params={"format": kind})
+                 for kind in ("csv", "xlsx"))
+    assert csv.status_code == xlsx.status_code == 200 and "甲" in csv.text
+    with ZipFile(BytesIO(xlsx.content)) as book:
+        sheets = "".join(book.read(name).decode() for name in sorted(book.namelist())
+                         if name.startswith("xl/worksheets/") or name == "xl/sharedStrings.xml")
+    assert not re.search("正确率|剩余问题|没有核对|C-1", csv.text + sheets)
+    return csv.text, sheets
+
+
 def test_files_agree_and_nothing_else_changes(room, tmp_path):
     student, space, (version,) = room.student("甲", BAD, submit=True)
     picture = make_pku_pdf(tmp_path / "a.pdf").read_bytes()
     room.student("乙", picture, submit=True)
     hidden, hidden_space, (hidden_version,) = room.student("丙草稿", BAD)
     room.student("同名", GOOD, submit=True, number=False)
-    before = _table_rows(room.sessions)
+    before, board = _table_rows(room.sessions), _exports(room)
     batch = room.check_all()
     state, files = room.package(batch)
     assert (state["done"], state["total"]) == (3, 3) and state["export_name"].endswith(".zip")
@@ -388,6 +400,7 @@ def test_files_agree_and_nothing_else_changes(room, tmp_path):
     assert job["status"] == "completed" and "10/12，83%" in words(content)[0] and "按中途稿检查" in words(content)[0]
     other_job = f"{url}/jobs/{job['job_id']}"
     assert room.c.get(other_job, headers=student).status_code == 404
+    assert _exports(room) == board  # The secretary's exports know nothing about the checks.
     assert _table_rows(room.sessions) == before
 
 
@@ -452,8 +465,27 @@ def test_a_place_that_is_not_certain_is_not_guessed():
     assert [place and place[0] for place in places] == [2, 3, None, 3, None, None]
 
 
+@pytest.mark.parametrize("headers,marked", [
+    ({"*": "第一章 绪论", "第二章": "第一章 绪论"}, "本章给出了结果"),  # The same header is right in chapter 1.
+    ({"致谢": "北京大学博士学位论文"}, "致谢"),
+])
+def test_a_wrong_header_is_marked_in_its_own_part(headers, marked, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "revisions_dir", tmp_path)
+    monkeypatch.setattr(settings, "render_assets_dir", tmp_path)
+    data = make(changed(("第二章 结果", ("section", "第二章"), "第二章 结果"), ("附录A 补充材料", ("section", "附录"), "附录A 补充材料")),
+                headers={"*": "第一章 绪论", "第二章": "第二章 结果"} | headers)
+    path = tmp_path / "paper.docx"
+    path.write_bytes(data)
+    items = service._examine(path, sha256(data).hexdigest())["items"]
+    assert [item["check"] for item in items if item["issues"]] == ["C-12"]
+    pages = words(check_pdf.build_annotated_pdf(check_pdf.CheckedPaper(
+        "测试", None, 1, "论文.docx", sha256(data).hexdigest(), path, "final", UUID(int=1), "1", datetime.now(UTC), items)))
+    page = pages[int(re.search(r"本文件第(\d+)页", pages[0])[1]) - 1]
+    assert marked in page and "页眉与论文一致" in page
+
+
 @needs_samples
-@pytest.mark.parametrize("name,unmarked", [("S02", set()), ("S05", {"C-12"})])
+@pytest.mark.parametrize("name,unmarked", [("S02", set()), ("S05", set())])
 def test_sample_problems_are_marked_where_they_are(name, unmarked, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "revisions_dir", tmp_path)
     monkeypatch.setattr(settings, "render_assets_dir", tmp_path)
@@ -473,6 +505,12 @@ def test_sample_problems_are_marked_where_they_are(name, unmarked, tmp_path, mon
         if item["check"] in where:
             for finding in item["issues"]:
                 # The paragraph itself stands on one of the marked pages. Titles in the contents are set apart from their numbers.
+                if finding["paragraph_index"] is None:
+                    shown = check_pdf._normalized(finding["evidence"][0].removeprefix("页眉："))
+                    page = next(int(page) for check, page in marks if check == item["check"])
+                    top = re.sub(r'styleref"[^"]*"', "", check_pdf._normalized(pages[page - 1][:80]))
+                    assert top.startswith(shown)
+                    continue
                 body = re.sub(r"^[\d.\s]+", "", _text(data, finding["paragraph_index"]).split("\t")[0])
                 body = check_pdf._normalized(re.sub(r"[\d.\s]+$", "", body))[:12]
                 # A long paragraph may begin on the page before the words in question.

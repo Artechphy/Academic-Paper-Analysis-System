@@ -3,7 +3,7 @@ from dataclasses import asdict
 import json
 import sys
 
-from app.format_check import check_docx
+from app.format_check.checks import check_docx
 from app.parsers.base import ParseError
 
 try:

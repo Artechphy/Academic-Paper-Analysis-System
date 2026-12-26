@@ -22,7 +22,7 @@ from app.parsers.latex_annotator import (
 from app.parsers.preview_pdf import has_preview_pdf, preview_pdf_path
 from app.schemas.annotations import AnchorLocation, MarginNote
 
-LAYOUT_VERSION = "1"  # Change it with the layout, so that older cached files are not used.
+LAYOUT_VERSION = "2"  # Change it with the layout, so that older cached files are not used.
 BEIJING = timezone(timedelta(hours=8))
 MODE_LABEL = {"draft": "中途稿", "final": "定稿"}
 
@@ -97,11 +97,55 @@ def _rising(points):
     return chain[::-1]
 
 
-def locate(pdf, paragraphs: dict[int, str], findings) -> list[tuple[int, list[float]] | None]:
+HEADER_STRIP = 0.12  # The part of a page, from the top, that can hold its header.
+
+
+def _header_on(page, wanted):
+    """The box of the page header, if it holds this text."""
+    limit = page.rect.y0 + page.rect.height * HEADER_STRIP
+    words = [(pymupdf.Rect(item[:4]) * page.rotation_matrix, _normalized(item[4])) for item in page.get_text("words", sort=True)]
+    words = [(box, text) for box, text in words if text and box.y1 <= limit]
+    # LibreOffice prints the code of some fields in front of their value.
+    if wanted not in re.sub(r'styleref"[^"]*"', "", "".join(text for _, text in words)):
+        return None
+    box = words[0][0]
+    for other, _ in words[1:]:
+        box |= other
+    return list(box)
+
+
+def _header_place(pdf, headers, texts, page_of, finding):
+    """The first page that shows a wrong header, looked for only in the part of the paper that has it.
+
+    The same words can be right in one chapter and wrong in the next, so the part named by the finding must hold them.
+    """
+    wanted = _normalized(finding["evidence"][0].removeprefix("页眉：")) if finding["evidence"] else ""
+    same = [indexes for text, indexes in headers if wanted and _normalized(text) == wanted]
+    parts = same
+    if finding.get("section"):
+        parts = [indexes for indexes in same if _normalized(finding["section"]) in {texts.get(index) for index in indexes}]
+    elif len(same) > 1:
+        return None
+    if not parts or not parts[0]:
+        return None
+    if len(same) > 1:  # Only pages that surely belong to this part.
+        numbers = sorted({page_of[index] for index in parts[0] if index in page_of})
+    else:
+        first = max((page for index, page in page_of.items() if index < min(parts[0])), default=1)
+        last = min((page for index, page in page_of.items() if index > max(parts[0])), default=pdf.page_count)
+        numbers = range(first, last + 1)
+    for number in numbers:
+        if box := _header_on(pdf[number - 1], wanted):
+            return number, box
+    return None
+
+
+def locate(pdf, paragraphs: dict[int, str], findings, headers=()) -> list[tuple[int, list[float]] | None]:
     """Where each finding is, or None when its place is not certain.
 
     A heading also stands in the table of contents, and a phrase can occur many times. So paragraphs that occur
     exactly once are fixed first, and a finding is only searched between its fixed neighbours.
+    `headers` holds the text of each page header with the indexes of the paragraphs in its part of the paper.
     """
     pages = _Pages(pdf)
     texts = {index: _normalized(text) for index, text in paragraphs.items()}
@@ -114,9 +158,12 @@ def locate(pdf, paragraphs: dict[int, str], findings) -> list[tuple[int, list[fl
                 fixed.append((index, position))
     fixed = _rising(fixed)
     order = [index for index, _ in fixed]
+    page_of = {index: pages.box(position, position + 1)[0] for index, position in fixed}
 
     def search(finding):
         index = finding["paragraph_index"]
+        if index is None:
+            return _header_place(pdf, headers, texts, page_of, finding)
         body = texts.get(index)
         if not body:
             return None
@@ -209,15 +256,18 @@ def build_annotated_pdf(paper: CheckedPaper, *, lock_timeout=120.0) -> bytes:
     summary = summarize(paper.items, paper.mode)
     findings = _findings(summary["items"])
     paragraphs: dict[int, str] = {}
-    for para in read_word(data).paras:  # A text box shares the number of the paragraph it hangs on.
+    word = read_word(data)
+    for para in word.paras:  # A text box shares the number of the paragraph it hangs on.
         if para.index is not None:
             paragraphs.setdefault(para.index, para.text)
+
+    headers = [(header.text, {para.index for para in word.paras if para.section == header.section}) for header in word.headers]
 
     with acquire_compile_lock(timeout_seconds=lock_timeout):
         ready = has_preview_pdf(paper.sha256)
         source = preview_pdf_path(paper.sha256) if ready else convert_docx_to_pdf(paper.path, _pdf_cache_dir())
         with pdf_lock, pymupdf.open(source, filetype="pdf") as pdf:
-            places = locate(pdf, paragraphs, findings)
+            places = locate(pdf, paragraphs, findings, headers)
         notes = [MarginNote(author="check", label=finding["title"], status="open", title=_cut(finding["message"], 32),
                             text=_cut(_quotes(finding), 60),
                             anchor=AnchorLocation(page=place[0], bbox=place[1]) if place else AnchorLocation())
