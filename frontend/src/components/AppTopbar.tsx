@@ -9,6 +9,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { AnnotatedExportPopover } from './AnnotatedExportPopover';
+import { WorkspacePackageButton } from './PackageButton';
 import type { ActiveView } from './AppSidebar';
 import type { Account, VersionDetail, WorkspaceSummary } from '../types/v2';
 
@@ -20,6 +21,7 @@ const ROLE_LABEL: Record<Account['role'], string> = {
 
 const VIEW_TITLES: Record<Exclude<ActiveView, 'workspace-reader'>, string> = {
   'student-home': '今日待办',
+  'mentor-format-check': '格式检测',
   'mentor-home': '今日待办',
   'secretary-home': '任务概览',
   'student-tasks': '任务与班级',
@@ -30,6 +32,13 @@ const VIEW_TITLES: Record<Exclude<ActiveView, 'workspace-reader'>, string> = {
   'secretary-specs': '规范配置库',
 };
 
+const REVIEW_STATE: Record<WorkspaceSummary['status'], { label: string; tone: string }> = {
+  in_progress: { label: '未提交', tone: 'muted' },
+  submitted: { label: '待评审', tone: 'accent' },
+  revision_requested: { label: '退回修改', tone: 'warn' },
+  reviewed: { label: '已完成', tone: 'ok' },
+};
+
 interface AppTopbarProps {
   user: Account;
   view: ActiveView;
@@ -38,6 +47,7 @@ interface AppTopbarProps {
   hasInspector: boolean;
   activeWorkspace: WorkspaceSummary | null;
   versionDetail: VersionDetail | null;
+  openIssueCount: number;
   pendingReviewsCount: number;
   annotatedPageMode: 'issues_only' | 'full';
   downloadingAnnotatedVersionId: string | null;
@@ -49,7 +59,6 @@ interface AppTopbarProps {
     id: string;
     version_no: number;
     file_name: string;
-    run_id?: string | null;
   }) => void;
   onOpenJoin: () => void;
   onOpenUpload: () => void;
@@ -57,6 +66,7 @@ interface AppTopbarProps {
   onOpenCreateTask: () => void;
   onOpenCloneSpec: () => void;
   onOpenReviewQueue: () => void;
+  onNotify: (msg: string) => void;
 }
 
 export function AppTopbar({
@@ -67,6 +77,7 @@ export function AppTopbar({
   hasInspector,
   activeWorkspace,
   versionDetail,
+  openIssueCount,
   pendingReviewsCount,
   annotatedPageMode,
   downloadingAnnotatedVersionId,
@@ -81,7 +92,9 @@ export function AppTopbar({
   onOpenCreateTask,
   onOpenCloneSpec,
   onOpenReviewQueue,
+  onNotify,
 }: AppTopbarProps) {
+  const reviewState = REVIEW_STATE[activeWorkspace?.status ?? 'in_progress'];
   return (
     <header className="ws-topbar">
       <div className="topbar-left">
@@ -123,17 +136,25 @@ export function AppTopbar({
       <div className="topbar-right">
         {view === 'workspace-reader' && versionDetail && (
           <>
-            <div className="dual-spine" aria-label="双轨状态概要">
+            <div className="dual-spine" aria-label="论文状态概要">
               <span className="spine-segment">
-                <span className="status-dot" data-tone="auto" />
-                <span>
-                  自动检测{' '}
-                  {versionDetail.analysis_status === 'failed' || versionDetail.verdict === 'error'
-                    ? '失败'
-                    : `${versionDetail.error_count} 错误`}
-                </span>
+                <span className="status-dot" data-tone="manual" />
+                <span>意见 {openIssueCount} 未关闭</span>
+              </span>
+              <span className="spine-segment">
+                <span className="status-dot" data-tone={reviewState.tone} />
+                <span>终评 {reviewState.label}</span>
               </span>
             </div>
+            {activeWorkspace && (
+              <WorkspacePackageButton
+                key={versionDetail.id}
+                role={user.role}
+                workspaceId={activeWorkspace.id}
+                version={versionDetail}
+                onNotify={onNotify}
+              />
+            )}
             <AnnotatedExportPopover
               versionDetail={versionDetail}
               annotatedPageMode={annotatedPageMode}

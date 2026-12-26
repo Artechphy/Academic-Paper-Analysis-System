@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import csv
 from io import BytesIO, StringIO
 import os
@@ -14,21 +15,17 @@ import pytest
 from sqlalchemy import select
 
 from app.db.models import GuidanceHistory, PaperWorkspace, ReviewRound, User
-from app.engine.render_blocks import extract_render_blocks
+from app.parsers.render_blocks import extract_render_blocks
 from app.modules.reviews.dashboard import EXPORT_COLUMNS
 from app.modules.workspaces.events import WorkspaceEventBroker
 from app.parsers.base import caption_parts
 from app.parsers.pdf_parser import parse_pdf
-from tests.fixtures_generator import make_fjnu_pdf
+from tests.fixtures_generator import CHAPTER, EXAMPLE, _PdfSample, _png, make_pku_pdf
 from tests.test_blind_reviews import _make_mentor, _submit_version
 from tests.test_s0_platform_core import (
     API, _analysis, _claim, _class, _join, _json, _publish, _task, _upload, login,
 )
 from tests.test_s4_polyglot_mongo_render import real_mongo, s4_pg, s4_runtime
-
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
-REAL_PDF_DIR = ROOT / "input/pdf"
 
 
 def _parse_xlsx_rows(raw_xlsx: bytes) -> list[list[str]]:
@@ -165,8 +162,8 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                 )
             )
 
-    pdf1 = make_fjnu_pdf(tmp_path / "s4_stu1", violation="LINE_SPACING_MIN")
-    pdf2 = make_fjnu_pdf(tmp_path / "s4_stu2", violation="LINE_SPACING_MIN")
+    pdf1 = make_pku_pdf(tmp_path / "s4_stu1", violation="LINE_SPACING_MIN")
+    pdf2 = make_pku_pdf(tmp_path / "s4_stu2", violation="LINE_SPACING_MIN")
     v1 = _upload(client, stu1, ws1, pdf1.name, pdf1.read_bytes())
     v2 = _upload(client, stu2, ws2, pdf2.name, pdf2.read_bytes())
     _analysis(client, stu1, ws1, v1)
@@ -244,7 +241,7 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                     headers=b1_headers,
                     json={
                         "verdict": "approved",
-                        "scores": {"topic": 90, "method": 90, "experiment": 90, "writing": 90},
+                        "ai_assisted": False, "scores": {"topic": 90, "method": 90, "experiment": 90, "writing": 90},
                         "comment": "逻辑严密，通过。",
                         "excerpts": [],
                     },
@@ -264,7 +261,7 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                     headers=b2_headers,
                     json={
                         "verdict": "approved",
-                        "scores": {"topic": 80, "method": 90, "experiment": 80, "writing": 90},
+                        "ai_assisted": False, "scores": {"topic": 80, "method": 90, "experiment": 80, "writing": 90},
                         "comment": "结构清晰，同意通过。",
                         "excerpts": [],
                     },
@@ -292,7 +289,7 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                     headers=b1_headers,
                     json={
                         "verdict": "approved",
-                        "scores": _default_scores_for_rubric(custom_rubric, 92),
+                        "ai_assisted": False, "scores": _default_scores_for_rubric(custom_rubric, 92),
                         "comment": "实验充分，建议通过。",
                         "excerpts": [],
                     },
@@ -304,7 +301,7 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                     headers=b2_headers,
                     json={
                         "verdict": "revision_requested",
-                        "scores": _default_scores_for_rubric(custom_rubric, 70),
+                        "ai_assisted": False, "scores": _default_scores_for_rubric(custom_rubric, 70),
                         "comment": "论证仍有缺口，建议退回修改。",
                         "excerpts": [],
                     },
@@ -397,7 +394,7 @@ def test_consensus_dispute_and_arbitration(s4_runtime, tmp_path):
                     headers=arb_headers,
                     json={
                         "verdict": "approved",
-                        "scores": _default_scores_for_rubric(custom_rubric, 86),
+                        "ai_assisted": False, "scores": _default_scores_for_rubric(custom_rubric, 86),
                         "comment": "综合复核实验数据与论述，仲裁结论为通过。",
                         "excerpts": [],
                     },
@@ -450,8 +447,8 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
     ws1 = _json(_claim(client, stu1, task), 201)
     ws2 = _json(_claim(client, stu2, task), 201)
 
-    pdf1 = make_fjnu_pdf(tmp_path / "dash_s1", violation="LINE_SPACING_MIN")
-    pdf2 = make_fjnu_pdf(tmp_path / "dash_s2", violation="LINE_SPACING_MIN")
+    pdf1 = make_pku_pdf(tmp_path / "dash_s1", violation="LINE_SPACING_MIN")
+    pdf2 = make_pku_pdf(tmp_path / "dash_s2", violation="LINE_SPACING_MIN")
     v1 = _upload(client, stu1, ws1, pdf1.name, pdf1.read_bytes())
     v2 = _upload(client, stu2, ws2, pdf2.name, pdf2.read_bytes())
     _analysis(client, stu1, ws1, v1)
@@ -485,7 +482,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
             headers=b1_headers,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 95, "method": 95, "experiment": 95, "writing": 95},
+                "ai_assisted": False, "scores": {"topic": 95, "method": 95, "experiment": 95, "writing": 95},
                 "comment": "=CMD|' /C calc'!A0 创新突出",
                 "excerpts": [],
             },
@@ -497,7 +494,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
             headers=b2_headers,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 75, "method": 75, "experiment": 75, "writing": 75},
+                "ai_assisted": False, "scores": {"topic": 75, "method": 75, "experiment": 75, "writing": 75},
                 "comment": "基本合格但论述偏弱",
                 "excerpts": [],
             },
@@ -513,7 +510,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
             headers=b1_headers,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 85, "method": 85, "experiment": 85, "writing": 85},
+                "ai_assisted": False, "scores": {"topic": 85, "method": 85, "experiment": 85, "writing": 85},
                 "comment": "符合要求",
                 "excerpts": [],
             },
@@ -525,7 +522,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
             headers=b2_headers,
             json={
                 "verdict": "rejected",
-                "scores": {"topic": 55, "method": 55, "experiment": 55, "writing": 55},
+                "ai_assisted": False, "scores": {"topic": 55, "method": 55, "experiment": 55, "writing": 55},
                 "comment": "实验方法存在严重错误",
                 "excerpts": [],
             },
@@ -555,7 +552,7 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
             headers=arb_headers,
             json={
                 "verdict": "revision_requested",
-                "scores": {"topic": 72, "method": 70, "experiment": 68, "writing": 75},
+                "ai_assisted": False, "scores": {"topic": 72, "method": 70, "experiment": 68, "writing": 75},
                 "comment": "仲裁退回修改实验章节",
                 "excerpts": [],
             },
@@ -631,58 +628,74 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
 
 
 def test_pdf_parser_echarts_and_edge_cases():
-    """PR-10@v1: synthetic caption disambiguation + 4 real-PDF edge cases (刘紫玲 p.55, 谢琳璇 p.32, 陈诚 p.33, 吴立钊 p.10)."""
-    # Always-on unit assertions (even in CI without real PDFs)
-    assert caption_parts("表现、领导力和团队参与等多个方面。", pdf=True) is None
-    assert caption_parts("表现、领导力和团队参与等多个方面。", pdf=False) is None
-    assert caption_parts("图5-7 即可创建站点。", pdf=True) is None
-    assert caption_parts("表3-1 访谈提纲问题设置（节选）", pdf=True) == ("table", "3-1")
-    assert caption_parts("图5-7 网站域名配置", pdf=True) == ("figure", "5-7")
+    """PR-10@v1: caption disambiguation plus four layout edge cases rebuilt on a synthetic PDF."""
+    assert caption_parts("表达、协作力和时间安排等多个方面。", pdf=True) is None
+    assert caption_parts("表达、协作力和时间安排等多个方面。", pdf=False) is None
+    assert caption_parts("图5-7 即可完成配置。", pdf=True) is None
+    assert caption_parts("表3-1 问卷题目内容示例（节选）", pdf=True) == ("table", "3-1")
+    assert caption_parts("图5-7 系统参数配置", pdf=True) == ("figure", "5-7")
     assert caption_parts("表A 附录数据", pdf=False) == ("table", "A")
 
-    require_real = os.getenv("TEST_REQUIRE_REAL_PDFS") == "1"
-    targets = {
-        "liuziling": REAL_PDF_DIR / "基于ECharts的海洋数据可视化平台设计_刘紫玲.pdf",
-        "xielinxuan": REAL_PDF_DIR / "教练员服务型领导行为对大学生运动员投入的影响研究——CAR与训练比赛满意感的链式中介作用_谢琳璇.pdf",
-        "chencheng": REAL_PDF_DIR / "政务服务创新消解行政负担的作用机制研究——以福建省“税悦工作室”创新项目为例_陈诚.pdf",
-        "wulizhao": REAL_PDF_DIR / "数据异质与设备异构下的可信联邦学习方法研究_吴立钊.pdf",
-    }
-    missing = [str(p) for p in targets.values() if not p.is_file()]
-    if missing:
-        if require_real:
-            pytest.fail(f"TEST_REQUIRE_REAL_PDFS=1 but real PDF samples missing: {missing}")
-        pytest.skip(f"Real PDF samples not present in CI workspace: {missing}")
+    prose = (EXAMPLE * 2)[:36]
+    sample = _PdfSample(None)
+    with closing(sample.pdf):
+        # Pages 1 and 2: wrapped prose lines that start like a figure or table caption.
+        sample.new_page(1)
+        sample.heading(CHAPTER)
+        sample.page.insert_image((180, 125, 420, 215), stream=_png(), keep_proportion=False)
+        sample.text("图5-6 设备列表", 236, 10.5, center=True)
+        sample.text(prose, 270)
+        sample.text("图5-7 即可完成配置。", 290)
+        sample.page.insert_image((180, 310, 420, 420), stream=_png(), keep_proportion=False)
+        sample.text("图5-7 系统参数配置", 441, 10.5, center=True)
+        sample.new_page(2)
+        sample.text(prose, 100)
+        sample.text("表达、协作力和时间安排等多个方面。", 120)
 
-    # 1. 刘紫玲.pdf (ECharts): p.55 prose continuation no longer misclassified; 100% figure-caption pairing
-    ir_lzl = parse_pdf(targets["liuziling"])
-    figs_lzl = [ft for ft in ir_lzl.figures_tables if ft.kind == "figure"]
-    orphan_figs_lzl = [ft for ft in figs_lzl if ft.object_bbox is None]
-    p55_caps = [par.text for par in ir_lzl.paragraphs if par.page_no == 55 and par.role == "figure_caption"]
-    assert len(figs_lzl) == 56
-    assert len(orphan_figs_lzl) == 0
-    assert all("即可创建站点" not in c for c in p55_caps)
-    assert any("图5-7" in c and "网站域名配置" in c for c in p55_caps)
+        # Page 3: the caption below the table slightly overlaps its bottom rule.
+        sample.new_page(3)
+        sample.text(prose, 100)
+        for y in (130, 159, 217):
+            sample.page.draw_line((100, y), (495, y))
+        for y, cells in ((149, ("主题", "示例问题")), (178, ("示例主题", "此处填写示例的文字")),
+                         (207, ("第三类问题的示例", "此处填写示例文字"))):
+            sample.text(cells[0], y, 10.5, left=120)
+            sample.text(cells[1], y, 10.5, left=300)
+        sample.text("表3-1 问卷题目内容示例（节选）", 226, 10.5, center=True)
+        sample.text(prose, 277)
 
-    # 2. 谢琳璇.pdf p.32: prose starting with ^表 is not misclassified as table_caption
-    ir_xlx = parse_pdf(targets["xielinxuan"])
-    p32_tbl_caps = [par.text for par in ir_xlx.paragraphs if par.page_no == 32 and par.role == "table_caption"]
-    assert not any("表现、领导力" in c for c in p32_tbl_caps)
+        # Page 4: a short stage label sits above the flowchart, beyond its padded border.
+        sample.new_page(4)
+        sample.text(prose, 100)
+        for box in ((190, 150, 280, 190), (320, 150, 410, 190), (190, 240, 410, 280)):
+            sample.page.draw_rect(box)
+        sample.page.draw_line((280, 170), (320, 170))
+        sample.page.draw_line((235, 190), (320, 240))
+        for text, y, left in (("数据整理阶段：", 131, 200), ("读取输入", 174, 205),
+                              ("写入缓存", 174, 335), ("汇总结果", 264, 270)):
+            sample.text(text, y, 9, left=left)
+        sample.text("图2-1 处理流程", 302, 10.5, center=True)
+        sample.text(prose, 335)
+        data = sample.pdf.tobytes()
 
-    # 3. 陈诚.pdf p.33: bottom-captioned three-line table captures bottom-most row 激励长效机制探讨
-    raw_cc = targets["chencheng"].read_bytes()
-    ir_cc = parse_pdf(targets["chencheng"])
-    rb_cc = extract_render_blocks(raw_cc, "pdf", ir_cc)
-    p33_in_tbl = [par.text for par in ir_cc.paragraphs if par.page_no == 33 and par.in_table]
-    assert any("激励长效机制探讨" in t for t in p33_in_tbl)
-    p33_rb_tbls = [b for b in rb_cc.blocks if b["page_no"] == 33 and b["kind"] == "table"]
-    assert len(p33_rb_tbls) >= 1
-    rb_cells = " ".join(c.get("text", "") for r in p33_rb_tbls[0]["table"]["rows"] for c in r)
-    assert "激励长效机制探讨" in rb_cells
-
-    # 4. 吴立钊.pdf p.10: flowchart top-row short label 模型聚合阶段： absorbed into in_figure (no body_text leak)
-    ir_wlz = parse_pdf(targets["wulizhao"])
-    p10_body_leaks = [
-        par for par in ir_wlz.paragraphs
-        if par.page_no == 10 and par.role == "body_text" and "模型聚合阶段" in par.text
+    document = parse_pdf(data, "20260001_测试.pdf")
+    captions = [(p.page_no, p.role, p.text) for p in document.paragraphs if p.role.endswith("_caption")]
+    assert captions == [
+        (1, "figure_caption", "图5-6 设备列表"), (1, "figure_caption", "图5-7 系统参数配置"),
+        (3, "table_caption", "表3-1 问卷题目内容示例（节选）"), (4, "figure_caption", "图2-1 处理流程"),
     ]
-    assert len(p10_body_leaks) == 0
+    body = [p.text for p in document.paragraphs if p.role == "body_text"]
+    assert any("图5-7 即可完成配置。" in text for text in body)
+    assert any("表达、协作力和时间安排等多个方面。" in text for text in body)
+    assert [(item.kind, item.number_raw) for item in document.figures_tables] == [
+        ("figure", "5-6"), ("figure", "5-7"), ("table", "3-1"), ("figure", "2-1"),
+    ]
+    assert all(item.object_bbox is not None for item in document.figures_tables)
+
+    assert any(p.text == "第三类问题的示例" and p.in_table for p in document.paragraphs if p.page_no == 3)
+    table, = [block for block in extract_render_blocks(data, "pdf", document).blocks if block["kind"] == "table"]
+    assert [[cell["text"] for cell in row] for row in table["table"]["rows"]][-1] == ["第三类问题的示例", "此处填写示例文字"]
+
+    flowchart = document.figures_tables[-1]
+    assert "数据整理阶段：" in flowchart.inner_texts
+    assert not any("模型聚合阶段" in p.text for p in document.paragraphs)

@@ -43,7 +43,7 @@ GlobalWorkerOptions.workerSrc = new URL(
 interface PdfOverlayItem {
   id: string;
   issue: WorkspaceIssue;
-  track: 'auto' | 'manual' | 'student';
+  track: 'manual' | 'student';
   page: number;
   bbox: NormalizedBbox;
   quads: [number, number, number, number][];
@@ -116,7 +116,6 @@ function PdfPageSlot({
   workspaceId,
   versionId,
   versionNo,
-  runId,
   actorRole,
   activeIssueId,
   activeBubbleParaIndex,
@@ -141,7 +140,6 @@ function PdfPageSlot({
   workspaceId: string;
   versionId: string;
   versionNo: number;
-  runId: string | null;
   actorRole: 'student' | 'mentor';
   activeIssueId: string | null;
   activeBubbleParaIndex: number | null;
@@ -415,7 +413,7 @@ function PdfPageSlot({
                   data-active={active ? 'true' : undefined}
                   data-issue-id={item.id}
                   aria-label={`${
-                    item.track === 'student' ? '学生提问' : item.track === 'manual' ? '导师批注' : '自动违规'
+                    item.track === 'student' ? '学生提问' : '导师批注'
                   }：${item.title}`}
                   title={item.title}
                   style={{
@@ -431,7 +429,7 @@ function PdfPageSlot({
                 />
               );
             })}
-            {canAnnotate && !boxMode && runId && paragraphs.length > 0 && (
+            {canAnnotate && !boxMode && paragraphs.length > 0 && (
               <div className="pdf-para-triggers" aria-label={`第 ${pageNo} 页段落快捷批注`}>
                 {paragraphs.map((pin) => {
                   const isOpen = activeBubbleParaIndex === pin.index;
@@ -465,7 +463,7 @@ function PdfPageSlot({
                 })}
               </div>
             )}
-            {activePin && runId && (
+            {activePin && (
               <div
                 className="pdf-inline-bubble-anchor"
                 style={
@@ -478,7 +476,6 @@ function PdfPageSlot({
                   workspaceId={workspaceId}
                   versionId={versionId}
                   versionNo={versionNo}
-                  runId={runId}
                   actorRole={actorRole}
                   flipUp={activePin.triggerTopPct > 58}
                   target={{
@@ -548,6 +545,7 @@ export function PdfAnnotationCanvas({
   const [draftCategory, setDraftCategory] = useState<string>('内容');
   const [draftTitle, setDraftTitle] = useState<string>('');
   const [draftBody, setDraftBody] = useState<string>('');
+  const [draftAi, setDraftAi] = useState(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string>('');
 
@@ -690,10 +688,17 @@ export function PdfAnnotationCanvas({
     [pageCount],
   );
 
+  // Read through a ref: a version refreshed in the background must not scroll the reader back.
+  const paragraphsRef = useRef(version.paragraphs);
+  paragraphsRef.current = version.paragraphs;
+
   // Scroll to target page when focusAnchor belongs to the currently displayed version.
   useEffect(() => {
-    if (!focusAnchor || focusAnchor.version_id !== version.id || !focusAnchor.page) return;
-    jumpToPage(focusAnchor.page);
+    if (!focusAnchor || focusAnchor.version_id !== version.id) return;
+    // Opinions on a Word file carry no page. The preview knows which page their paragraph is on.
+    const page = focusAnchor.page
+      ?? paragraphsRef.current.find((p) => p.index === focusAnchor.paragraph_index)?.page_no;
+    if (page) jumpToPage(page);
   }, [focusAnchor, version.id, jumpToPage]);
 
   // Strict same-version overlay projection: never fabricate cross-version bbox alignment.
@@ -702,23 +707,15 @@ export function PdfAnnotationCanvas({
     for (const issue of issues) {
       const anchor = issue.anchor;
       if (!anchor || anchor.version_id !== version.id || !anchor.page) continue;
-      let box: NormalizedBbox | null = null;
-      if (anchor.anchor_kind === 'pdf_bbox' && isNormalizedBbox(anchor.bbox)) {
-        box = anchor.bbox;
-      } else if (isNormalizedBbox(anchor.normalized_bbox)) {
-        box = anchor.normalized_bbox;
-      }
-      if (!box) continue;
-      const isStudentQ =
-        issue.source === 'manual' &&
-        (anchor.authored_by_role === 'student' || issue.events[0]?.role === 'student');
+      if (anchor.anchor_kind !== 'pdf_bbox' || !isNormalizedBbox(anchor.bbox)) continue;
+      const isStudentQ = anchor.authored_by_role === 'student' || issue.events[0]?.role === 'student';
       const list = byPage.get(anchor.page) ?? [];
       list.push({
         id: issue.id,
         issue,
-        track: isStudentQ ? 'student' : issue.source === 'manual' ? 'manual' : 'auto',
+        track: isStudentQ ? 'student' : 'manual',
         page: anchor.page,
-        bbox: box,
+        bbox: anchor.bbox,
         quads: Array.isArray(anchor.quads) ? anchor.quads : [],
         title: issue.title,
       });
@@ -823,14 +820,13 @@ export function PdfAnnotationCanvas({
 
   async function handleCreateSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!draft || !version.run_id) return;
+    if (!draft) return;
     setSubmitting(true);
     setSubmitError('');
     try {
       const payload = {
         anchor_kind: 'pdf_bbox' as const,
         version_id: version.id,
-        run_id: version.run_id,
         page: draft.page,
         bbox: draft.bbox,
         quads: draft.quads.length > 0 ? draft.quads : undefined,
@@ -839,11 +835,13 @@ export function PdfAnnotationCanvas({
         category: draftCategory,
         title: draftTitle.trim(),
         body: draftBody.trim(),
+        ai_assisted: draftAi,
       };
       const created = isStudent
         ? await apiV2.createQuestion(workspaceId, payload)
         : await apiV2.createIssue(workspaceId, payload);
       setDraft(null);
+      setDraftAi(false);
       setBoxMode(false);
       onIssueCreated(created);
       onNotify(
@@ -998,7 +996,6 @@ export function PdfAnnotationCanvas({
               workspaceId={workspaceId}
               versionId={version.id}
               versionNo={version.version_no}
-              runId={version.run_id}
               actorRole={actorRole}
               activeIssueId={activeIssueId}
               activeBubbleParaIndex={activeBubbleParaIndex}
@@ -1107,6 +1104,10 @@ export function PdfAnnotationCanvas({
                 required
               />
             </div>
+            <label className="checkbox-inline">
+              <input type="checkbox" checked={draftAi} onChange={(e) => setDraftAi(e.target.checked)} />
+              <span>{isStudent ? '这个问题使用了 AI 辅助' : '这条意见使用了 AI 辅助'}</span>
+            </label>
             <div className="dialog-actions">
               <button type="button" className="btn-subtle" onClick={() => setDraft(null)}>
                 取消

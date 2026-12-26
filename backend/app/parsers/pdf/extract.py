@@ -6,7 +6,7 @@ from statistics import median
 
 import pymupdf
 
-from app.engine.utils import (
+from app.parsers.utils import (
     FONT_FAMILIES, HAN, chapter_number, heading_key, heading_level, mm_to_pt, normalize_font_name, page_number_format,
     pdf_page_parities, pt_to_mm,
 )

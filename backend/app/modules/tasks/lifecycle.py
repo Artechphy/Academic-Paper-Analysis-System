@@ -8,7 +8,7 @@ from pydantic import AwareDatetime, Field, field_validator
 from sqlalchemy import select
 
 from app.db.models import (
-    ClassMembership, PaperTask, PaperWorkspace, SpecSnapshot, SubmissionGraceGrant, TaskAuditLog, User,
+    ClassMembership, PaperWorkspace, SpecSnapshot, SubmissionGraceGrant, TaskAuditLog, User,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
 from app.modules.tasks.router import _task_payload, get_task

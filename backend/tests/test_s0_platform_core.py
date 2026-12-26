@@ -1,6 +1,5 @@
 """Exercise the S0 contracts through the real router, parser and persistence layer."""
 
-import ast
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 import json
@@ -22,17 +21,17 @@ from sqlalchemy.orm import sessionmaker
 from app import main
 from app.config import Settings, settings
 from app.db.models import (
-    CheckRun, ClassMembership, Paper, PaperTask, PaperVersion, PaperWorkspace, RuleItem, RuleSet, SpecSnapshot, User,
+    CheckRun, ClassMembership, Paper, PaperTask, PaperVersion, PaperWorkspace, RuleSet, SpecSnapshot, User,
 )
-from app.db.seed import FJNU_RULES_BY_CODE, seed_builtin_templates, seed_s0_demo_users
+from app.db.seed import seed_builtin_templates, seed_s0_demo_users
 from app.db.session import get_db
-from app.engine.subsystem import analyze_snapshot
 from app.main import app
 from app.modules.auth import security
 from app.modules.auth.security import hash_password, issue_token
+from app.modules.workspaces.router import MAX_FORM_BYTES
 from app.services.paper_service import store_paper
 from tests.conftest import _install_sqlite_schema
-from tests.fixtures_generator import make_fjnu_docx, make_fjnu_pdf
+from tests.fixtures_generator import make_pku_docx, make_pku_pdf
 from tests.test_api import _json
 
 API = "/api/v2"
@@ -96,24 +95,44 @@ def _join(client, headers, group):
 def _task(client, secretary, *, targets=(), source=None):
     if source is None:
         templates = _json(client.get(f"{API}/spec-templates", headers=secretary))
-        source = next(item["id"] for item in templates if item["code"] == "fjnu_master_2019")
+        source = next(item["id"] for item in templates if item["code"] == "pku_master_2026")
     return _json(client.post(f"{API}/tasks", headers=secretary, json={
         "title": "论文格式检查", "degree_level": "master", "source_rule_set_id": source,
         "target_class_ids": list(targets), "submit_deadline": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
     }), 201)
 
 
+CONSTRAINTS = {"agent_constraints": "只改文字，不改样式。\n不编造数字。", "constraints_confirmed": True}
+
+
+def forget_constraints(connection):
+    """Confirmed constraints block a downgrade below 0017. Tests of older revisions drop them first."""
+    connection.execute(text("ALTER TABLE spec_snapshots DISABLE TRIGGER s0_spec_snapshots_immutable"))
+    connection.execute(text("UPDATE spec_snapshots SET agent_constraints='', constraints_confirmed_by=NULL, "
+                            "constraints_confirmed_at=NULL"))
+    connection.execute(text("ALTER TABLE spec_snapshots ENABLE TRIGGER s0_spec_snapshots_immutable"))
+
+
 def _publish(client, secretary, task):
-    return _json(client.post(f"{API}/tasks/{task['id']}/publish", headers=secretary))
+    return _json(client.post(f"{API}/tasks/{task['id']}/publish", headers=secretary, json=CONSTRAINTS))
 
 
 def _claim(client, student, task):
     return client.post(f"{API}/tasks/{task['id']}/claim", headers=student)
 
 
-def _upload(client, student, workspace, name, data, status=202):
-    return _json(client.post(f"{API}/workspaces/{workspace['id']}/versions", headers=student,
-                             files={"file": (name, data)}, data={"note": "V2 原稿"}), status)
+def _answers(client, student, workspace, resolution="not_changed"):
+    """Upload fields that answer every unclosed opinion raised by a mentor."""
+    listed = client.get(f"{API}/workspaces/{workspace['id']}/issues", headers=student)
+    codes = [f"M-{issue['id']}" for issue in (listed.json() if listed.status_code == 200 else [])
+             if issue["status"] != "closed" and issue["events"][0]["role"] == "mentor"]
+    return {"ai_assisted": "false", "expected_issue_ids": json.dumps(codes),
+            "responses": json.dumps([{"issue_id": code, "resolution": resolution, "message": "见正文。"} for code in codes])}
+
+
+def _upload(client, student, workspace, name, data, status=202, **fields):
+    return _json(client.post(f"{API}/workspaces/{workspace['id']}/versions", headers=student, files={"file": (name, data)},
+                             data={"note": "V2 原稿"} | _answers(client, student, workspace) | fields), status)
 
 
 def _analysis(client, student, workspace, uploaded):
@@ -127,53 +146,34 @@ def _analysis(client, student, workspace, uploaded):
     pytest.fail("等待异步分析超时")
 
 
-def test_snapshot_immutable_and_generic_templates(s0_client, s0_db, tmp_path):
+def test_snapshot_immutable_and_generic_templates(s0_client, s0_db):
     client = s0_client
     secretary, _ = login(client, "sec_lin")
-    rule = {"rule_code": "PAGE_SIZE_A4", "category": "page", "name": "课程版式",
-            "params": {"width_mm": 210, "height_mm": 297, "tolerance_mm": 2}}
+    templates_url = f"{API}/spec-templates"
+    body = {"name": "自定义通用格式", "manual_checklist": ["附数据来源说明"]}
     for degree in ("bachelor", "course"):
-        template = _json(client.post(f"{API}/spec-templates", headers=secretary, json={
-            "code": f"other_{degree}", "name": "自定义通用格式", "degree_level": degree, "rule_items": [rule],
-        }), 201)
-        assert template["degree_level"] == degree
-    for bad_rules in ([], [rule | {"params": {"width_mm": True}}], [rule | {"rule_code": "UNKNOWN"}]):
-        _json(client.post(f"{API}/spec-templates", headers=secretary, json={
-            "code": "invalid", "name": "非法规则", "degree_level": "course", "rule_items": bad_rules,
-        }), 422)
+        template = _json(client.post(templates_url, headers=secretary, json=body | {
+            "code": f"other_{degree}", "degree_level": degree}), 201)
+        assert template["degree_level"] == degree and template["manual_checklist"] == body["manual_checklist"]
+    _json(client.post(templates_url, headers=secretary, json=body | {"code": "with_rules", "rule_items": []}), 422)
+    _json(client.post(templates_url, headers=secretary, json=body | {"code": "other_course"}), 409)
+    copied = _json(client.post(templates_url, headers=secretary, json={
+        "code": "copied", "name": "沿用", "source_rule_set_id": template["id"]}), 201)
+    assert (copied["degree_level"], copied["manual_checklist"]) == ("course", body["manual_checklist"])
+    assert _json(client.get(f"{templates_url}/{template['id']}", headers=secretary)) == template
+    _json(client.get(f"{templates_url}/{template['id']}"), 401)
+
     task = _publish(client, secretary, _task(client, secretary, source=template["id"]))
-    snapshot_id = task["active_spec_snapshot_id"]
-    url = f"{API}/spec-snapshots/{snapshot_id}"
+    url = f"{API}/spec-snapshots/{task['active_spec_snapshot_id']}"
     initial = _json(client.get(url, headers=secretary))
-    payload = {key: initial[key] for key in ("code", "version", "name", "degree_level", "manual_checklist", "rules_payload")}
+    assert initial["rules_payload"] == []
+    payload = {key: initial[key] for key in ("code", "version", "name", "degree_level", "manual_checklist", "rules_payload",
+                                           "agent_constraints")}
     canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     assert initial["sha256"] == sha256(canonical).hexdigest()
-
-    rule_id = template["rule_items"][0]["id"]
-    rule_url = f"{API}/spec-templates/{template['id']}/rules/{rule_id}"
-    _json(client.patch(rule_url, headers=secretary, json={"params": {"width_mm": "bad"}}), 422)
-    changed = _json(client.patch(rule_url, headers=secretary, json={"params": {"width_mm": 220}}))
-    assert changed["params"]["width_mm"] == 220
-    assert _json(client.get(url, headers=secretary)) == initial
-    with s0_db() as db:
-        snapshot = db.get(SpecSnapshot, UUID(snapshot_id))
-        assert snapshot.rules_payload[0]["params"]["width_mm"] == 210
-
-    student, _ = login(client, "stu_zhang")
-    space = _json(_claim(client, student, task), 201)
-    # A real A4 file must be judged using the frozen width after the source template changes.
-    path = make_fjnu_docx(tmp_path)
-    result = _analysis(client, student, space, _upload(client, student, space, path.name, path.read_bytes()))
-    assert result["verdict"] == "pass"
     with s0_db.begin() as db:
-        version = db.get(PaperVersion, UUID(result["id"]))
-        assert db.get(CheckRun, version.check_run_id).spec_snapshot_id == UUID(snapshot_id)
-        db.delete(db.get(RuleItem, UUID(rule_id)))
-    wrong_size = make_fjnu_docx(tmp_path, violation="PAGE_SIZE_A4")
-    result = _analysis(client, student, space,
-                       _upload(client, student, space, wrong_size.name, wrong_size.read_bytes()))
-    assert result["analysis_status"] == "completed"
-    assert {finding["rule_code"] for finding in result["violations"]} == {"PAGE_SIZE_A4"}
+        db.get(RuleSet, UUID(template["id"])).manual_checklist = ["后来改过的清单"]
+    assert _json(client.get(url, headers=secretary)) == initial
 
 
 def test_independent_class_join_and_import(s0_client, s0_db):
@@ -224,8 +224,8 @@ def test_task_publish_and_discover(s0_client):
     client = s0_client
     secretary, mentor, _, zhang, _, li, _, targeted, public = _actors_and_tasks(client)
     draft = _task(client, secretary)
-    _json(client.post(f"{API}/tasks/{draft['id']}/publish", headers=mentor), 403)
-    _json(client.post(f"{API}/tasks/{public['id']}/publish", headers=secretary), 409)
+    _json(client.post(f"{API}/tasks/{draft['id']}/publish", headers=mentor, json=CONSTRAINTS), 403)
+    _json(client.post(f"{API}/tasks/{public['id']}/publish", headers=secretary, json=CONSTRAINTS), 409)
     for headers, visible in ((zhang, {targeted["id"], public["id"]}), (li, {public["id"]})):
         assert {task["id"] for task in _json(client.get(f"{API}/tasks", headers=headers))} == visible
     _json(client.get(f"{API}/tasks/{targeted['id']}", headers=li), 403)
@@ -254,15 +254,12 @@ def test_analyze_and_parse_error(s0_client, s0_db, tmp_path):
     _upload(client, student, workspace, "无效.txt", b"data", 422)
     _upload(client, student, workspace, "空白.pdf", b"", 422)
 
-    for index, (make, violation, verdict) in enumerate([
-        (make_fjnu_docx, None, "pass"), (make_fjnu_pdf, None, "pass"), (make_fjnu_docx, "BODY_TYPOGRAPHY", "fail"),
-    ], 1):
-        path = make(tmp_path, violation=violation)
+    for index, make in enumerate((make_pku_docx, make_pku_pdf), 1):
+        path = make(tmp_path)
         accepted = _upload(client, student, workspace, path.name, path.read_bytes())
         assert (accepted["analysis_status"], accepted["version_no"]) == ("pending", index)
         good = _analysis(client, student, workspace, accepted)
-        assert (good["verdict"], good["analysis_status"]) == (verdict, "completed")
-        assert bool(good["violations"]) == bool(good["rulebook_summary"]) == (verdict == "fail")
+        assert good["analysis_status"] == "completed"
         assert any(paragraph["is_heading"] for paragraph in good["paragraphs"])
         assert set(good["paragraphs"][0]) == {
             "index", "section", "page_no", "text", "is_heading", "heading_level",
@@ -270,22 +267,17 @@ def test_analyze_and_parse_error(s0_client, s0_db, tmp_path):
         }
         assert good["ir_summary"]
     retained_url = f"{API}/workspaces/{workspace['id']}/versions/{good['id']}"
-    for index, ext in enumerate(("docx", "pdf"), 4):
+    for index, ext in enumerate(("docx", "pdf"), 3):
         accepted = _upload(client, student, workspace, f"损坏.{ext}", b"invalid")
         failed = _analysis(client, student, workspace, accepted)
-        assert (failed["version_no"], failed["analysis_status"], failed["verdict"]) == (index, "failed", "error")
+        assert (failed["version_no"], failed["analysis_status"]) == (index, "failed")
         assert failed["parse_error"] and not failed["paragraphs"]
         assert _json(client.get(retained_url, headers=student)) == good
     result = _json(client.get(f"{API}/workspaces/{workspace['id']}", headers=student))
-    assert result["latest_valid_version_id"] == good["id"] and result["latest_version_no"] == 5
+    assert result["latest_valid_version_id"] == good["id"] and result["latest_version_no"] == 4
     with s0_db() as db:
-        version = db.get(PaperVersion, UUID(good["id"]))
-        run = db.get(CheckRun, version.check_run_id)
-        assert run.workspace_version_id == version.id and run.spec_snapshot_id == version.spec_snapshot_id
-        # Legacy anonymous routes cannot read or rejudge new private drafts by ID.
-        _json(client.get(f"/api/v1/check-runs/{run.id}"), 404)
-        _json(client.post(f"/api/v1/check-runs/{run.id}/revisions"), 404)
-        _json(client.post(f"/api/v1/papers/{version.paper_id}/recheck", json={"rule_set_id": str(run.rule_set_id)}), 404)
+        assert db.get(PaperVersion, UUID(good["id"])).check_run_id is None
+        assert db.scalar(select(func.count()).select_from(CheckRun)) == 0
 
 
 def test_role_isolation(s0_client, s0_db, monkeypatch):
@@ -317,60 +309,6 @@ def test_role_isolation(s0_client, s0_db, monkeypatch):
     _json(client.get(detail, headers=outsider), 403)
     _json(client.get(f"{API}/classes/{group['id']}/members", headers=outsider), 403)
     _json(client.get(f"{API}/workspaces/{workspace['id']}/versions/{uuid4()}", headers=zhang), 404)
-
-
-def test_analyzer_subsystem_boundary(tmp_path):
-    forbidden_imports = {
-        "app.modules.auth",
-        "app.modules.tasks",
-        "app.modules.workspaces",
-        "app.modules.issues",
-        "app.modules.reviews",
-        "app.db.seed.FJNU_RULES_BY_CODE",
-    }
-    allowed_fields = {
-        "file_name",
-        "file_ext",
-        "file_bytes",
-        "parsed_ir",
-        "parse_status",
-        "parse_error",
-        "spec_snapshot_rules",
-        "verdict",
-        "score",
-        "error_count",
-        "warning_count",
-        "passed_rules_count",
-        "skipped_rules_count",
-        "duration_ms",
-        "violations",
-        "rulebook_entries",
-    }
-    for relative in ("app/engine/subsystem.py", "app/schemas/rules.py"):
-        tree = ast.parse((BACKEND_DIR / relative).read_text())
-        names = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                names.update(item.name for item in node.names)
-            elif isinstance(node, ast.ImportFrom):
-                names.update(f"{node.module}.{item.name}" for item in node.names)
-            elif isinstance(node, ast.Name):
-                assert node.id != "FJNU_RULES_BY_CODE"
-        assert not any(name.startswith("app.modules.") or name in forbidden_imports for name in names)
-    rules = [{"rule_code": "FILE_NAME_PATTERN", "name": "文件命名", "category": "file",
-              "params": {"pattern": r"^\d+_.+\.docx$"}}]
-    path = make_fjnu_docx(tmp_path)
-    original = analyze_snapshot(file_name=path.name, file_ext="docx", file_bytes=path.read_bytes(),
-                                spec_snapshot_rules=rules)
-    checked = analyze_snapshot(file_name="bad.docx", file_ext="docx", parsed_ir=original.parsed_ir,
-                               spec_snapshot_rules=rules)
-    assert original.verdict == "pass" and checked.verdict == "fail"
-    assert set(checked.model_dump()) <= allowed_fields
-    with pytest.raises(ValueError, match="未注册"):
-        analyze_snapshot(file_name="bad.docx", file_ext="docx", file_bytes=b"x",
-                         spec_snapshot_rules=[{"rule_code": "UNKNOWN"}])
-    failed = analyze_snapshot(file_name="bad.docx", file_ext="docx", file_bytes=b"x", spec_snapshot_rules=rules)
-    assert failed.parse_status == "failed" and failed.verdict == "error" and failed.parse_error
 
 
 def test_postgresql_s0_immutable_trigger_and_expand_round_trip(db_engine):
@@ -428,42 +366,6 @@ def test_s0_01_demo_accounts_and_worker_jwt_settings(monkeypatch):
     monkeypatch.setattr(security, "settings", Settings(_env_file=None))
     assert security.token_subject(production_token) == account
     assert not production.demo_accounts_enabled
-    assert first.legacy_v1_api_enabled
-    assert not production.legacy_v1_api_enabled
-    monkeypatch.setenv("ENABLE_LEGACY_V1_API", "true")
-    assert Settings(_env_file=None).legacy_v1_api_enabled
-
-
-def test_s0_02_task_template_rejects_legacy_patch(s0_client):
-    secretary, _ = login(s0_client, "sec_lin")
-    template = next(item for item in _json(s0_client.get(f"{API}/spec-templates", headers=secretary))
-                    if item["code"] == "fjnu_master_2019")
-    detail_url = f"{API}/spec-templates/{template['id']}"
-    _json(s0_client.get(detail_url), 401)
-    detail = _json(s0_client.get(detail_url, headers=secretary))
-    assert detail["rule_count"] == len(detail["rule_items"]) == 21
-    item = next(rule for rule in detail["rule_items"] if rule["rule_code"] == "PAGE_SIZE_A4")
-    legacy_url = f"/api/v1/rule-items/{item['id']}"
-    assert _json(s0_client.patch(legacy_url, json={"params": {"tolerance_mm": 1}}))["params"]["tolerance_mm"] == 1
-
-    draft = _task(s0_client, secretary, source=template["id"])
-    assert draft["status"] == "draft"
-    blocked = _json(s0_client.patch(legacy_url, json={"params": {"tolerance_mm": 0}}), 403)
-    assert "/api/v2/spec-templates/" in blocked["detail"]
-    updated = _json(s0_client.get(detail_url, headers=secretary))
-    assert next(rule for rule in updated["rule_items"] if rule["id"] == item["id"])["params"]["tolerance_mm"] == 1
-    v2_url = f"{detail_url}/rules/{item['id']}"
-    changed = _json(s0_client.patch(v2_url, headers=secretary, json={"params": {"tolerance_mm": 0}}))
-    assert changed["params"]["tolerance_mm"] == 0
-
-
-def test_production_disables_unauthenticated_legacy_v1_api(s0_client, monkeypatch):
-    monkeypatch.setattr(main.settings, "app_env", "production")
-    monkeypatch.setattr(main.settings, "enable_legacy_v1_api", None)
-    assert s0_client.get("/api/v1/health").status_code == 200
-    assert s0_client.get("/api/v1/rule-sets").status_code == 404
-    assert s0_client.get("/api/v1/batches").status_code == 404
-    assert s0_client.get("/api/v1/stats/overview").status_code == 404
 
 
 def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_client, tmp_path):
@@ -473,27 +375,27 @@ def test_s0_03_postgresql_downgrade_protects_analyzed_drafts(db_engine, s0_clien
     student, _ = login(s0_client, "stu_zhang")
     task = _publish(s0_client, secretary, _task(s0_client, secretary))
     workspace = _json(_claim(s0_client, student, task), 201)
-    original = make_fjnu_docx(tmp_path)
+    original = make_pku_docx(tmp_path)
     uploaded = _upload(s0_client, student, workspace, original.name, original.read_bytes())
     assert _analysis(s0_client, student, workspace, uploaded)["analysis_status"] == "completed"
 
     config = Config(BACKEND_DIR / "alembic.ini")
+    with pytest.raises(DBAPIError, match="Cannot downgrade 0017"), db_engine.begin() as conn:
+        config.attributes["connection"] = conn
+        command.downgrade(config, "0016_detection_optional")
+    with db_engine.begin() as conn:
+        forget_constraints(conn)
     with pytest.raises(DBAPIError, match="Cannot downgrade S0: platform data exists"), db_engine.begin() as conn:
         config.attributes["connection"] = conn
         command.downgrade(config, "0003_spacing_rule_severity")
 
     with db_engine.begin() as conn:
         assert conn.scalar(text("SELECT version_num FROM alembic_version")) == ScriptDirectory.from_config(config).get_current_head()
-        run_id = conn.scalar(select(CheckRun.id).where(CheckRun.workspace_version_id == UUID(uploaded["version_id"])))
-        assert run_id is not None
-    _json(s0_client.get(f"/api/v1/check-runs/{run_id}"), 404)
 
     with db_engine.begin() as conn:
         # Roll back the seal before cleaning this disposable schema for the S0 downgrade.
         config.attributes["connection"] = conn
         command.downgrade(config, "0008_workspace_run_history")
-        conn.execute(PaperVersion.__table__.update().values(check_run_id=None))
-        conn.execute(CheckRun.__table__.delete().where(CheckRun.workspace_version_id.is_not(None)))
         for model in (PaperVersion, PaperWorkspace, PaperTask):
             conn.execute(model.__table__.delete())
         conn.exec_driver_sql("ALTER TABLE spec_snapshots DISABLE TRIGGER s0_spec_snapshots_immutable")
@@ -510,19 +412,18 @@ def test_s0_04_scheduler_failure_preserves_previous_version(s0_client, tmp_path,
     student, _ = login(s0_client, "stu_zhang")
     task = _publish(s0_client, secretary, _task(s0_client, secretary))
     workspace = _json(_claim(s0_client, student, task), 201)
-    original = make_fjnu_docx(tmp_path)
+    original = make_pku_docx(tmp_path)
     upload = _upload(s0_client, student, workspace, original.name, original.read_bytes())
     assert _analysis(s0_client, student, workspace, upload)["analysis_status"] == "completed"
     stopped_executor = ThreadPoolExecutor(max_workers=1)
     stopped_executor.shutdown()
     monkeypatch.setattr(app.state, "analysis_executor", stopped_executor)
     error = _upload(s0_client, student, workspace, original.name, original.read_bytes(), 503)
-    assert error["detail"] == "分析任务调度失败，请重新上传或稍后重试"
+    assert error["detail"] == "解析任务调度失败，请重新上传或稍后重试"
     current = _json(s0_client.get(f"{API}/workspaces/{workspace['id']}", headers=student))
     assert current["latest_valid_version_id"] == upload["version_id"]
     failed = current["versions"][1]
     assert failed["analysis_status"] == "failed"
-    assert failed["verdict"] == "error"
     assert failed["parse_error"] == error["detail"]
 
 
@@ -531,7 +432,7 @@ def test_s0_04_lifespan_recovers_pending_running_and_missing_files(s0_client, s0
     student, student_user = login(s0_client, "stu_zhang")
     task = _publish(s0_client, secretary, _task(s0_client, secretary))
     workspace = _json(_claim(s0_client, student, task), 201)
-    original = make_fjnu_docx(tmp_path)
+    original = make_pku_docx(tmp_path)
     workspace_id = UUID(workspace["id"])
     pending, running, missing = uuid4(), uuid4(), uuid4()
     with s0_db.begin() as db:
@@ -557,59 +458,7 @@ def test_s0_04_lifespan_recovers_pending_running_and_missing_files(s0_client, s0
     with TestClient(app):
         pass
     with s0_db() as db:
-        count = db.scalar(select(func.count()).select_from(CheckRun)
-                          .where(CheckRun.workspace_version_id.in_((pending, running, missing))))
-        assert count == 3
-
-
-def _rule(code, **changes):
-    seed = FJNU_RULES_BY_CODE[code]
-    return {
-        "rule_code": code, "name": seed.name, "category": seed.category,
-        "params": seed.params | changes, "applies_to": seed.applies_to,
-    }
-
-
-def test_s0_05_rule_validation_and_optional_reference_group(s0_client, tmp_path):
-    secretary, _ = login(s0_client, "sec_lin")
-    student, _ = login(s0_client, "stu_zhang")
-
-    def create(rule, status, code="audit_rule"):
-        return _json(s0_client.post(f"{API}/spec-templates", headers=secretary, json={
-            "code": code, "name": "审计用规范", "rule_items": [rule],
-        }), status)
-
-    for rule in (
-        _rule("PAGE_SIZE_A4", width_mm=-1), _rule("PAGE_SIZE_A4", height_mm=0),
-        _rule("PAGE_SIZE_A4", tolerance_mm=-1), _rule("PAGE_MARGINS", left_mm=-1),
-        _rule("LINE_SPACING_MIN", min_pt=0), _rule("COVER_ELEMENTS", title_cn_style={"font_size_pt": -1}),
-        _rule("WORD_COUNT_REQUIREMENTS", intro_min_chinese_chars=-1),
-        _rule("ABSTRACT_CONTENT_RULES", keyword_min_count=0),
-        _rule("FILE_NAME_PATTERN", pattern="a" * 257), _rule("FILE_NAME_PATTERN", pattern="(a+)+"),
-        _rule("FILE_NAME_PATTERN", pattern="(?:(.+))+"),
-    ):
-        create(rule, 422)
-
-    header = _rule("HEADER_FORMAT")
-    del header["params"]["pdf_fields"]
-    create(header, 422)
-    header["applies_to"] = "docx"
-    docx_template = create(header, 201, "docx_header")
-    _publish(s0_client, secretary, _task(s0_client, secretary, source=docx_template["id"]))
-
-    path = make_fjnu_docx(tmp_path)
-    header_result = analyze_snapshot(file_name=path.name, file_ext="docx", file_bytes=path.read_bytes(),
-                                     spec_snapshot_rules=[header])
-    assert header_result.parse_status == "success"
-    # The first alternative's capture does not participate for the first reference ([1]).
-    reference = _rule("REFERENCE_GBT7714", number_pattern=r"^(?:\[(9)\]|\[\d+\])")
-    template = create(reference, 201, "optional_reference")
-    task = _publish(s0_client, secretary, _task(s0_client, secretary, source=template["id"]))
-    workspace = _json(_claim(s0_client, student, task), 201)
-    result = _analysis(s0_client, student, workspace, _upload(s0_client, student, workspace, path.name, path.read_bytes()))
-    assert result["analysis_status"] == "completed" and result["verdict"] == "fail"
-    assert any(item["rule_code"] == "REFERENCE_GBT7714" and "未识别" in item["actual"]
-               for item in result["violations"])
+        assert db.scalar(select(func.count()).select_from(CheckRun)) == 0
 
 
 def test_s0_06_upload_preflight_and_transaction_cleanup(s0_client, s0_db, tmp_path):
@@ -626,12 +475,12 @@ def test_s0_06_upload_preflight_and_transaction_cleanup(s0_client, s0_db, tmp_pa
 
     _json(s0_client.post(f"{workspace_url}/versions", content=fail_if_read(), headers=student | {
         "Content-Type": "multipart/form-data; boundary=not-read",
-        "Content-Length": str(settings.s0_max_upload_bytes + 65537),
+        "Content-Length": str(settings.s0_max_upload_bytes + MAX_FORM_BYTES + 1),
     }), 422)
 
     with s0_db.begin() as db:
         db.get(PaperTask, UUID(task["id"])).active_spec_snapshot_id = None
-    original = make_fjnu_docx(tmp_path)
+    original = make_pku_docx(tmp_path)
     data = original.read_bytes()
     _upload(s0_client, student, workspace, original.name, data, 409)
     assert not settings.storage_dir.exists()

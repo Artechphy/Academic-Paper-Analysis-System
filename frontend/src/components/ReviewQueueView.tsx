@@ -8,10 +8,10 @@ import {
   FileText,
   Quote,
   Save,
-  ShieldCheck,
 } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
 import { BlindReviewQueuePanel } from './BlindReviewQueuePanel';
+import { AiDeclaration, AiMark, FixedNotice } from './Declarations';
 import type {
   FinalVerdict,
   ReviewExcerpt,
@@ -72,6 +72,7 @@ export function ReviewQueueView({
   const [comment, setComment] = useState('');
   const [excerpts, setExcerpts] = useState<ReviewExcerpt[]>([]);
   const [createIssue, setCreateIssue] = useState(false);
+  const [aiAssisted, setAiAssisted] = useState<boolean | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -149,6 +150,7 @@ export function ReviewQueueView({
         }
         setScores(nextScores);
         setComment(source?.comment ?? '');
+        setAiAssisted(null);
         setExcerpts(source?.excerpts ?? []);
         setCreateIssue(false);
         setDraftSavedAt(source?.updated_at ?? null);
@@ -156,11 +158,7 @@ export function ReviewQueueView({
         hydratedSubId.current = ctx.submission.id;
 
         try {
-          const ver = await apiV2.getVersion(
-            ctx.workspace.id,
-            ctx.submission.version_id,
-            ctx.submission.run_id,
-          );
+          const ver = await apiV2.getVersion(ctx.workspace.id, ctx.submission.version_id);
           if (active) setVersionPreview(ver);
         } catch {
           if (active) setVersionPreview(null);
@@ -263,12 +261,17 @@ export function ReviewQueueView({
       onNotify('请填写终评评语');
       return;
     }
+    if (aiAssisted === null) {
+      onNotify('请声明这份评语是否使用了 AI');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await apiV2.submitFinalReview(detail.submission.id, {
         verdict,
         scores: finalScores,
         comment: comment.trim(),
+        ai_assisted: aiAssisted,
         excerpts,
         create_issue: verdict === 'revision_requested' && createIssue,
       });
@@ -306,6 +309,15 @@ export function ReviewQueueView({
     onNotify('已引用原文摘录到终评意见');
   }
 
+  async function downloadOriginal(target: ReviewQueueDetail) {
+    try {
+      const blob = await apiV2.downloadSubmissionOriginal(target.workspace.id, target.submission.id);
+      triggerBlobDownload(blob, target.submission.file_name);
+    } catch (err) {
+      onNotify(err instanceof ApiError ? err.message : '下载原件失败');
+    }
+  }
+
   const counts = queue?.counts ?? { total: 0, pending: 0, draft: 0, reviewed: 0 };
   const items: ReviewQueueItem[] = queue?.items ?? [];
 
@@ -321,7 +333,7 @@ export function ReviewQueueView({
         </div>
         <h1 className="doc-title">连续最终评审队列</h1>
         <p className="page-subtitle">
-          自动格式检测仅作辅助参考，最终评审结论须由导师显式提交；草稿自动暂存，刷新恢复原队列位置与内容。
+          最终评审结论由导师填写并提交；草稿自动暂存，刷新恢复原队列位置与内容。
         </p>
         <div className="issue-buttons" role="tablist" aria-label="终评队列模式">
           <button
@@ -457,17 +469,7 @@ export function ReviewQueueView({
                   <button
                     type="button"
                     className="btn-subtle"
-                    onClick={async () => {
-                      try {
-                        const blob = await apiV2.downloadSubmissionOriginal(
-                          detail.workspace.id,
-                          detail.submission.id,
-                        );
-                        triggerBlobDownload(blob, detail.submission.file_name);
-                      } catch (err) {
-                        onNotify(err instanceof ApiError ? err.message : '下载原件失败');
-                      }
-                    }}
+                    onClick={() => void downloadOriginal(detail)}
                   >
                     <Download size={13} strokeWidth={1.65} />
                     <span>下载固化原件</span>
@@ -483,26 +485,11 @@ export function ReviewQueueView({
                 </div>
               </div>
 
-              {/* Dual-track isolation: Auto check summary is clearly marked auxiliary only (BR-001) */}
               <div className="prop-sheet">
                 <div className="prop-row">
-                  <span className="prop-key">
-                    <ShieldCheck size={13} strokeWidth={1.65} />
-                    自动检测
-                  </span>
-                  <span className="prop-val">
-                    <span className="status-inline" data-tone="auto">
-                      <span className="status-dot" data-tone="auto" />
-                      {detail.submission.snapshot.verdict === 'pass' ? '通过' : '存在待修项'}（
-                      <span className="mono">{detail.submission.snapshot.error_count}</span> Error · 仅作辅助参考，不替代终评）
-                    </span>
-                  </span>
-                </div>
-                <div className="prop-row">
-                  <span className="prop-key">过程问题概况</span>
+                  <span className="prop-key">过程意见</span>
                   <span className="prop-val mono">
-                    自动未闭 {detail.issues_summary.auto_open} / 已闭 {detail.issues_summary.auto_closed} · 人工未闭{' '}
-                    {detail.issues_summary.manual_open} / 已闭 {detail.issues_summary.manual_closed}
+                    未关闭 {detail.issues_summary.manual_open} · 已关闭 {detail.issues_summary.manual_closed}
                   </span>
                 </div>
               </div>
@@ -520,9 +507,22 @@ export function ReviewQueueView({
                             ? '通过'
                             : '不通过'}
                       </span>
-                      <span>{prev.comment}</span>
+                      <span>{prev.comment} <AiMark show={prev.ai_assisted} /></span>
                     </div>
                   ))}
+                </div>
+              )}
+
+              {versionPreview && versionPreview.paragraphs.length === 0 && (
+                <div className="info-banner" role="status">
+                  <AlertTriangle size={15} strokeWidth={1.65} />
+                  <span>
+                    {versionPreview.analysis_status === 'failed' ? '这一版解析失败' : '这一版还没有解析完'}
+                    ，没有可引用的段落。请查看原件后评审。
+                  </span>
+                  <button type="button" className="btn-subtle" onClick={() => void downloadOriginal(detail)}>
+                    下载原件
+                  </button>
                 </div>
               )}
 
@@ -602,7 +602,7 @@ export function ReviewQueueView({
                 </div>
 
                 <div className="form-field">
-                  <label>最终评审结论（独立于自动检测）</label>
+                  <label>最终评审结论</label>
                   <div className="verdict-group" role="radiogroup" aria-label="最终评审结论">
                     {VERDICT_OPTIONS.map((opt) => (
                       <button
@@ -632,7 +632,7 @@ export function ReviewQueueView({
                       checked={createIssue}
                       onChange={(e) => setCreateIssue(e.target.checked)}
                     />
-                    <span>退回时自动在工作空间生成一条导师人工修改 Issue</span>
+                    <span>退回时在工作空间生成一条修改意见</span>
                   </label>
                 )}
 
@@ -679,6 +679,20 @@ export function ReviewQueueView({
                     }}
                   />
                 </div>
+
+                {isReadOnly ? (
+                  <AiMark show={detail.review?.ai_assisted} />
+                ) : (
+                  <>
+                    <AiDeclaration
+                      name="final-review-ai"
+                      question="这份评语是否使用了 AI？"
+                      value={aiAssisted}
+                      onChange={setAiAssisted}
+                    />
+                    <FixedNotice />
+                  </>
+                )}
 
                 {!isReadOnly ? (
                   <div className="dialog-actions">

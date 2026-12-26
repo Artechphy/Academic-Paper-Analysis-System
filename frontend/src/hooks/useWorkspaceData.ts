@@ -24,8 +24,6 @@ export function useWorkspaceData({
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [activeSnapshot, setActiveSnapshot] = useState<SpecSnapshot | null>(null);
   const [selectedVersionId, selectVersion] = useState<string | null>(null);
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
-  const [runRefresh, setRunRefresh] = useState(0);
   const [issueAnchor, setIssueAnchor] = useState<IssueAnchor | null>(null);
   const [draftIndex, setDraftIndex] = useState<number | null>(null);
   const [workspaceIssues, setWorkspaceIssues] = useState<WorkspaceIssue[]>([]);
@@ -34,23 +32,19 @@ export function useWorkspaceData({
   const [issueSelectTick, setIssueSelectTick] = useState(0);
   const [versionDetail, setVersionDetail] = useState<VersionDetail | null>(null);
   const [loadingVersion, setLoadingVersion] = useState(false);
-  const [activeViolationId, setActiveViolationId] = useState<string | null>(null);
   const [submissions, setSubmissions] = useState<FormalSubmission[]>([]);
   const [workspaceReviews, setWorkspaceReviews] = useState<FinalReview[]>([]);
   const [annotatedPageMode, setAnnotatedPageMode] = useState<'issues_only' | 'full'>('issues_only');
   const [downloadingAnnotatedVersionId, setDownloadingAnnotatedVersionId] = useState<string | null>(null);
 
   const selectedVersionIdRef = useRef<string | null>(null);
-  const selectedRunIdRef = useRef<string | null>(null);
   selectedVersionIdRef.current = selectedVersionId;
-  selectedRunIdRef.current = selectedRunId;
 
   const setSelectedVersionId = useCallback((id: string | null) => {
     setIssueAnchor(null);
     setDraftIndex(null);
     setActiveIssueId(null);
     selectVersion(id);
-    setSelectedRunId(null);
   }, []);
 
   const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId) ?? null;
@@ -95,7 +89,7 @@ export function useWorkspaceData({
       .then((rows) => { if (live) setWorkspaceIssues(rows); })
       .catch(() => { if (live) setWorkspaceIssues([]); });
     return () => { live = false; };
-  }, [activeWorkspaceId, selectedVersionId, versionDetail?.run_id, issuesRefresh]);
+  }, [activeWorkspaceId, selectedVersionId, issuesRefresh]);
 
   useEffect(() => {
     if (!activeWorkspaceId || !selectedVersionId) {
@@ -108,7 +102,7 @@ export function useWorkspaceData({
     async function fetchVersion(initial: boolean) {
       if (initial) setLoadingVersion(true);
       try {
-        const detail = await apiV2.getVersion(activeWorkspaceId!, selectedVersionId!, selectedRunId);
+        const detail = await apiV2.getVersion(activeWorkspaceId!, selectedVersionId!);
         if (cancelled) return;
         setVersionDetail(detail);
         if (detail.analysis_status === 'pending' || detail.analysis_status === 'running') {
@@ -131,16 +125,15 @@ export function useWorkspaceData({
       cancelled = true;
       if (pollTimer !== null) window.clearTimeout(pollTimer);
     };
-  }, [activeWorkspaceId, selectedVersionId, selectedRunId, runRefresh, notify, setWorkspaces]);
+  }, [activeWorkspaceId, selectedVersionId, notify, setWorkspaces]);
 
   const handleDownloadAnnotatedPdf = useCallback(
-    async (target: { id: string; version_no: number; file_name: string; run_id?: string | null }) => {
+    async (target: { id: string; version_no: number; file_name: string }) => {
       if (!activeWorkspaceId || downloadingAnnotatedVersionId !== null) return;
       setDownloadingAnnotatedVersionId(target.id);
       try {
         const { blob, filename } = await apiV2.exportVersionAnnotatedPdf(activeWorkspaceId, target.id, {
           pageMode: annotatedPageMode,
-          runId: target.run_id ?? undefined,
           onStatus: (st) => {
             if (st === 'queued') notify(`v${target.version_no} 批注版导出排队中…`);
           },
@@ -181,9 +174,6 @@ export function useWorkspaceData({
     selectedVersionId,
     selectVersion,
     setSelectedVersionId,
-    selectedRunId,
-    setSelectedRunId,
-    setRunRefresh,
     issueAnchor,
     setIssueAnchor,
     draftIndex,
@@ -198,15 +188,12 @@ export function useWorkspaceData({
     versionDetail,
     setVersionDetail,
     loadingVersion,
-    activeViolationId,
-    setActiveViolationId,
     submissions,
     workspaceReviews,
     annotatedPageMode,
     setAnnotatedPageMode,
     downloadingAnnotatedVersionId,
     selectedVersionIdRef,
-    selectedRunIdRef,
     loadWorkspaceDelivery,
     handleDownloadAnnotatedPdf,
     resetWorkspaceState,

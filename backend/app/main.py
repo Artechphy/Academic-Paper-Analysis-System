@@ -11,12 +11,13 @@ from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.v1.router import router
-from app.api.v2.router import router as platform_router
+from app.api.v2.router import router
 from app.config import settings
 from app.db.mongo_store import MongoDocumentStore
 from app.db.seed import seed_s0_demo_users
 from app.db.session import SessionLocal, engine, get_db
+from app.modules.format_check import jobs as format_check_jobs
+from app.modules.format_check.service import recover as recover_format_checks
 from app.modules.workspaces.analysis import recover_analyses
 from app.modules.workspaces.events import WorkspaceEventBroker, set_fallback_broker
 
@@ -57,8 +58,15 @@ async def lifespan(app: FastAPI):
     if pg_dsn is not None:
         event_broker.wait_ready(timeout=2.0)
     try:
-        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="paper-analysis") as executor:
+        with (ThreadPoolExecutor(max_workers=2, thread_name_prefix="paper-analysis") as executor,
+              ThreadPoolExecutor(max_workers=3, thread_name_prefix="format-check") as format_checks):
             app.state.analysis_executor = executor
+            app.state.format_check_executor = format_checks
+            format_check_jobs.prune()
+            try:
+                recover_format_checks(SessionLocal)
+            except SQLAlchemyError:
+                logger.warning("Format check recovery could not access the database", exc_info=True)
             try:
                 recover_analyses(SessionLocal, executor, store)
             except SQLAlchemyError:
@@ -76,19 +84,10 @@ async def lifespan(app: FastAPI):
                 engine.dispose()
 
 
-app = FastAPI(title="论文格式合规性分析系统", lifespan=lifespan)
-
-
-@app.middleware("http")
-async def guard_legacy_v1_api(request: Request, call_next):
-    path = request.url.path
-    if path.startswith("/api/v1/") and path != "/api/v1/health" and not settings.legacy_v1_api_enabled:
-        return JSONResponse(status_code=404, content={"detail": "Legacy v1 API is disabled in production"})
-    return await call_next(request)
+app = FastAPI(title="校园论文分析与协作平台", lifespan=lifespan)
 
 
 app.include_router(router)
-app.include_router(platform_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

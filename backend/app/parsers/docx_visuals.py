@@ -5,7 +5,7 @@ import re
 from docx.oxml.ns import qn
 from lxml.etree import QName
 
-from app.engine.utils import chapter_number
+from app.parsers.utils import chapter_number
 from app.parsers.base import CONTENT_SECTIONS, FORMULA_NUMBER, bilingual_captions, caption_parts
 from app.schemas.ir import DocxAssociation, DocxParagraph, DocxVisual, FigureTableIR
 

@@ -42,7 +42,7 @@
 
 运行命令：`backend/.venv/bin/python scripts/check_p4_baseline.py report/p4/baseline-metrics.json`（完整 JSON 见 [baseline-metrics.json](baseline-metrics.json)）。
 
-- **大文档与容错隔离**：上传真实 100 页 / 5.97 MB 论文 PDF（`数据异质与设备异构下的可信联邦学习方法研究_吴立钊.pdf`）耗时 **4.76 s** 完成解析与多态块提取（925 段、12 表、32 图、320 公式）；同时并发上传损坏 PDF 独立返回 `analysis_status=failed`、`verdict=error`，不干扰其他用户。
+- **大文档与容错隔离**：上传真实 100 页 / 5.97 MB 论文 PDF（`sample_fl.pdf`）耗时 **4.76 s** 完成解析与多态块提取（925 段、12 表、32 图、320 公式）；同时并发上传损坏 PDF 独立返回 `analysis_status=failed`、`verdict=error`，不干扰其他用户。
 - **30 并发活跃请求可用性**：在大 PDF 与损坏 PDF 后台解析期间并发发起 30 路学生/导师/教秘高频读请求（`/todos`、`/review-queue`、`/dashboard`），**30/30 成功、0 失败**，P50 **599.3 ms**、P95 **880.6 ms**、Max **913.1 ms**。
 - **资源占用快照**：应用进程峰值 RSS **470.8 MiB**，PostgreSQL 18 进程总 RSS **96.1 MiB**，留足余量适配 2 vCPU / 4 GiB 单机部署基线（注：本机宿主机 CPU 核数高于 2 vCPU，严格容器 cgroups `2 vCPU / 4 GiB` 限额压测可在启用 Docker 权限后复核）。
 - **PRD §16.2 七项易用性实测基线**（学生改稿交付 + 导师连续终评 5 篇 + 教秘发布至导出）：

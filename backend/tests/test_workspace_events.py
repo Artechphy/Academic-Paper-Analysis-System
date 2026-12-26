@@ -14,7 +14,7 @@ from sqlalchemy.engine import make_url
 
 from app.main import app
 from app.modules.workspaces.events import WorkspaceEventBroker, emit_workspace_event
-from tests.fixtures_generator import make_fjnu_pdf
+from tests.fixtures_generator import make_pku_pdf
 from tests.test_guidance import second_mentor
 from tests.test_s0_platform_core import (
     API, _analysis, _claim, _class, _join, _json, _publish, _task, _upload, login,
@@ -88,7 +88,7 @@ def _setup_pdf_workspace(client, db_sessions, tmp_path):
     _publish(client, sec, task)
     workspace = _json(_claim(client, student, task), 201)
 
-    pdf_path = make_fjnu_pdf(tmp_path / "v21_s2_case", violation="LINE_SPACING_MIN")
+    pdf_path = make_pku_pdf(tmp_path / "v21_s2_case", violation="LINE_SPACING_MIN")
     pdf_ver = _upload(client, student, workspace, pdf_path.name, pdf_path.read_bytes())
     pdf_detail = _analysis(client, student, workspace, pdf_ver)
     assert pdf_detail["analysis_status"] == "completed"
@@ -116,12 +116,11 @@ def _create_pdf_bbox_issue(client, ctx, *, title="实时坐标批注"):
             json={
                 "anchor_kind": "pdf_bbox",
                 "version_id": ctx["pdf_ver"],
-                "run_id": ctx["pdf_detail"]["run_id"],
                 "page": 1,
                 "bbox": {"x0": 0.12, "y0": 0.22, "x1": 0.84, "y1": 0.34},
                 "quads": [[0.12, 0.22, 0.84, 0.28], [0.12, 0.28, 0.72, 0.34]],
                 "excerpt": "实时批注测试摘录",
-                "category": "内容",
+                "ai_assisted": False, "category": "内容",
                 "title": title,
                 "body": "请核对本段图表与正文论述一致性。",
             },
@@ -232,7 +231,6 @@ def test_pg_notify_transactional_and_multiworker(s4_runtime, s4_pg, tmp_path):
                         headers=headers,
                         json={
                             "version_id": ctx["pdf_ver"],
-                            "run_id": ctx["pdf_detail"]["run_id"],
                             "action": action,
                             "message": msg,
                         },
@@ -240,7 +238,7 @@ def test_pg_notify_transactional_and_multiworker(s4_runtime, s4_pg, tmp_path):
                 )
 
             # 3. Upload a second PDF version and let analysis finish
-            v2_path = make_fjnu_pdf(tmp_path / "v21_s2_v2", violation=None)
+            v2_path = make_pku_pdf(tmp_path / "v21_s2_v2", violation=None)
             v2_ver = _upload(client, ctx["student"], ctx["workspace_obj"], v2_path.name, v2_path.read_bytes())
             v2_detail = _analysis(client, ctx["student"], ctx["workspace_obj"], v2_ver)
             assert v2_detail["analysis_status"] == "completed"
@@ -251,6 +249,7 @@ def test_pg_notify_transactional_and_multiworker(s4_runtime, s4_pg, tmp_path):
                 ("issue_event", "close"),
                 ("issue_event", "reopen"),
                 ("version_uploaded", None),
+                ("issue_event", "respond"),
                 ("analysis_completed", None),
             ]
             for worker_label, sub in (("worker_a", sub_a), ("worker_b", sub_b)):
@@ -293,7 +292,7 @@ def test_pg_notify_transactional_and_multiworker(s4_runtime, s4_pg, tmp_path):
                 emit_workspace_event(
                     db,
                     workspace_id=ws_id,
-                    kind="rejudge_completed",
+                    kind="analysis_completed",
                     entity_id=sentinel_entity,
                     version_id=ctx["pdf_ver"],
                     actor_id=ctx["mentor_user"]["id"],
@@ -302,7 +301,7 @@ def test_pg_notify_transactional_and_multiworker(s4_runtime, s4_pg, tmp_path):
 
             for sub in (sub_a, sub_b):
                 frame = sub.get(timeout=5.0)
-                assert frame["data"]["kind"] == "rejudge_completed"
+                assert frame["data"]["kind"] == "analysis_completed"
                 assert frame["data"]["entity_id"] == str(sentinel_entity)
     finally:
         worker_a.close()
@@ -334,7 +333,6 @@ def test_sse_reconnect_last_event_id(s4_runtime, s4_pg, tmp_path):
                 headers=headers,
                 json={
                     "version_id": ctx["pdf_ver"],
-                    "run_id": ctx["pdf_detail"]["run_id"],
                     "action": action,
                     "message": msg,
                 },

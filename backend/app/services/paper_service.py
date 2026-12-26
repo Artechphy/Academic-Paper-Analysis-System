@@ -7,7 +7,6 @@ from uuid import UUID
 
 from app.config import settings
 from app.db.models import Paper
-from app.parsers.base import ParseError, parse_document
 
 
 def upload_name(filename: str | None) -> str:
@@ -51,28 +50,3 @@ def store_paper(data: bytes, filename: str, *, version_id: UUID | None = None) -
         storage_path=str(path),
         parse_status="failed",
     )
-
-
-def prepare_paper(data: bytes, filename: str) -> Paper:
-    paper = store_paper(data, filename)
-    parse_paper(paper, data)
-    return paper
-
-
-def parse_paper(paper: Paper, data: bytes) -> None:
-    try:
-        document = parse_document(data, paper.file_name)
-    except ParseError as exc:
-        paper.parse_status = "failed"
-        paper.parse_error = str(exc)
-        paper.parsed_ir = paper.page_count = paper.detected_title = None
-        return
-
-    paper.parse_status = "success"
-    paper.parse_error = None
-    paper.page_count = document.page_count
-    paper.detected_title = next(
-        (p.text[:512] for p in document.paragraphs if p.role == "cover_title"),
-        None,
-    )
-    paper.parsed_ir = document.model_dump(mode="json")

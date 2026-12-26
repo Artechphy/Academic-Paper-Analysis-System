@@ -27,10 +27,9 @@ ALLOWED_EVENT_KINDS = frozenset({
     "version_uploaded",
     "analysis_completed",
     "analysis_failed",
-    "rejudge_completed",
     "review_finalized",
 })
-ALLOWED_ISSUE_ACTIONS = frozenset({"comment", "request_review", "close", "reopen"})
+ALLOWED_ISSUE_ACTIONS = frozenset({"comment", "request_review", "close", "reopen", "respond", "return"})
 
 _id_lock = threading.Lock()
 _last_event_ns = 0

@@ -1,11 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { apiV2 } from '../api/v2';
-import type { IssueAction, IssueAnchor, VersionDetail, WorkspaceIssue, WorkspaceSummary } from '../types/v2';
+import { AiMark } from './Declarations';
+import type { DocumentParagraph, IssueAction, IssueAnchor, VersionDetail, WorkspaceIssue, WorkspaceSummary } from '../types/v2';
 
-const statuses = { open: '待修改', awaiting_review: '待导师复核', pending_confirmation: '待确认', closed: '已关闭' };
+export const ISSUE_STATUS_LABEL = { open: '待修改', awaiting_review: '待导师复核', closed: '已关闭' };
+export const RESOLUTION_LABEL = { changed: '已改', not_changed: '未改' };
+export const ISSUE_CATEGORIES = ['内容', '方法', '逻辑', '其他'];
+
+/** Paragraphs an opinion can sensibly point at: without the contents page and page numbers, if that leaves any. */
+export function selectable(paragraphs: DocumentParagraph[]) {
+  const usable = paragraphs.filter((p) => p.annotatable !== false);
+  return usable.length > 0 ? usable : paragraphs;
+}
+
 const actions = {
-  create: '提出问题', update: '复检仍命中', uncertain: '点位待确认', comment: '评论',
-  request_review: '已修改请复核', close: '关闭', reopen: '重新打开',
+  create: '提出问题', comment: '评论',
+  request_review: '已修改请复核', respond: '处理说明', return: '退回待修改', close: '关闭', reopen: '重新打开',
 };
 
 export interface DiscussionProps {
@@ -33,7 +43,6 @@ export function IssuePanel({
 }: DiscussionProps & { version: VersionDetail }) {
   const [localItems, setLocalItems] = useState<WorkspaceIssue[]>([]);
   const [refresh, setRefresh] = useState(0);
-  const [source, setSource] = useState('');
   const [status, setStatus] = useState('');
   const [category, setCategory] = useState('');
   const [expanded, setExpanded] = useState('');
@@ -41,12 +50,11 @@ export function IssuePanel({
   const [error, setError] = useState('');
   const [messages, setMessages] = useState<Record<string, string>>({});
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
-  const editable = version.analysis_status === 'completed' && version.run_id === version.current_run_id;
-  const annotatableParagraphs = version.paragraphs.filter((p) => p.annotatable !== false);
-  const selectableParagraphs = annotatableParagraphs.length > 0 ? annotatableParagraphs : version.paragraphs;
+  const editable = version.analysis_status === 'completed';
+  const selectableParagraphs = selectable(version.paragraphs);
   const paragraph = version.paragraphs.find(p => p.index === draftIndex);
   const items = externalIssues ?? localItems;
-  const filtered = items.filter(i => (!source || i.source === source) && (!status || status === i.status)
+  const filtered = items.filter(i => (!status || status === i.status)
     && (!category || category === i.category));
 
   useEffect(() => {
@@ -56,7 +64,7 @@ export function IssuePanel({
       if (live) { setLocalItems(rows); setError(''); }
     }).catch(e => { if (live) { setLocalItems([]); setError(e.message); } });
     return () => { live = false; };
-  }, [externalIssues, workspace.id, version.id, version.run_id, refresh]);
+  }, [externalIssues, workspace.id, version.id, refresh]);
 
   useEffect(() => {
     if (!activeIssueId) return;
@@ -82,7 +90,6 @@ export function IssuePanel({
       const item = await operation;
       if (creating) {
         onDraft(null);
-        setSource('manual');
         setCategory('');
       }
       setStatus('');
@@ -105,14 +112,17 @@ export function IssuePanel({
       <button type="button" className="btn-subtle" onClick={triggerRefresh}>刷新讨论</button>
     </div>
     <p className="issue-sync-hint">导师批注、学生提问与回复均会自动渲染进「批注版预览」PDF 边缘。</p>
-    {!editable && <p>请选择解析完成的版本及其当前运行后参与讨论。</p>}
+    {!editable && <p>{version.analysis_status === 'failed'
+      ? '这一版解析失败，暂时不能提意见或回复。请重新解析，或上传新版本。'
+      : '这一版还在解析，完成后即可提意见和回复。'}</p>}
     {error && <p role="alert">{error}</p>}
     {editable && paragraph && <form className="issue-card" onSubmit={e => {
       e.preventDefault();
       const fields = new FormData(e.currentTarget);
       const payload = {
-        version_id: version.id, run_id: version.run_id!, paragraph_index: paragraph.index,
+        version_id: version.id, paragraph_index: paragraph.index,
         title: String(fields.get('title')), body: String(fields.get('body')), category: String(fields.get('category')),
+        ai_assisted: fields.get('ai_assisted') === 'on',
       };
       void save(mentor ? apiV2.createIssue(workspace.id, payload) : apiV2.createQuestion(workspace.id, payload), true);
     }}>
@@ -126,18 +136,19 @@ export function IssuePanel({
         </select>
       </label>
       <blockquote>{paragraph.text.slice(0, 120)}</blockquote>
-      <select name="category" aria-label={mentor ? '批注类别' : '提问类别'}>{['内容', '方法', '逻辑', '其他'].map(k => <option key={k}>{k}</option>)}</select>
+      <select name="category" aria-label={mentor ? '批注类别' : '提问类别'}>{ISSUE_CATEGORIES.map(k => <option key={k}>{k}</option>)}</select>
       <input name="title" aria-label={mentor ? '批注标题' : '提问标题'} placeholder={mentor ? '批注标题' : '简明描述你的疑问'} maxLength={100} required />
       <textarea name="body" aria-label={mentor ? '修改建议' : '提问详情'} placeholder={mentor ? '说明问题和修改建议' : '详细说明遇到的问题或需要导师确认的地方'} maxLength={3000} required />
+      <label className="checkbox-inline">
+        <input type="checkbox" name="ai_assisted" />
+        <span>{mentor ? '这条意见使用了 AI 辅助' : '这个问题使用了 AI 辅助'}</span>
+      </label>
       <button type="submit" className="cta-primary" disabled={busy}>{mentor ? '发布批注' : '提交提问'}</button>
     </form>}
     <div className="issue-filters">
-      <select aria-label="问题来源" value={source} onChange={e => setSource(e.target.value)}>
-        <option value="">全部来源</option><option value="manual">人工评审</option><option value="auto">自动纠错</option>
-      </select>
       <select aria-label="问题状态" value={status} onChange={e => setStatus(e.target.value)}>
         <option value="">全部状态</option>
-        {Object.entries(statuses).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        {Object.entries(ISSUE_STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
       </select>
       <select aria-label="问题类别" value={category} onChange={e => setCategory(e.target.value)}>
         <option value="">全部类别</option>
@@ -146,12 +157,10 @@ export function IssuePanel({
     </div>
     {!filtered.length && !error && <p>当前条件下暂无问题。</p>}
     {filtered.map(i => {
-      const manual = i.source === 'manual';
-      const isStudentQuestion =
-        manual && (i.anchor?.authored_by_role === 'student' || i.events[0]?.role === 'student');
+      const isStudentQuestion = i.anchor?.authored_by_role === 'student' || i.events[0]?.role === 'student';
       const open = expanded === i.id;
       const message = messages[i.id] ?? '';
-      const act = (action: IssueAction) => save(apiV2.issueEvent(workspace.id, i.id, version.id, version.run_id!, action, message));
+      const act = (action: Exclude<IssueAction, 'respond'>) => save(apiV2.issueEvent(workspace.id, i.id, version.id, action, message));
       const origin = i.events[0].version_no;
       const anchorVerNo = i.events.find(e => e.version_id === i.anchor.version_id)?.version_no ?? origin;
       const crossVersion = i.anchor.version_id !== version.id;
@@ -167,11 +176,11 @@ export function IssuePanel({
         <button className="issue-toggle" aria-expanded={open} onClick={() => setExpanded(open ? '' : i.id)}>
           <span className="issue-card-top">
             <span className="issue-source">
-              {isStudentQuestion ? '学生提问' : manual ? '导师批注' : '自动检测'} · {i.category}
+              {isStudentQuestion ? '学生提问' : '导师批注'} · {i.category}
             </span>
-            <span>{statuses[i.status]} {i.remaining !== null && `· ${i.remaining} 项`}</span>
+            <span>{ISSUE_STATUS_LABEL[i.status]}</span>
           </span>
-          <span className="issue-title">{i.title}</span>
+          <span className="issue-title">{i.title} <AiMark show={i.ai_assisted} /></span>
           <small>v{anchorVerNo}
             {isPdfBbox && ' · PDF 坐标'}
             {i.anchor.page != null && ` · 第 ${i.anchor.page} 页`}
@@ -186,13 +195,17 @@ export function IssuePanel({
             </div>
           )}
           {i.anchor.excerpt && <blockquote>{i.anchor.excerpt}</blockquote>}
-          <button className="btn-subtle" onClick={() => onLocate(i.anchor, i.id)}>
-            {crossVersion ? `切回 v${anchorVerNo} 查看原文` : '查看原文'}
-          </button>
+          {(crossVersion || i.anchor.page != null || i.anchor.paragraph_index != null) && (
+            <button className="btn-subtle" onClick={() => onLocate(i.anchor, i.id)}>
+              {crossVersion ? `切回 v${anchorVerNo} 查看原文` : '查看原文'}
+            </button>
+          )}
           <ol>{i.events.map(e => <li key={e.id}>
             <button title={new Date(e.created_at).toLocaleString()} onClick={() => onLocate({
-              ...(e.anchor.version_id === e.version_id ? e.anchor : {}), version_id: e.version_id, run_id: e.run_id,
-            }, i.id)}>v{e.version_no} · {e.author} · {actions[e.action]}{e.remaining !== null && ` · ${e.remaining} 项`}</button>
+              ...(e.anchor.version_id === e.version_id ? e.anchor : {}), version_id: e.version_id,
+            }, i.id)}>v{e.version_no} · {e.author} · {actions[e.action]}
+              {e.resolution && `（${RESOLUTION_LABEL[e.resolution]}）`}</button>
+            {e.action !== 'create' && <AiMark show={e.ai_assisted} />}
             {e.message && <p>{e.message}</p>}
           </li>)}</ol>
           {editable && <>
@@ -200,15 +213,19 @@ export function IssuePanel({
               onChange={e => setMessages({ ...messages, [i.id]: e.target.value })} />
             <div className="issue-buttons">
               <button className="btn-subtle" disabled={busy || !message.trim()} onClick={() => act('comment')}>发送评论</button>
-              {manual && mentor && <button className="btn-subtle" disabled={busy}
+              {mentor && i.status === 'awaiting_review' &&
+                <button className="btn-subtle" disabled={busy || !message.trim()}
+                  onClick={() => act('return')}>退回待修改</button>}
+              {mentor && <button className="btn-subtle" disabled={busy}
                 onClick={() => act(i.status === 'closed' ? 'reopen' : 'close')}>
                 {i.status === 'closed' ? '重新打开' : '确认关闭'}
               </button>}
-              {manual && !mentor && i.status === 'open' &&
+              {!mentor && i.status === 'open' &&
                 <button className="btn-subtle" disabled={busy || version.version_no <= origin || version.id !== workspace.latest_valid_version_id}
                   onClick={() => act('request_review')}>已修改请复核</button>}
             </div>
-            {manual && !mentor && i.status === 'open' && (version.version_no <= origin || version.id !== workspace.latest_valid_version_id)
+            {mentor && i.status === 'awaiting_review' && <small>退回时须在上面写明哪里还没改好。</small>}
+            {!mentor && i.status === 'open' && (version.version_no <= origin || version.id !== workspace.latest_valid_version_id)
               && <small>上传修改稿后，选择最新有效版本申请复核。</small>}
           </>}
         </>}

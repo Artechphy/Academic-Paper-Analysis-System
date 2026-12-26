@@ -1,5 +1,5 @@
 {
-  "sample_pdf": "数据异质与设备异构下的可信联邦学习方法研究_吴立钊.pdf",
+  "sample_pdf": "sample_fl.pdf",
   "range_206_count": 1,
   "range_headers_ok": true,
   "status": "passed",
@@ -24,34 +24,34 @@
       {
         "viewport": "1440x900",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s1/screenshots/student-pdf-native-1440.png"
+        "screenshot": "report/v2.1-s1/screenshots/student-pdf-native-1440.png"
       },
       {
         "viewport": "768x1024",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s1/screenshots/student-pdf-native-768.png"
+        "screenshot": "report/v2.1-s1/screenshots/student-pdf-native-768.png"
       },
       {
         "viewport": "390x844",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s1/screenshots/student-pdf-native-390.png"
+        "screenshot": "report/v2.1-s1/screenshots/student-pdf-native-390.png"
       }
     ],
     "mentor": [
       {
         "viewport": "1440x900",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s1/screenshots/mentor-pdf-annotator-1440.png"
+        "screenshot": "report/v2.1-s1/screenshots/mentor-pdf-annotator-1440.png"
       },
       {
         "viewport": "768x1024",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s1/screenshots/mentor-pdf-annotator-768.png"
+        "screenshot": "report/v2.1-s1/screenshots/mentor-pdf-annotator-768.png"
       },
       {
         "viewport": "390x844",
         "overflow_px": 0,
-        "screenshot": "/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统/report/v2.1-s1/screenshots/mentor-pdf-annotator-390.png"
+        "screenshot": "report/v2.1-s1/screenshots/mentor-pdf-annotator-390.png"
       }
     ]
   }

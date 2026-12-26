@@ -14,12 +14,8 @@ import pytest
 
 from app.config import settings
 from app.db.mongo_store import InMemoryDocumentStore
-from app.engine.render_blocks import extract_render_blocks
-from app.engine.rules_catalog import figure_table
+from app.parsers.render_blocks import extract_render_blocks
 from app.parsers.docx_parser import parse_docx
-
-PARAMS = dict(number_format="decimal", numbering_modes=["continuous", "by_chapter"],
-              figure=dict(position="below", alignment="center"), table=dict(position="above", alignment="center"))
 
 
 def thesis():
@@ -72,7 +68,7 @@ def test_caption_and_assets(case):
     ir, result, blocks = render(doc)
     item, = ir.figures_tables
     assert item.kind == "figure" and item.relative_position == "below"
-    assert not [f for f in figure_table(ir, PARAMS) if f.severity != "warning"]
+    assert item.caption_style_issue is None
     block, = blocks
     assert block["caption"].count("观测结果") == 1
     assert ("Results" in block["caption"]) == (case == "bilingual")
@@ -95,7 +91,7 @@ def test_continued_and_cell_contents():
     doc.add_table(2, 2)
     ir, result, blocks = render(doc)
     assert [i.is_continuation for i in ir.figures_tables] == [False, True]
-    assert not figure_table(ir, PARAMS)
+    assert [i.relative_position for i in ir.figures_tables] == ["above", "above"]
     assert key in result.assets and blocks[1]["caption"].startswith("续表")
     assert key in str(blocks[0]["table"]["rows"])
 
@@ -111,8 +107,7 @@ def test_wrong_side_distinct_figures_and_missing_title():
     ir, result, blocks = render(doc)
     assert len(blocks) == 3 and len(result.assets) == 1
     assert [o.relative_position for o in ir.figures_tables] == ["above", "below", "unknown"]
-    findings = figure_table(ir, PARAMS)
-    assert len(findings) == 2 and findings[-1].actual == "未识别到图题"
+    assert [bool(o.caption_text) for o in ir.figures_tables] == [True, True, False]
 
 
 def chart(d):
@@ -149,7 +144,8 @@ def test_chart(available, monkeypatch):
     chart(doc)
     title(doc)
     ir, result, blocks = render(doc)
-    assert not figure_table(ir, PARAMS)
+    item, = ir.figures_tables
+    assert item.relative_position == "below" and item.caption_text and item.caption_style_issue is None
     block, = blocks
     assert block["figure"]["source_type"] == "chart"
     if available:
@@ -192,7 +188,7 @@ def test_manual_page_and_filtered_pagination():
         title(doc, f"图 {i+1} 实验")
     ir, result, blocks = render(doc)
     assert len(blocks) == 305 and len(result.assets) == 1
-    assert not figure_table(ir, PARAMS)
+    assert all(i.relative_position == "below" and i.caption_text for i in ir.figures_tables)
     store = InMemoryDocumentStore()
     rid = store.save_render_blocks("d" * 64, result.blocks, result.page_count, result.pages,
                                    result.block_counts, file_ext="docx")
@@ -232,4 +228,3 @@ def test_sequence_field_and_floating_object():
     ir, result, blocks = render(doc)
     assert blocks[0]["caption"] == "实验示意 1"
     assert ir.figures_tables[0].relative_position == "unknown"
-    assert [issue.severity for issue in figure_table(ir, PARAMS)] == ["warning"]

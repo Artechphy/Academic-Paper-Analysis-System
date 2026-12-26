@@ -28,8 +28,10 @@ from app.db.models import (
 )
 from app.db.seed import seed_builtin_templates, seed_s0_demo_users
 from app.modules.auth.security import hash_password, issue_token
+from app.config import settings
+from app.modules.reviews import blind
 from app.modules.reviews.blind import DOUBLE_BLIND_FORBIDDEN_FIELDS
-from tests.fixtures_generator import make_fjnu_pdf
+from tests.fixtures_generator import make_pku_pdf
 from tests.test_s0_platform_core import (
     API, _analysis, _claim, _class, _join, _json, _publish, _task, _upload, login,
 )
@@ -53,7 +55,7 @@ def _make_mentor(db_sessions, username: str, display_name: str) -> tuple[dict[st
 
 
 def _make_pdf_with_identifying_metadata(tmp_dir: Path, name: str, *, author: str, title: str, creator: str) -> Path:
-    base_pdf = make_fjnu_pdf(tmp_dir / name, violation="LINE_SPACING_MIN")
+    base_pdf = make_pku_pdf(tmp_dir / name, violation="LINE_SPACING_MIN")
     doc = pymupdf.open(base_pdf)
     try:
         doc.set_metadata({
@@ -118,15 +120,18 @@ def test_blind_migration_and_v20_compat(s4_pg):
         try:
             cfg = Config(BACKEND_DIR / "alembic.ini")
 
-            # 1. Upgrade to 0014_grace_and_task_audit and seed a v2.0 historical submitted final review
+            # 1. Seed with the current models, go back to 0014_grace_and_task_audit, add a v2.0 submitted final review
             with eng.begin() as conn:
                 cfg.attributes["connection"] = conn
-                command.upgrade(cfg, "0014_grace_and_task_audit")
+                command.upgrade(cfg, "head")
 
             sessions = sessionmaker(bind=eng, expire_on_commit=False)
             with sessions.begin() as db:
                 seed_builtin_templates(db)
                 seed_s0_demo_users(db)
+            with eng.begin() as conn:
+                cfg.attributes["connection"] = conn
+                command.downgrade(cfg, "0014_grace_and_task_audit")
 
             # Insert minimal v2.0 task/workspace/submission/final_review via SQL (schema is at 0014)
             ws_id = uuid4()
@@ -297,7 +302,7 @@ def test_blind_draw_conflict_avoidance(s4_runtime, tmp_path):
             )
         )
 
-    pdf_path = make_fjnu_pdf(tmp_path / "draw_case", violation="LINE_SPACING_MIN")
+    pdf_path = make_pku_pdf(tmp_path / "draw_case", violation="LINE_SPACING_MIN")
     ver = _upload(client, student, workspace, pdf_path.name, pdf_path.read_bytes())
     assert _analysis(client, student, workspace, ver)["analysis_status"] == "completed"
     _, sub = _submit_version(client, student, workspace["id"], ver["version_id"])
@@ -449,10 +454,9 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
             json={
                 "anchor_kind": "pdf_bbox",
                 "version_id": ver["version_id"],
-                "run_id": detail["run_id"],
                 "page": 1,
                 "bbox": {"x0": 0.1, "y0": 0.2, "x1": 0.8, "y1": 0.3},
-                "category": "内容",
+                "ai_assisted": False, "category": "内容",
                 "title": private_issue_title,
                 "body": "这是仅师生可见的私密讨论内容。",
             },
@@ -556,13 +560,16 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
             json={"verdict": "approved", "scores": {"topic": 88, "method": 85}, "comment": "盲审草稿意见", "excerpts": []},
         )
     )
+    undeclared = {"verdict": "approved", "comment": "未声明是否使用 AI。", "excerpts": [],
+                  "scores": {"topic": 88, "method": 85, "experiment": 90, "writing": 86}}
+    _json(client.post(f"{API}/blind-reviews/{assign_id}/submit", headers=mentor_c, json=undeclared), 422)
     submit_res = _json(
         client.post(
             f"{API}/blind-reviews/{assign_id}/submit",
             headers=mentor_c,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 88, "method": 85, "experiment": 90, "writing": 86},
+                "ai_assisted": False, "scores": {"topic": 88, "method": 85, "experiment": 90, "writing": 86},
                 "comment": "结构清晰，实验充分，建议通过。",
                 "excerpts": [],
             },
@@ -570,6 +577,7 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
     )
     assert submit_res["assignment"]["review_state"] == "submitted"
     assert submit_res["assignment"]["review"]["weighted_score"] == 87.4
+    assert submit_res["assignment"]["review"]["ai_assisted"] is False
 
     # Student views workspace reviews -> blind reviewer's real name & ID are hidden!
     stu_reviews = _json(client.get(f"{API}/workspaces/{workspace['id']}/reviews", headers=student))
@@ -580,9 +588,10 @@ def test_double_blind_redaction_and_isolation(s4_runtime, tmp_path):
     assert str(mentor_c_id) not in json.dumps(stu_reviews, ensure_ascii=False)
 
 
-def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path):
+def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path, monkeypatch):
     """Blind reviewers can inspect DOCX formal submissions via metadata-stripped redacted PDF stream."""
-    from tests.fixtures_generator import make_fjnu_docx
+    from docx import Document
+    from tests.fixtures_generator import make_pku_docx
 
     client, db_sessions, _ = s4_runtime
     sec, _ = login(client, "sec_lin")
@@ -593,7 +602,10 @@ def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path):
     task = _publish(client, sec, _task(client, sec))
     workspace = _json(_claim(client, student, task), 201)
 
-    docx_path = make_fjnu_docx(tmp_path / "blind_docx")
+    docx_path = make_pku_docx(tmp_path / "blind_docx")
+    document = Document(docx_path)
+    document.core_properties.author = document.core_properties.last_modified_by = "张明"
+    document.save(docx_path)
     ver = _upload(client, student, workspace, "20220101_张明_双盲DOCX.docx", docx_path.read_bytes())
     detail = _analysis(client, student, workspace, ver)
     assert detail["analysis_status"] == "completed"
@@ -633,3 +645,20 @@ def test_blind_review_docx_redacted_pdf_stream(s4_runtime, tmp_path):
     finally:
         doc.close()
     assert "张明".encode() not in resp.content
+
+    # The download is the same redacted copy. The Word file itself carries the author and is never handed out.
+    download = client.get(f"{API}/blind-reviews/{assign_id}/original", headers=mentor_c)
+    assert download.status_code == 200 and download.headers["content-type"] == "application/pdf"
+    assert download.content == resp.content
+    assert f'filename="{locked["assignments"][0]["blind_code"]}.pdf"' in download.headers["content-disposition"]
+
+    # When a copy cannot be redacted the reviewer gets nothing but a reason.
+    def fail(_):
+        raise pymupdf.mupdf.FzErrorFormat("broken object")
+
+    monkeypatch.setattr(blind, "strip_pdf_metadata_bytes", fail)
+    for cached in (settings.storage_dir / "blind-redacted-pdfs").iterdir():
+        cached.unlink()
+    for path in ("source-pdf", "original"):
+        refused = client.get(f"{API}/blind-reviews/{assign_id}/{path}", headers=mentor_c)
+        assert refused.status_code == 409 and "教秘" in refused.json()["detail"]

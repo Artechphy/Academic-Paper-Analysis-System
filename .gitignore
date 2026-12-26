@@ -22,6 +22,16 @@ backend/.env
 storage/
 backend/storage/
 input/
+material/
+
+# 论文文件和含论文内容的截图不进仓库，合成稿也一样
+/poc/
+/report/**/*.docx
+/report/**/*.pdf
+!/report/**/模板/*.docx
+/report/detection-audit/*.csv
+/report/detection-audit/*.png
+/report/v2.1-s1/screenshots/
 *.log
 
 # OS

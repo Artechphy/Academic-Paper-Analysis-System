@@ -1,16 +1,21 @@
 import type {
   Account,
-  BatchRejudgeResponse,
   BlindConsensusSummary,
   BlindReviewItem,
   BlindReviewQueueResponse,
+  CommentDraft,
+  CommentImport,
   CreateIssuePayload,
+  DraftDecision,
   DashboardStageFilter,
-  DocxAssistantSession,
   DrawPreviewResponse,
   FinalReview,
   FinalVerdict,
+  FileJob,
   FormalSubmission,
+  FormatCheckBatch,
+  FormatCheckMode,
+  FormatCheckResult,
   GraceGrant,
   IssueAction,
   ReviewDrawAuditLog,
@@ -30,6 +35,7 @@ import type {
   TaskDashboardResponse,
   WorkspaceIssue,
   ClassGroup,
+  ConfirmedConstraints,
   DegreeLevel,
   ImportMembersResult,
   LoginResponse,
@@ -40,11 +46,10 @@ import type {
   PendingGuidance,
   RenderBlockKind,
   RenderBlocksPage,
-  RuleItem,
   SpecSnapshot,
   SpecTemplate,
-  SpecTemplateDetail,
   VersionDetail,
+  VersionUpload,
   WorkspaceSummary,
 } from '../types/v2';
 
@@ -52,6 +57,19 @@ const TOKEN_KEY = 'paper_platform_v2_token';
 
 export function getStoredToken(): string | null {
   return sessionStorage.getItem(TOKEN_KEY);
+}
+
+async function downloadPackage(path: string): Promise<{ blob: Blob; filename: string }> {
+  const response = await fetch(`/api/v2${path}`, { headers: { Authorization: `Bearer ${getStoredToken()}` } });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(
+      response.status,
+      typeof body?.detail === 'string' ? body.detail : `下载包生成失败 (${response.status})`,
+    );
+  }
+  const encoded = response.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  return { blob: await response.blob(), filename: encoded ? decodeURIComponent(encoded) : '下载包.zip' };
 }
 
 export function setStoredToken(token: string | null): void {
@@ -97,7 +115,54 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** Ask for a file. It comes back at once if it was made before, otherwise after its job is done. */
+async function makeFile(path: string, body: object | null, signal: AbortSignal, onProgress?: (job: FileJob) => void) {
+  const get = (target: string, init?: RequestInit) =>
+    fetch(`/api/v2${target}`, {
+      ...init, signal, headers: { Authorization: `Bearer ${getStoredToken()}`, 'Content-Type': 'application/json' },
+    });
+  const check = async (response: Response) => {
+    if (response.ok) return response;
+    const problem = await response.json().catch(() => null);
+    throw new ApiError(response.status, typeof problem?.detail === 'string' ? problem.detail : `生成失败 (${response.status})`);
+  };
+  let response = await check(await get(path, { method: 'POST', body: body && JSON.stringify(body) }));
+  if (response.status === 202) {
+    let job = (await response.json()) as FileJob;
+    while (job.status === 'queued' || job.status === 'running') {
+      onProgress?.(job);
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      job = (await (await check(await get(`${path}/jobs/${job.job_id}`))).json()) as FileJob;
+    }
+    if (job.status === 'failed') throw new ApiError(503, job.error ?? '生成失败，请重试');
+    response = await check(await get(`${path}/jobs/${job.job_id}/download`));
+  }
+  const encoded = response.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  return { blob: await response.blob(), filename: encoded ? decodeURIComponent(encoded) : '下载文件' };
+}
+
+const formatCheckPath = (workspaceId: string, versionId: string) =>
+  `/workspaces/${workspaceId}/versions/${versionId}/format-check`;
+
 export const apiV2 = {
+  startFormatCheck(workspaceId: string, versionId: string, mode: FormatCheckMode) {
+    return request<FormatCheckResult>(`${formatCheckPath(workspaceId, versionId)}?mode=${mode}`, { method: 'POST' });
+  },
+  getFormatCheck(workspaceId: string, versionId: string, mode: FormatCheckMode) {
+    return request<FormatCheckResult>(`${formatCheckPath(workspaceId, versionId)}?mode=${mode}`);
+  },
+  makeFormatCheckPdf(workspaceId: string, versionId: string, mode: FormatCheckMode, signal: AbortSignal) {
+    return makeFile(`${formatCheckPath(workspaceId, versionId)}/pdf`, { mode }, signal);
+  },
+  startFormatCheckBatch(taskId: string) {
+    return request<FormatCheckBatch>(`/tasks/${taskId}/format-check-batches`, { method: 'POST' });
+  },
+  latestFormatCheckBatch(taskId: string) {
+    return request<FormatCheckBatch>(`/tasks/${taskId}/format-check-batches/latest`);
+  },
+  makeFormatCheckPackage(batchId: string, signal: AbortSignal, onProgress: (job: FileJob) => void) {
+    return makeFile(`/format-check-batches/${batchId}/package`, null, signal, onProgress);
+  },
   issueSetup(data: {
     action: 'create' | 'reset'; role: 'student' | 'mentor'; username: string;
     student_no: string | null; display_name: string;
@@ -161,9 +226,6 @@ export const apiV2 = {
   listSpecTemplates() {
     return request<SpecTemplate[]>('/spec-templates');
   },
-  getSpecTemplate(templateId: string) {
-    return request<SpecTemplateDetail>(`/spec-templates/${templateId}`);
-  },
   cloneSpecTemplate(payload: {
     code: string;
     version: string;
@@ -171,15 +233,9 @@ export const apiV2 = {
     degree_level: DegreeLevel;
     source_rule_set_id: string;
   }) {
-    return request<SpecTemplateDetail>('/spec-templates', {
+    return request<SpecTemplate>('/spec-templates', {
       method: 'POST',
       body: JSON.stringify(payload),
-    });
-  },
-  patchTemplateRule(templateId: string, ruleItemId: string, patch: Partial<Pick<RuleItem, 'enabled' | 'severity' | 'params'>>) {
-    return request<RuleItem>(`/spec-templates/${templateId}/rules/${ruleItemId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(patch),
     });
   },
   getSpecSnapshot(snapshotId: string) {
@@ -218,8 +274,8 @@ export const apiV2 = {
       body: JSON.stringify(payload),
     });
   },
-  publishTask(taskId: string) {
-    return request<PaperTask>(`/tasks/${taskId}/publish`, { method: 'POST' });
+  publishTask(taskId: string, payload: ConfirmedConstraints) {
+    return request<PaperTask>(`/tasks/${taskId}/publish`, { method: 'POST', body: JSON.stringify(payload) });
   },
   claimTask(taskId: string) {
     return request<WorkspaceSummary>(`/tasks/${taskId}/claim`, { method: 'POST' });
@@ -230,11 +286,14 @@ export const apiV2 = {
   getWorkspace(workspaceId: string) {
     return request<WorkspaceSummary>(`/workspaces/${workspaceId}`);
   },
-  uploadVersion(workspaceId: string, file: File, note?: string) {
+  uploadVersion(workspaceId: string, upload: VersionUpload) {
     const form = new FormData();
-    form.append('file', file);
-    if (note?.trim()) {
-      form.append('note', note.trim());
+    form.append('file', upload.file);
+    form.append('ai_assisted', String(upload.aiAssisted));
+    form.append('responses', JSON.stringify(upload.responses));
+    form.append('expected_issue_ids', JSON.stringify(upload.expectedIssueIds));
+    if (upload.note.trim()) {
+      form.append('note', upload.note.trim());
     }
     return request<{
       version_id: string;
@@ -246,16 +305,28 @@ export const apiV2 = {
       body: form,
     });
   },
-  reanalyzeDocx(workspaceId: string, versionId: string) {
+  reanalyzeVersion(workspaceId: string, versionId: string) {
     return request<{ version_id: string; version_no: number }>(
       `/workspaces/${workspaceId}/versions/${versionId}/reanalyze`, { method: 'POST' },
     );
   },
-  rejudgeVersion(workspaceId: string, versionId: string) {
-    return request<{ id: string }>(`/workspaces/${workspaceId}/versions/${versionId}/runs`, { method: 'POST' });
-  },
   listIssues(workspaceId: string) {
     return request<WorkspaceIssue[]>(`/workspaces/${workspaceId}/issues`);
+  },
+  listCommentImports(workspaceId: string) {
+    return request<CommentImport[]>(`/workspaces/${workspaceId}/comment-imports`);
+  },
+  importComments(workspaceId: string, versionId: string, file: File) {
+    const form = new FormData();
+    form.append('file', file);
+    return request<CommentImport>(`/workspaces/${workspaceId}/versions/${versionId}/comment-imports`, {
+      method: 'POST', body: form,
+    });
+  },
+  decideCommentDraft(draftId: string, data: DraftDecision) {
+    return request<CommentDraft>(`/comment-drafts/${draftId}/decision`, {
+      method: 'POST', body: JSON.stringify(data),
+    });
   },
   createIssue(workspaceId: string, data: CreateIssuePayload) {
     return request<WorkspaceIssue>(`/workspaces/${workspaceId}/issues`, {
@@ -275,7 +346,6 @@ export const apiV2 = {
     versionId: string,
     options: {
       pageMode?: 'issues_only' | 'full';
-      runId?: string | null;
       signal?: AbortSignal;
       onStatus?: (status: 'queued' | 'running') => void;
     } = {},
@@ -310,9 +380,8 @@ export const apiV2 = {
         signal?.addEventListener('abort', onAbort, { once: true });
       });
 
-    const query = options.runId ? `?run_id=${encodeURIComponent(options.runId)}` : '';
     const baseUrl = `/api/v2/workspaces/${workspaceId}/versions/${versionId}/annotated-pdf`;
-    const response = await fetch(`${baseUrl}${query}`, {
+    const response = await fetch(baseUrl, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${getStoredToken()}`,
@@ -386,17 +455,25 @@ export const apiV2 = {
     }
     throw new ApiError(response.status, detail);
   },
+  downloadStudentPackage(workspaceId: string, versionId: string) {
+    return downloadPackage(`/workspaces/${workspaceId}/package?version_id=${versionId}`);
+  },
+  downloadReviewPackage(workspaceId: string, versionId: string) {
+    return downloadPackage(`/workspaces/${workspaceId}/review-package?version_id=${versionId}`);
+  },
+  downloadBlindPackage(assignmentId: string) {
+    return downloadPackage(`/blind-reviews/${assignmentId}/package`);
+  },
   workspaceEventsUrl(workspaceId: string) {
     return `/api/v2/workspaces/${workspaceId}/events/stream`;
   },
-  issueEvent(workspaceId: string, id: string, version_id: string, run_id: string, action: IssueAction, message: string) {
+  issueEvent(workspaceId: string, id: string, version_id: string, action: Exclude<IssueAction, 'respond'>, message: string) {
     return request<WorkspaceIssue>(`/workspaces/${workspaceId}/issues/${id}/events`, {
-      method: 'POST', body: JSON.stringify({ version_id, run_id, action, message }),
+      method: 'POST', body: JSON.stringify({ version_id, action, message }),
     });
   },
-  getVersion(workspaceId: string, versionId: string, runId?: string | null) {
-    const query = runId ? `?run_id=${encodeURIComponent(runId)}` : '';
-    return request<VersionDetail>(`/workspaces/${workspaceId}/versions/${versionId}${query}`);
+  getVersion(workspaceId: string, versionId: string) {
+    return request<VersionDetail>(`/workspaces/${workspaceId}/versions/${versionId}`);
   },
   listVersionBlocks(
     workspaceId: string,
@@ -498,6 +575,7 @@ export const apiV2 = {
     payload: {
       verdict: FinalVerdict;
       scores: Record<string, number>;
+      ai_assisted: boolean;
       comment: string;
       excerpts: ReviewExcerpt[];
       create_issue?: boolean;
@@ -542,7 +620,7 @@ export const apiV2 = {
     }
     return response.blob();
   },
-  // P3.1 Spec upgrades & batch IR rejudge
+  // Spec upgrades
   upgradeTaskSpec(
     taskId: string,
     payload: {
@@ -550,8 +628,8 @@ export const apiV2 = {
       summary: string;
       base?: 'current_snapshot' | 'template';
       source_rule_set_id?: string | null;
-      rule_overrides?: { rule_code: string; enabled?: boolean; severity?: 'error' | 'warning'; params?: Record<string, unknown> }[];
-    },
+      manual_checklist?: string[] | null;
+    } & ConfirmedConstraints,
   ) {
     return request<SpecUpgradeResponse>(`/tasks/${taskId}/spec-upgrades`, {
       method: 'POST',
@@ -560,9 +638,6 @@ export const apiV2 = {
   },
   listTaskSpecUpgrades(taskId: string) {
     return request<SpecUpgradeRecord[]>(`/tasks/${taskId}/spec-upgrades`);
-  },
-  batchRejudgeTask(taskId: string) {
-    return request<BatchRejudgeResponse>(`/tasks/${taskId}/rejudge`, { method: 'POST' });
   },
   // P3.2 Task lifecycle, grace grants, audit logs
   updateTaskLifecycle(
@@ -594,72 +669,9 @@ export const apiV2 = {
   listTaskAuditLogs(taskId: string) {
     return request<TaskAuditLog[]>(`/tasks/${taskId}/audit-logs`);
   },
-  // P3.3 Role todos & isolated DOCX assistant
+  // P3.3 Role todos
   getTodos() {
     return request<RoleTodosResponse>('/todos');
-  },
-  openDocxAssistant(workspaceId: string, versionId: string, forceNew = false) {
-    return request<DocxAssistantSession>(
-      `/workspaces/${workspaceId}/versions/${versionId}/docx-assistant${forceNew ? '?force_new=true' : ''}`,
-      { method: 'POST' },
-    );
-  },
-  docxAssistantAutoFix(workspaceId: string, versionId: string, sessionId: string) {
-    return request<DocxAssistantSession>(
-      `/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/auto-fix`,
-      { method: 'POST', body: JSON.stringify({}) },
-    );
-  },
-  docxAssistantEditParagraph(workspaceId: string, versionId: string, sessionId: string, paragraphIndex: number, text: string) {
-    return request<{ session: DocxAssistantSession }>(
-      `/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/paragraphs/${paragraphIndex}`,
-      { method: 'PATCH', body: JSON.stringify({ text }) },
-    );
-  },
-  async docxAssistantDownload(workspaceId: string, versionId: string, sessionId: string): Promise<Blob> {
-    const response = await fetch(
-      `/api/v2/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/download`,
-      { headers: { Authorization: `Bearer ${getStoredToken()}` } },
-    );
-    if (!response.ok) {
-      throw new ApiError(response.status, `下载修订副本失败 (${response.status})`);
-    }
-    return response.blob();
-  },
-  async docxAssistantExportAnnotatedPdf(
-    workspaceId: string,
-    versionId: string,
-    sessionId: string,
-    pageMode: 'issues_only' | 'full' = 'issues_only',
-  ): Promise<Blob> {
-    const response = await fetch(
-      `/api/v2/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/annotated-pdf`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${getStoredToken()}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ page_mode: pageMode }),
-      },
-    );
-    if (!response.ok) {
-      let detail = `导出批注 PDF 失败 (${response.status})`;
-      try {
-        const parsed = (await response.json()) as { detail?: string };
-        if (parsed.detail) detail = parsed.detail;
-      } catch {
-        // ignore non-JSON error body
-      }
-      throw new ApiError(response.status, detail);
-    }
-    return response.blob();
-  },
-  docxAssistantImportVersion(workspaceId: string, versionId: string, sessionId: string) {
-    return request<{ version_id: string; version_no: number; spec_snapshot_id: string; analysis_status: string }>(
-      `/workspaces/${workspaceId}/versions/${versionId}/docx-assistant/${sessionId}/import-version`,
-      { method: 'POST' },
-    );
   },
   // V2.1-S3 / S4 Multi-round blind review draw, consensus & arbitration
   listReviewRounds(taskId: string) {
@@ -738,6 +750,7 @@ export const apiV2 = {
     payload: {
       verdict: FinalVerdict;
       scores: Record<string, number>;
+      ai_assisted: boolean;
       comment: string;
       excerpts: ReviewExcerpt[];
     },
@@ -759,7 +772,11 @@ export const apiV2 = {
       headers: { Authorization: `Bearer ${getStoredToken()}` },
     });
     if (!response.ok) {
-      throw new ApiError(response.status, `脱敏原件下载失败 (${response.status})`);
+      const body = await response.json().catch(() => null);
+      throw new ApiError(
+        response.status,
+        typeof body?.detail === 'string' ? body.detail : `脱敏原件下载失败 (${response.status})`,
+      );
     }
     return response.blob();
   },

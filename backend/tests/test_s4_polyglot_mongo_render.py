@@ -1,8 +1,6 @@
 """S4 regression probes. Integration cases require real PostgreSQL and MongoDB."""
 
-import ast
 from concurrent.futures import ThreadPoolExecutor
-from copy import deepcopy
 from hashlib import sha256
 from io import BytesIO
 import os
@@ -19,34 +17,34 @@ import psycopg
 from pymongo.errors import PyMongoError
 import pymupdf
 import pytest
-from sqlalchemy import func, inspect, select, text
+from sqlalchemy import inspect
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
 from app import main
 from app.config import settings
-from app.db.models import CheckRun, CheckViolation, Paper, PaperVersion, PaperWorkspace, SpecSnapshot, User
+from app.db.models import Paper, PaperVersion, PaperWorkspace, User
 from app.db.mongo_store import (
-    ARTIFACTS, IR_HEADERS, IR_PARAGRAPHS, RENDER_BLOCKS, DocumentStoreError, InMemoryDocumentStore, MongoDocumentStore,
+    IR_HEADERS, IR_PARAGRAPHS, RENDER_BLOCKS, DocumentStoreError, InMemoryDocumentStore, MongoDocumentStore,
 )
 from app.db.seed import seed_builtin_templates, seed_s0_demo_users
 from app.db.session import get_db
-from app.engine.render_blocks import extract_render_blocks
-from app.engine.subsystem import analyze_snapshot
+from app.parsers.render_blocks import extract_render_blocks
 from app.modules.auth.security import hash_password
-from app.modules.workspaces.analysis import gc_unreferenced_documents, rejudge_version_from_mongo
+from app.modules.workspaces.analysis import gc_unreferenced_documents
 from app.parsers.base import parse_document
 from app.schemas.ir import DocumentIR, ParagraphIR
-from tests.fixtures_generator import make_fjnu_pdf
+from tests.fixtures_generator import NUL_TEXT, make_nul_pdf, make_pku_pdf
 from tests.test_api import _json
 from tests.test_s0_platform_core import API, _actors_and_tasks, _claim, _publish, _task, _upload, login, s0_client, s0_db
 
+ARTIFACTS = "analysis_artifacts"  # Written by releases that ran detection. Nothing writes to it now.
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 ROOT = Path(os.getenv("TEST_REPO_ROOT", str(BACKEND_DIR.parent)))
 SAMPLE_DIR = Path(os.getenv("TEST_PDF_SAMPLE_DIR", str(ROOT / "input" / "pdf")))
-NUL_PDF = "数据异质与设备异构下的可信联邦学习方法研究_吴立钊.pdf"
-ECHARTS_PDF = "基于ECharts的海洋数据可视化平台设计_刘紫玲.pdf"
-STAT_PDF = "教练员服务型领导行为对大学生运动员投入的影响研究——CAR与训练比赛满意感的链式中介作用_谢琳璇.pdf"
+LARGE_PDF = os.getenv("TEST_PDF_FL", "sample_fl.pdf")
+ECHARTS_PDF = os.getenv("TEST_PDF_ECHARTS", "sample_echarts.pdf")
+STAT_PDF = os.getenv("TEST_PDF_STAT", "sample_stat.pdf")
 
 
 def _missing_evidence(message):
@@ -135,23 +133,13 @@ def _sample(name):
 
 
 @pytest.fixture
-def nul_pdf():
-    return _sample(NUL_PDF)
+def large_pdf():
+    return _sample(LARGE_PDF)
 
 
 @pytest.fixture
 def chart_pdfs():
     return {name: _sample(name) for name in (ECHARTS_PDF, STAT_PDF)}
-
-
-def _nul_count(value):
-    if isinstance(value, str):
-        return value.count("\x00")
-    if isinstance(value, list):
-        return sum(_nul_count(item) for item in value)
-    if isinstance(value, dict):
-        return sum(_nul_count(key) + _nul_count(item) for key, item in value.items())
-    return 0
 
 
 def _rich_docx():
@@ -229,7 +217,7 @@ def _assert_migration_roundtrip(engine):
 
 
 def _reject_third_pointer_commit(engine):
-    # Reject the completed row in PostgreSQL after all three documents were published to MongoDB.
+    # Reject the completed row in PostgreSQL after its documents were published to MongoDB.
     with engine.begin() as db:
         db.exec_driver_sql("""
             CREATE FUNCTION s4_probe_reject_commit() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -246,14 +234,15 @@ def _reject_third_pointer_commit(engine):
         """)
 
 
-def test_polyglot_worm_and_nul_lossless(nul_pdf, s4_runtime, s4_pg):
+def test_polyglot_worm_and_nul_lossless(tmp_path, s4_runtime, s4_pg):
     client, sessions, store = s4_runtime
     _assert_migration_roundtrip(s4_pg)
-    data = nul_pdf
-    raw = parse_document(data, NUL_PDF).model_dump(mode="json")
-    assert _nul_count(raw) == 45
+    source = make_nul_pdf(tmp_path)
+    data = source.read_bytes()
+    raw = parse_document(data, source.name).model_dump(mode="json")
+    assert NUL_TEXT in [paragraph["text"] for paragraph in raw["paragraphs"]]
     student, workspace = _workspace(client)
-    first = _upload(client, student, workspace, NUL_PDF, data)
+    first = _upload(client, student, workspace, source.name, data)
     _completed(client, student, _version_url(workspace, first))
     second = _upload(client, student, workspace, "20000_同一原件.pdf", data)
     _completed(client, student, _version_url(workspace, second))
@@ -264,39 +253,31 @@ def test_polyglot_worm_and_nul_lossless(nul_pdf, s4_runtime, s4_pg):
         assert ir_id == papers[1].ir_doc_id == f"ir:{sha256(data).hexdigest()}:v1"
         assert all(paper.parsed_ir is None for paper in papers)
         assert versions[0].render_doc_id == versions[1].render_doc_id
-        assert versions[0].artifact_doc_id != versions[1].artifact_doc_id
-        saved_ids = [version.artifact_doc_id for version in versions]
+        assert versions[0].artifact_doc_id is versions[1].artifact_doc_id is None
         render_id = versions[0].render_doc_id
     assert store.load_ir(ir_id) == raw
     assert store.db[IR_HEADERS].count_documents({"sha256": sha256(data).hexdigest()}) == 1
-    for identity in saved_ids:
-        artifact = store.db[ARTIFACTS].find_one({"_id": identity})
-        assert artifact["ir_doc_id"] == ir_id and "violations" in artifact and artifact["rulebook_entries"]
+    assert store.db[ARTIFACTS].count_documents({}) == 0
 
     _reject_third_pointer_commit(sessions.kw["bind"])
     orphan_data, _ = _rich_docx()
     third = _upload(client, student, workspace, "20000_回滚.docx", orphan_data)
-    failed = _completed(client, student, _version_url(workspace, third), "failed")
-    assert failed["verdict"] == "error"
+    _completed(client, student, _version_url(workspace, third), "failed")
     orphan_sha = sha256(orphan_data).hexdigest()
     orphan_ir = f"ir:{orphan_sha}:v2"
     orphan_render = store.db[RENDER_BLOCKS].find_one(
         {"record": "manifest", "_id": {"$regex": f"^render:{orphan_sha}:v2-[0-9a-f]{{16}}$"}}
     )["_id"]
-    orphan_artifact = f"artifact:{third['version_id']}:v2"
     assert store.load_ir(orphan_ir) and store.get_render_summary(orphan_render)
-    assert store.db[ARTIFACTS].find_one({"_id": orphan_artifact})
     with sessions() as db:
         row = db.get(PaperVersion, UUID(third["version_id"]))
-        assert row.artifact_doc_id is None and row.render_doc_id is None
+        assert row.render_doc_id is None
         assert db.get(Paper, row.paper_id).ir_doc_id is None
         assert db.get(PaperWorkspace, row.workspace_id).latest_valid_version_id == UUID(second["version_id"])
     removed = gc_unreferenced_documents(sessions, store)
-    assert removed[IR_HEADERS] == removed[ARTIFACTS] == 1 and removed[RENDER_BLOCKS] > 1
+    assert removed[IR_HEADERS] == 1 and removed[RENDER_BLOCKS] > 1
     assert store.load_ir(orphan_ir) is None and store.get_render_summary(orphan_render) is None
-    assert store.db[ARTIFACTS].find_one({"_id": orphan_artifact}) is None
     assert store.load_ir(ir_id) == raw and store.get_render_summary(render_id)
-    assert all(store.db[ARTIFACTS].find_one({"_id": identity}) for identity in saved_ids)
 
 
 def test_polymorphic_blocks_and_asset_auth(chart_pdfs, s4_runtime):
@@ -312,7 +293,7 @@ def test_polymorphic_blocks_and_asset_auth(chart_pdfs, s4_runtime):
     uploaded = _upload(client, student, workspace, "20000_制图.docx", generated)
     url = _version_url(workspace, uploaded)
     detail = _completed(client, student, url)
-    assert {"paragraphs", "ir_summary", "violations", "rulebook_summary", "render_summary"} <= detail.keys()
+    assert {"paragraphs", "ir_summary", "render_summary"} <= detail.keys()
     assert detail["paragraphs"] and detail["ir_summary"]
     assert detail["render_summary"]["block_counts"]["table"] == 1
     table, = _json(client.get(url + "/blocks", params={"kind": "table", "page": 1}, headers=student))["items"]
@@ -354,48 +335,23 @@ def test_polymorphic_blocks_and_asset_auth(chart_pdfs, s4_runtime):
         _json(client.get(wrong + "/assets/" + sha, headers=outsider), 404)
 
 
-def test_mongo_rejudge_and_aggregation(nul_pdf, s4_runtime):
+def test_large_pdf_is_stored_as_parsed(large_pdf, s4_runtime):
     client, sessions, store = s4_runtime
     student, workspace = _workspace(client)
-    data = nul_pdf
-    uploaded = _upload(client, student, workspace, NUL_PDF, data)
+    uploaded = _upload(client, student, workspace, LARGE_PDF, large_pdf)
     _completed(client, student, _version_url(workspace, uploaded))
-    version_id = UUID(uploaded["version_id"])
     with sessions() as db:
-        version = db.get(PaperVersion, version_id)
-        artifact_id = version.artifact_doc_id
-        ir_id = db.get(Paper, version.paper_id).ir_doc_id
-        rules = db.get(SpecSnapshot, version.spec_snapshot_id).rules_payload
-        rule_dims = (CheckViolation.rule_code, CheckViolation.category, CheckViolation.severity)
-        sql = db.execute(
-            select(*rule_dims, func.count().label("violation_count"),
-                   func.count(func.distinct(CheckRun.workspace_version_id)).label("affected_version_count"))
-            .join(CheckRun, CheckRun.id == CheckViolation.check_run_id)
-            .where(CheckRun.workspace_version_id == version_id)
-            .group_by(*rule_dims).order_by(*rule_dims)
-        ).mappings().all()
-    assert sql and store.aggregate_violation_stats([version_id]) == [dict(row) for row in sql]
-    artifact = store.db[ARTIFACTS].find_one({"_id": artifact_id})
-    modified = deepcopy(rules)
-    next(item for item in modified if item["rule_code"] == "PAGE_SIZE_A4")["params"]["width_mm"] = 220
-    for projection in (rules, modified):
-        expected = analyze_snapshot(file_bytes=data, file_name=NUL_PDF, file_ext="pdf", spec_snapshot_rules=projection)
-        actual = rejudge_version_from_mongo(store, ir_id, NUL_PDF, "pdf", projection)
-        fields = {"duration_ms", "parsed_ir"}
-        assert actual.model_dump(mode="json", exclude=fields) == expected.model_dump(mode="json", exclude=fields)
-        if projection is rules:
-            raw_result = expected.model_dump(mode="json", exclude=fields)
-            assert {key: artifact[key] for key in raw_result} == raw_result
-    test_render_boundary_is_pure()
+        ir_id = db.get(Paper, db.get(PaperVersion, UUID(uploaded["version_id"])).paper_id).ir_doc_id
+    assert store.load_ir(ir_id) == parse_document(large_pdf, LARGE_PDF).model_dump(mode="json")
 
 
-def test_s4_synthetic_polyglot_and_rejudge_without_private_pdfs(request, tmp_path):
+def test_s4_synthetic_polyglot_without_private_pdfs(request, tmp_path):
     # Resolve during the test so a missing required service fails this case.
     client, sessions, store = request.getfixturevalue("s4_runtime")
     _assert_migration_roundtrip(sessions.kw["bind"])
     secretary, mentor, _, student, _, outsider, _, targeted, _ = _actors_and_tasks(client)
     workspace = _json(_claim(client, student, targeted), 201)
-    pdf = make_fjnu_pdf(tmp_path, violation="PAGE_SIZE_A4").read_bytes()
+    pdf = make_pku_pdf(tmp_path, violation="PAGE_SIZE_A4").read_bytes()
     docx, png = _rich_docx()
     samples = {"pdf": ("20000_合成论文.pdf", pdf), "docx": ("20000_合成图文.docx", docx)}
     originals = {}
@@ -405,7 +361,7 @@ def test_s4_synthetic_polyglot_and_rejudge_without_private_pdfs(request, tmp_pat
         detail = _completed(client, student, url)
         counts = detail["render_summary"]["block_counts"]
         assert counts["table"] > 0 and counts["figure"] > 0
-        assert detail["paragraphs"] and detail["ir_summary"] and detail["violations"]
+        assert detail["paragraphs"] and detail["ir_summary"]
         originals[ext] = version
 
     pdf_url = _version_url(workspace, originals["pdf"])
@@ -445,21 +401,17 @@ def test_s4_synthetic_polyglot_and_rejudge_without_private_pdfs(request, tmp_pat
     orphan_data = buffer.getvalue()
     rejected = _upload(client, student, workspace, "20000_合成回滚.docx", orphan_data)
     rejected_id = UUID(rejected["version_id"])
-    failed = _completed(client, student, _version_url(workspace, rejected), "failed")
-    assert failed["verdict"] == "error"
+    _completed(client, student, _version_url(workspace, rejected), "failed")
     orphan_sha = sha256(orphan_data).hexdigest()
     orphan_ir = store.db[IR_HEADERS].find_one({"sha256": orphan_sha})["_id"]
     orphan_render = store.db[RENDER_BLOCKS].find_one(
         {"record": "manifest", "_id": {"$regex": f"^render:{orphan_sha}:"}}
     )["_id"]
-    orphan_artifact = store.db[ARTIFACTS].find_one({"version_id": str(rejected_id)})["_id"]
     assert store.load_ir(orphan_ir) and store.get_render_summary(orphan_render)
     with sessions() as db:
         version = db.get(PaperVersion, rejected_id)
-        assert version.artifact_doc_id is None and version.render_doc_id is None
+        assert version.render_doc_id is None
         assert db.get(Paper, version.paper_id).ir_doc_id is None
-        run, = db.scalars(select(CheckRun).where(CheckRun.workspace_version_id == rejected_id)).all()
-        assert run.verdict == "error" and run.artifact_doc_id is None
         assert db.get(PaperWorkspace, version.workspace_id).latest_valid_version_id == UUID(
             originals["docx"]["version_id"]
         )
@@ -479,52 +431,19 @@ def test_s4_synthetic_polyglot_and_rejudge_without_private_pdfs(request, tmp_pat
             assert ir_id == copied_paper.ir_doc_id and ir_id.startswith(f"ir:{digest}:")
             assert paper.parsed_ir is None and copied_paper.parsed_ir is None
             assert first.render_doc_id and first.render_doc_id == replay.render_doc_id
-            assert first.artifact_doc_id and replay.artifact_doc_id and first.artifact_doc_id != replay.artifact_doc_id
-            rules = db.get(SpecSnapshot, first.spec_snapshot_id).rules_payload
         assert store.db[IR_HEADERS].count_documents({"sha256": digest}) == 1
         assert store.load_ir(ir_id) == parse_document(data, name).model_dump(mode="json")
         assert store.get_render_summary(first.render_doc_id)
-        assert store.load_artifact(first.artifact_doc_id)["ir_doc_id"] == ir_id
-        assert store.load_artifact(replay.artifact_doc_id)["ir_doc_id"] == ir_id
-        modified = deepcopy(rules)
-        next(item for item in modified if item["rule_code"] == "PAGE_SIZE_A4")["params"]["width_mm"] = 220
-        for rule_set in (rules, modified):
-            expected = analyze_snapshot(file_bytes=data, file_name=name, file_ext=ext, spec_snapshot_rules=rule_set)
-            actual = rejudge_version_from_mongo(store, ir_id, name, ext, rule_set)
-            assert actual.model_dump(mode="json", exclude={"duration_ms"}) == expected.model_dump(
-                mode="json", exclude={"duration_ms"}
-            )
 
     removed = gc_unreferenced_documents(sessions, store)
-    assert removed[IR_HEADERS] == removed[ARTIFACTS] == 1
+    assert removed[IR_HEADERS] == 1
     assert removed[IR_PARAGRAPHS] > 0 and removed[RENDER_BLOCKS] > 1
     assert store.load_ir(orphan_ir) is None and store.get_render_summary(orphan_render) is None
-    assert store.db[ARTIFACTS].find_one({"_id": orphan_artifact}) is None
     with sessions() as db:
         for identity in ids:
             version = db.get(PaperVersion, identity)
             assert store.load_ir(db.get(Paper, version.paper_id).ir_doc_id)
             assert store.get_render_summary(version.render_doc_id)
-            assert store.load_artifact(version.artifact_doc_id)
-        dims = (CheckViolation.rule_code, CheckViolation.category, CheckViolation.severity)
-        sql = db.execute(
-            select(*dims, func.count().label("violation_count"),
-                   func.count(func.distinct(CheckRun.workspace_version_id)).label("affected_version_count"))
-            .join(CheckRun, CheckRun.id == CheckViolation.check_run_id)
-            .where(CheckRun.workspace_version_id.in_(ids))
-            .group_by(*dims).order_by(*dims)
-        ).mappings().all()
-    assert sql and store.aggregate_violation_stats(ids) == [dict(row) for row in sql]
-
-
-def test_render_boundary_is_pure():
-    tree = ast.parse((BACKEND_DIR / "app/engine/render_blocks.py").read_text())
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            assert not any(item.name.startswith(("app.modules", "poc")) for item in node.names)
-        if isinstance(node, ast.ImportFrom):
-            assert not (node.module or "").startswith(("app.modules", "poc"))
-            assert not any(item.name == "FJNU_RULES_BY_CODE" for item in node.names)
 
 
 def test_offline_document_store_lossless_projections_and_replay():
@@ -546,13 +465,6 @@ def test_offline_document_store_lossless_projections_and_replay():
     changed = raw | {"paragraphs": [raw["paragraphs"][0] | {"text": "changed"}]}
     with pytest.raises(DocumentStoreError, match="Immutable"):
         store.save_ir(digest, changed)
-    artifact_id = store.save_artifact("a1", "w1", 1, first, "b" * 64, {
-        "violations": [{"rule_code": "BODY", "category": "typography", "severity": "error",
-                        "location": {"excerpt": "a\x00b"}}], "rulebook_entries": [{"actual": "a\x00b"}],
-    })
-    artifact = store._one(ARTIFACTS, {"_id": artifact_id})
-    assert artifact["violations"][0]["location"]["excerpt"] == "a\x00b"
-    assert artifact["rulebook_entries"][0]["actual"] == "a\x00b"
 
 
 def test_offline_docx_render_contains_original_image_and_spans():

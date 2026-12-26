@@ -3,7 +3,7 @@ from collections import Counter, defaultdict
 import re
 import pymupdf
 
-from app.engine.utils import HAN, heading_key, mm_to_pt, page_number_format, pdf_page_parities, pt_to_mm
+from app.parsers.utils import HAN, heading_key, mm_to_pt, page_number_format, pdf_page_parities, pt_to_mm
 from app.parsers.base import (
     BaseParser, CAPABILITIES, COVER_LABEL, DocumentSource, ParseError, bilingual_captions,
     caption_parts, classify_document, pdf_caption_details, read_source, summarize_document,

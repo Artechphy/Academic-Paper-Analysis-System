@@ -13,7 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from app.db.models import ClassMembership, Paper, PaperTask, PaperVersion, PaperWorkspace, User
-from tests.fixtures_generator import make_fjnu_docx
+from tests.fixtures_generator import make_pku_docx
 from tests.test_collaboration import _discussion
 from tests.test_guidance import second_mentor
 from tests.test_s0_platform_core import API, _analysis, _claim, _json, _upload, login
@@ -44,16 +44,18 @@ def confirm(c, space, student, plan, status=200):
 def test_formal_submission_snapshot(s4_runtime, tmp_path):
     c, sessions, _ = s4_runtime
     issues, space, mentor, student, li, sec = _discussion(c)
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     v1 = draft(c, space, student, path, "bad.docx")
     initial = preview(c, space, student, v1)
-    assert initial["error_count"] == 1 and initial["manual_open"] == 0
-    _json(c.post(issues, headers=mentor, json=dict(version_id=v1["id"], run_id=v1["run_id"],
-          paragraph_index=v1["paragraphs"][0]["index"], category="逻辑", title="补充论证", body="请解释。")), 201)
+    assert initial["open_issues"] == [] and initial["manual_open"] == 0 and initial["spec_changes"] is None
+    _json(c.post(issues, headers=mentor, json=dict(version_id=v1["id"],
+          paragraph_index=v1["paragraphs"][0]["index"], category="逻辑", title="补充论证", body="请解释。",
+          ai_assisted=False)), 201)
     confirm(c, space, student, initial, 409)
     plan = preview(c, space, student, v1)
     assert plan["manual_open"] == 1 and plan["file_name"] == "bad.docx"
-    assert plan["spec_snapshot_id"] == v1["spec_snapshot_id"]
+    assert [i["title"] for i in plan["open_issues"]] == ["补充论证"]
+    assert plan["spec_snapshot_id"] == plan["uploaded_spec_snapshot_id"] == v1["spec_snapshot_id"]
     url = delivery(space)
     for outsider in (li, sec, second_mentor(sessions)):
         _json(c.get(url, headers=outsider), 403)
@@ -62,11 +64,11 @@ def test_formal_submission_snapshot(s4_runtime, tmp_path):
     with ThreadPoolExecutor(max_workers=2) as pool:
         first, retry = pool.map(lambda _: confirm(c, space, student, plan), range(2))
     assert first == retry and first["sequence"] == 1
-    assert first["snapshot"]["manual_open"] == 1 and first["snapshot"]["run_id"] == v1["run_id"]
+    assert first["snapshot"]["manual_open"] == 1
     v2 = draft(c, space, student, path)
-    assert v2["error_count"] == 0
-    assert _json(c.get(url, headers=mentor)) == [first]
-    assert _json(c.get(url, headers=student)) == [first]
+    waiting = {"state": "waiting", "by": "mentor", "verdict": None, "weighted_score": None}
+    assert _json(c.get(url, headers=mentor)) == [first | {"conclusion": waiting}]
+    assert _json(c.get(url, headers=student)) == [first | {"conclusion": waiting}]
     with sessions() as db:
         paper_id = db.get(PaperVersion, UUID(v1["id"])).paper_id
         Path(db.get(Paper, paper_id).storage_path).unlink()
@@ -74,8 +76,8 @@ def test_formal_submission_snapshot(s4_runtime, tmp_path):
     assert c.get(original, headers=mentor).content == path.read_bytes()
     _json(c.get(original, headers=sec), 403)
     second = confirm(c, space, student, preview(c, space, student, v2))
-    assert second["sequence"] == 2 and second["snapshot"]["error_count"] == 0
-    assert _json(c.get(url, headers=mentor)) == [second, first]
+    assert second["sequence"] == 2 and second["snapshot"]["manual_open"] == 1
+    assert _json(c.get(url, headers=mentor)) == [item | {"conclusion": waiting} for item in (second, first)]
     assert confirm(c, space, student, plan) == first
     for sql in ("DELETE FROM formal_submissions", "UPDATE formal_submissions SET snapshot='{}'"):
         with pytest.raises(DBAPIError, match="immutable"), sessions.begin() as db:
@@ -85,11 +87,11 @@ def test_formal_submission_snapshot(s4_runtime, tmp_path):
 def test_submission_window_and_policy(s4_runtime, tmp_path, monkeypatch):
     c, sessions, _ = s4_runtime
     _, space, _, student, *_ = _discussion(c)
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     first = draft(c, space, student, path)
     second = draft(c, space, student, path, "next.docx")
     plan = preview(c, space, student, first)
-    assert plan["error_count"] == 0 and plan["version_no"] == 1
+    assert plan["version_no"] == 1
     with sessions.begin() as db:
         task = db.get(PaperTask, UUID(space["task_id"]))
         deadline = task.submit_deadline
@@ -110,12 +112,11 @@ def test_continuous_review_queue(s4_runtime, tmp_path):
     other_mentor = second_mentor(sessions)
     task_id = space1["task_id"]
     space2 = _json(_claim(c, student2, {"id": task_id}), 201)
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
 
-    # Both students upload passing papers (0 errors). BR-001: auto-pass never triggers final approval.
+    # BR-001: uploading never triggers a verdict.
     v1_s1 = draft(c, space1, student1, path)
     v1_s2 = draft(c, space2, student2, path)
-    assert v1_s1["verdict"] == "pass" and v1_s2["verdict"] == "pass"
     assert _json(c.get(f"{API}/workspaces/{space1['id']}", headers=student1))["status"] == "in_progress"
     assert _json(c.get(f"{API}/workspaces/{space1['id']}/reviews", headers=student1)) == []
 
@@ -157,7 +158,7 @@ def test_continuous_review_queue(s4_runtime, tmp_path):
     # Superseded submission #1 cannot be overwritten or submitted.
     _json(c.put(f"{API}/submissions/{sub1['id']}/review/draft", headers=mentor, json=draft_body), 409)
     _json(c.post(f"{API}/submissions/{sub1['id']}/review/submit", headers=mentor,
-                 json={"verdict": "approved", "scores": scores, "comment": "旧版提交"}), 409)
+                 json={"verdict": "approved", "ai_assisted": False, "scores": scores, "comment": "旧版提交"}), 409)
 
     updated_ctx = _json(c.get(f"{API}/review-queue/{sub1_v2['id']}", headers=mentor))
     assert updated_ctx["resubmitted_since_draft"] is True
@@ -166,14 +167,14 @@ def test_continuous_review_queue(s4_runtime, tmp_path):
 
     # Validation: missing comment or incomplete rubric scores are rejected.
     _json(c.post(f"{API}/submissions/{sub1_v2['id']}/review/submit", headers=mentor,
-                 json={"verdict": "approved", "scores": scores, "comment": "   "}), 422)
+                 json={"verdict": "approved", "ai_assisted": False, "scores": scores, "comment": "   "}), 422)
     _json(c.post(f"{API}/submissions/{sub1_v2['id']}/review/submit", headers=mentor,
-                 json={"verdict": "approved", "scores": {"topic": 90}, "comment": "评语"}), 422)
+                 json={"verdict": "approved", "ai_assisted": False, "scores": {"topic": 90}, "comment": "评语"}), 422)
 
     # Save & Next: submitting paper 1 returns next_pending_submission_id pointing to paper 2.
     res1 = _json(c.post(f"{API}/submissions/{sub1_v2['id']}/review/submit", headers=mentor, json={
         "verdict": "approved",
-        "scores": scores,
+        "ai_assisted": False, "scores": scores,
         "comment": "结构清晰，数据详实，同意通过。",
         "excerpts": draft_body["excerpts"],
     }))
@@ -197,7 +198,7 @@ def test_continuous_review_queue(s4_runtime, tmp_path):
         task.submission_policy = dict(task.submission_policy, allow_resubmit=False)
     res2 = _json(c.post(f"{API}/submissions/{sub2['id']}/review/submit", headers=mentor, json={
         "verdict": "revision_requested",
-        "scores": {"topic": 75, "method": 70, "experiment": 68, "writing": 72},
+        "ai_assisted": False, "scores": {"topic": 75, "method": 70, "experiment": 68, "writing": 72},
         "comment": "实验对照组缺失，请补充后重交。",
     }))
     assert res2["workspace_status"] == "revision_requested"
@@ -216,10 +217,10 @@ def test_continuous_review_queue(s4_runtime, tmp_path):
         other_id = db.execute(text("SELECT id FROM users WHERE username='mentor_other'")).scalar_one()
         ws2.reviewer_id = other_id
     _json(c.post(f"{API}/submissions/{sub2_v2['id']}/review/submit", headers=mentor, json={
-        "verdict": "approved", "scores": scores, "comment": "越权终评",
+        "verdict": "approved", "ai_assisted": False, "scores": scores, "comment": "越权终评",
     }), 403)
     res2_v2 = _json(c.post(f"{API}/submissions/{sub2_v2['id']}/review/submit", headers=other_mentor, json={
-        "verdict": "approved", "scores": scores, "comment": "独立评审通过。",
+        "verdict": "approved", "ai_assisted": False, "scores": scores, "comment": "独立评审通过。",
     }))
     assert res2_v2["workspace_status"] == "reviewed"
 
@@ -238,9 +239,9 @@ def test_secretary_realtime_export(s4_runtime, tmp_path):
         db.add(ClassMembership(class_id=UUID(class_id), student_id=stu3.id, status="active"))
 
     space2 = _json(_claim(c, student2, {"id": task_id}), 201)
-    path = make_fjnu_docx(tmp_path)
+    path = make_pku_docx(tmp_path)
     v1_s1 = draft(c, space1, student1, path)
-    # Student 2 uploads a draft with an error, but does NOT formally submit.
+    # Student 2 uploads a draft, but does NOT formally submit.
     draft(c, space2, student2, path, "secret_draft.docx")
     sub1 = confirm(c, space1, student1, preview(c, space1, student1, v1_s1))
 
@@ -271,21 +272,20 @@ def test_secretary_realtime_export(s4_runtime, tmp_path):
     assert by_name["张明"]["review_status"] == "draft"
     assert by_name["张明"]["review_verdict"] is None
     assert by_name["张明"]["review_comment"] is None
-    # Unsubmitted student draft file name / auto verdict are not leaked (CON-001).
+    # Unsubmitted student draft file name is not leaked (CON-001).
     assert by_name["李华"]["submission_status"] == "not_submitted"
-    assert by_name["李华"]["auto_verdict"] is None
     assert by_name["李华"]["file_name"] is None
     assert by_name["王五"]["submission_status"] == "unclaimed"
 
     # Mentor submits final review -> dashboard updates in real time.
     _json(c.post(f"{API}/submissions/{sub1['id']}/review/submit", headers=mentor, json={
-        "verdict": "approved", "scores": scores, "comment": "论文逻辑完整，同意通过。",
+        "verdict": "approved", "ai_assisted": False, "scores": scores, "comment": "论文逻辑完整，同意通过。",
     }))
     after = _json(c.get(board_url, headers=sec))
     assert after["summary"]["review_progress"]["draft"] == 0
     assert after["summary"]["review_progress"]["reviewed"] == 1
     assert after["summary"]["verdicts"]["approved"] == 1
-    assert after["summary"]["compliance"]["pass"] == 1
+    assert "compliance" not in after["summary"]
     assert after["summary"]["mentor_progress"][0]["reviewed"] == 1
     by_name = {r["student_name"]: r for r in after["rows"]}
     assert by_name["张明"]["review_status"] == "reviewed"
@@ -303,6 +303,7 @@ def test_secretary_realtime_export(s4_runtime, tmp_path):
     assert "text/csv" in csv_resp.headers["content-type"]
     csv_rows = list(csv.DictReader(StringIO(csv_resp.content.decode("utf-8-sig"))))
     assert len(csv_rows) == len(after["rows"]) == 3
+    assert len(csv_rows[0]) == 23 and not [name for name in csv_rows[0] if "检测" in name or "Error" in name]
     csv_by_name = {r["学生姓名"]: r for r in csv_rows}
     assert csv_by_name["张明"]["终评结论"] == "通过"
     assert csv_by_name["张明"]["终评加权分"] == "88.3"
@@ -330,6 +331,7 @@ def test_secretary_realtime_export(s4_runtime, tmp_path):
         xml_rows.append(vals)
     assert len(xml_rows) == 4  # 1 header + 3 data rows
     headers = xml_rows[0]
+    assert headers == list(csv_rows[0])
     xlsx_by_name = {dict(zip(headers, r))["学生姓名"]: dict(zip(headers, r)) for r in xml_rows[1:]}
     assert xlsx_by_name["张明"]["终评结论"] == "通过"
     assert xlsx_by_name["张明"]["终评加权分"] == "88.3"

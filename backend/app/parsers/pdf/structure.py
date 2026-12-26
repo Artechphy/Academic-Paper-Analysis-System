@@ -4,7 +4,7 @@ import re
 from statistics import median
 import pymupdf
 
-from app.engine.utils import (
+from app.parsers.utils import (
     FONT_FAMILIES, HAN, chapter_number, heading_key, heading_level, mm_to_pt, pdf_page_parities, pt_to_mm,
 )
 from app.parsers.base import CAPABILITIES, COVER_LABEL, FORMULA_NUMBER, caption_parts, dominant_run

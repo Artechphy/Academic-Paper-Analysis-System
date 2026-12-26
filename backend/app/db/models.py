@@ -53,6 +53,7 @@ class RuleSet(Base):
     is_default: Mapped[bool] = mapped_column(Boolean, server_default=false())
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
     manual_checklist: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    agent_constraints: Mapped[str] = mapped_column(Text, server_default="", default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -305,6 +306,9 @@ class SpecSnapshot(Base):
     manual_checklist: Mapped[list[str]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     rules_payload: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
     sha256: Mapped[str] = mapped_column(CHAR(64))
+    agent_constraints: Mapped[str] = mapped_column(Text, server_default="", default="")
+    constraints_confirmed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    constraints_confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -389,6 +393,7 @@ class PaperVersion(Base):
     rulebook_summary: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     parse_error: Mapped[str | None] = mapped_column(Text)
     note: Mapped[str | None] = mapped_column(Text)
+    ai_assisted: Mapped[bool | None] = mapped_column(Boolean)
     is_void: Mapped[bool] = mapped_column(Boolean, server_default=false())
     uploaded_by: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -433,17 +438,22 @@ class Issue(Base):
     status: Mapped[str] = mapped_column(String(24))
     remaining: Mapped[int | None] = mapped_column(Integer)
     anchor: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    ai_assisted: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class IssueEvent(Base):
     __tablename__ = "issue_events"
-    __table_args__ = (UniqueConstraint("issue_id", "automatic_run_id", name="uq_issue_auto_run"),)
+    __table_args__ = (
+        UniqueConstraint("issue_id", "automatic_run_id", name="uq_issue_auto_run"),
+        CheckConstraint("resolution IS NULL OR (action = 'respond' AND resolution IN ('changed','not_changed'))",
+                        name="ck_issue_events_resolution"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     issue_id: Mapped[UUID] = mapped_column(ForeignKey("issues.id"))
     version_id: Mapped[UUID] = mapped_column(ForeignKey("paper_versions.id"))
-    run_id: Mapped[UUID] = mapped_column(ForeignKey("check_runs.id"))
+    run_id: Mapped[UUID | None] = mapped_column(ForeignKey("check_runs.id"))
     automatic_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("check_runs.id"))
     actor_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
     action: Mapped[str] = mapped_column(String(24))
@@ -451,7 +461,65 @@ class IssueEvent(Base):
     message: Mapped[str] = mapped_column(Text)
     remaining: Mapped[int | None] = mapped_column(Integer)
     anchor: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    resolution: Mapped[str | None] = mapped_column(Text)
+    ai_assisted: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CommentImport(Base):
+    """One file of opinions drafted by a mentor's local agent. Students never see it."""
+    __tablename__ = "comment_imports"
+    __table_args__ = (CheckConstraint("item_count >= 1", name="ck_comment_imports_item_count"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    workspace_id: Mapped[UUID] = mapped_column(ForeignKey("paper_workspaces.id"), index=True)
+    version_id: Mapped[UUID] = mapped_column(ForeignKey("paper_versions.id"))
+    mentor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    file_name: Mapped[str] = mapped_column(String(255))
+    sha256: Mapped[str] = mapped_column(CHAR(64))
+    format: Mapped[str] = mapped_column(String(32))
+    item_count: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CommentDraft(Base):
+    """A new opinion, or a reply to an existing one, that the mentor has yet to approve or reject."""
+    __tablename__ = "comment_drafts"
+    __table_args__ = (
+        UniqueConstraint("import_id", "seq", name="uq_comment_drafts_import_seq"),
+        UniqueConstraint("issue_id", name="uq_comment_drafts_issue"),
+        UniqueConstraint("event_id", name="uq_comment_drafts_event"),
+        CheckConstraint(
+            "(reply_to_issue_id IS NULL AND anchor IS NOT NULL AND locate_status IS NOT NULL"
+            " AND title IS NOT NULL AND category IS NOT NULL) OR "
+            "(reply_to_issue_id IS NOT NULL AND anchor IS NULL AND locate_status IS NULL"
+            " AND title IS NULL AND category IS NULL)", name="ck_comment_drafts_kind"),
+        CheckConstraint("locate_status IS NULL OR locate_status IN ('located','unlocated')",
+                        name="ck_comment_drafts_locate_status"),
+        CheckConstraint("review_status IN ('pending','approved','rejected')", name="ck_comment_drafts_review_status"),
+        CheckConstraint(
+            "(review_status = 'approved' AND (issue_id IS NULL) <> (event_id IS NULL)) OR "
+            "(review_status <> 'approved' AND issue_id IS NULL AND event_id IS NULL)",
+            name="ck_comment_drafts_approved_result"),
+        CheckConstraint(
+            "(issue_id IS NULL OR reply_to_issue_id IS NULL) AND (event_id IS NULL OR reply_to_issue_id IS NOT NULL)",
+            name="ck_comment_drafts_result_kind"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    import_id: Mapped[UUID] = mapped_column(ForeignKey("comment_imports.id"))
+    seq: Mapped[int] = mapped_column(Integer)
+    reply_to_issue_id: Mapped[UUID | None] = mapped_column(ForeignKey("issues.id"))
+    anchor: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    locate_status: Mapped[str | None] = mapped_column(String(16))
+    title: Mapped[str | None] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(Text)
+    review_status: Mapped[str] = mapped_column(String(16), server_default="pending", default="pending")
+    issue_id: Mapped[UUID | None] = mapped_column(ForeignKey("issues.id"))
+    event_id: Mapped[int | None] = mapped_column(ForeignKey("issue_events.id"))
+    reviewed_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class FormalSubmission(Base):
@@ -470,7 +538,7 @@ class FormalSubmission(Base):
     student_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
     sequence: Mapped[int] = mapped_column(Integer)
     version_id: Mapped[UUID] = mapped_column(ForeignKey("paper_versions.id"))
-    run_id: Mapped[UUID] = mapped_column(ForeignKey("check_runs.id"))
+    run_id: Mapped[UUID | None] = mapped_column(ForeignKey("check_runs.id"))
     spec_snapshot_id: Mapped[UUID] = mapped_column(ForeignKey("spec_snapshots.id"))
     confirmation: Mapped[str] = mapped_column(CHAR(64))
     file_name: Mapped[str] = mapped_column(String(255))
@@ -514,6 +582,7 @@ class FinalReview(Base):
     weighted_score: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     comment: Mapped[str] = mapped_column(Text, server_default="")
     excerpts: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    ai_assisted: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -639,3 +708,60 @@ class TaskAuditLog(Base):
     reason: Mapped[str] = mapped_column(Text, server_default="")
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FormatCheckResult(Base):
+    """What the format checks found in one version. One row for each version of the checks."""
+    __tablename__ = "format_check_results"
+    __table_args__ = (
+        UniqueConstraint("version_id", "checker_version", name="uq_format_check_results_version_checker"),
+        CheckConstraint("status IN ('running','completed','failed')", name="ck_format_check_results_status"),
+        CheckConstraint("(status = 'completed') = (items IS NOT NULL)", name="ck_format_check_results_items"),
+        CheckConstraint("(status = 'failed') = (error IS NOT NULL)", name="ck_format_check_results_error"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    version_id: Mapped[UUID] = mapped_column(ForeignKey("paper_versions.id"))
+    file_sha256: Mapped[str] = mapped_column(CHAR(64))
+    checker_version: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16))
+    error: Mapped[str | None] = mapped_column(Text)
+    items: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FormatCheckBatch(Base):
+    __tablename__ = "format_check_batches"
+    __table_args__ = (Index("ix_format_check_batches_task_mentor", "task_id", "mentor_id", "created_at"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"))
+    mentor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    checker_version: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FormatCheckBatchItem(Base):
+    """One student in a batch, and the version that was to be checked when the mentor started it."""
+    __tablename__ = "format_check_batch_items"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "student_id", name="uq_format_check_batch_items_student"),
+        CheckConstraint("mode IS NULL OR mode IN ('draft','final')", name="ck_format_check_batch_items_mode"),
+        CheckConstraint("outcome IN ('pending','checked','uncheckable','no_paper')",
+                        name="ck_format_check_batch_items_outcome"),
+        CheckConstraint("coalesce(mode = 'final', false) = (submission_id IS NOT NULL)",
+                        name="ck_format_check_batch_items_final"),
+        CheckConstraint("(outcome = 'checked') = (result_id IS NOT NULL)", name="ck_format_check_batch_items_result"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    batch_id: Mapped[UUID] = mapped_column(ForeignKey("format_check_batches.id"))
+    student_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    workspace_id: Mapped[UUID | None] = mapped_column(ForeignKey("paper_workspaces.id"))
+    version_id: Mapped[UUID | None] = mapped_column(ForeignKey("paper_versions.id"), index=True)
+    submission_id: Mapped[UUID | None] = mapped_column(ForeignKey("formal_submissions.id"))
+    mode: Mapped[str | None] = mapped_column(String(8))
+    outcome: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(Text)
+    result_id: Mapped[UUID | None] = mapped_column(ForeignKey("format_check_results.id"))

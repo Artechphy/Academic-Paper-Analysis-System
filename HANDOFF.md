@@ -1,81 +1,77 @@
-# 校园论文分析与协作平台 · 交接与开发入口
+# 交接
 
-> 更新时间：2026-12-15  
-> 当前仓库：`/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统`  
-> 当前分支：`feat/s0-platform-core`（已推送至 `origin/feat/s0-platform-core`，`main` 尚未合并）  
-> 迁移头：`0015_blind_review_rounds`（`alembic check` 零漂移）
+2026-12-25 ｜ 分支 `claude/v3-impl-7e13fd`，未推送。上一版交接在 [history/HANDOFF-2026-12-21.md](history/HANDOFF-2026-12-21.md)。
 
-## 可直接发给下一个会话
+## 现在停在哪
 
-> 请阅读根目录 `HANDOFF.md`，在 `/Users/artechphy/Documents/作业/大三上/高级数据库开发/论文分析系统` 的 `feat/s0-platform-core` 分支上继续推进「剩余批次」（批 A：最新代码真实 Chrome 端到端抽测 → 批 B：生产 Nginx+前后端容器全栈联调 → 批 C：合并 `main`、验证远程 GitHub Actions CI 并按需部署）。注意：目前仅面向中文论文（不做英文模板）；禁止重建任何门禁或外围脚本基础设施；`poc/` 保持未跟踪不提交；每批验证通过后直接自动 commit 并 push，无需询问。
+| 项 | 状态 |
+|---|---|
+| T-1 回归基线 | 已验证并提交：290 项，287 通过 / 3 失败 / 0 跳过 |
+| 设计修订 | 检测由分步停用改为一次删除，任务由 12 项并成 7 项。四条正文已由用户确认冻结 |
+| T-2 删除检测外围 | 已验证并提交：250 项，249 通过 / 1 失败 / 0 跳过，失败的是解析器在真实论文上的既有问题。两项旧样本断言已改用合成样本 |
+| T-3 删除检测主体 | 已验证并提交：200 项，199 通过 / 1 失败 / 0 跳过，失败的同上。迁移头是 `0016_detection_optional` |
+| T-3 独立审查 | 有条件通过。用户选择只修四项，已修完：206 项，205 通过 / 1 失败 / 0 跳过。没修的列在任务表的审查记录里 |
+| P-1 手工往返 | 已用合成稿试跑，见[试跑报告](report/v3/p1-trial/README.md)。修改后的格式已由用户确认冻结 |
+| T-4 约束说明、处理说明与 AI 标记 | 已验证并提交，含「退回待修改」：212 项，211 通过 / 1 失败 / 0 跳过，失败的同上。迁移头是 `0017_agent_exchange` |
+| T-5 学生下载包与审稿包 | 已验证并提交：232 项，231 通过 / 1 失败 / 0 跳过，失败的同上。没有数据库迁移 |
+| T-6 意见导入与逐条审核 | 已验证并提交：247 项，246 通过 / 1 失败 / 0 跳过，失败的同上。没有数据库迁移 |
+| T-7 全流程验收 | **已验收（2026-12-23 用户确认）**。主流程全部走通，导师能改写盲审结果、学生看到错的结论两个问题已修。全量回归 252 项，251 通过 / 1 失败 / 0 跳过。见[验收报告](report/v3/acceptance/README.md) |
+| v3.1 格式检测 | 需求和设计已由用户确认。第 2 步（13 项检查）完成。第 3 步功能写完，还没有收尾，见下 |
 
----
+**第 2 步的测试**（`backend/tests/test_format_check.py`，153 项全过）：
 
-## 协作约定（用户已明确）
+| 核对什么 | 结果 |
+|---|---|
+| 两份合成稿 | 干净版报 0 条；带错版里属于这 13 项的 11 处全部报出，每处一条，位置都对 |
+| 自动编号 | 合成稿里 102 个 Word 自动编号，与 LibreOffice 渲染出的编号全部一致 |
+| 换软件重存 | 合成稿用 LibreOffice 重存成 Word 后，结果不变 |
+| 全量回归 | 403 项，402 通过 / 1 失败 / 0 跳过，失败的同上。之后只改了新模块并加了 2 项测试，只重跑了它的 153 项 |
 
-- **范围**：当前仅面向中文论文，已裁掉全英文论文模板。
-- **工程风格**：已完成门禁与多余脚本拆除，**禁止重新引入** Harness 门禁、探针脚本、契约锁或额外仪式文档。
-- **Git 交付**：完成验证后**直接自动 `git commit` 并 `git push`**，不要逐次询问；未跟踪目录 `poc/` 保持原样不提交，真实样本 `input/` 保持 `.gitignore`。
+- 合成稿含论文原文，不在仓库里。测试从上级目录找 `input/format-samples`，也可以用 `FORMAT_SAMPLES_DIR` 指定，找不到就跳过这 4 项。
+- 合成稿没有版权声明页，封面没有“研究方向”，C-13 报得对。测试时在内存里补上，文件没有改。演示前要补到文件里。
+- **没有在学生的 Word 稿上试过**，验收要求至少 3 份。
 
----
+**第 3 步（接进平台）：功能已写完，还没有收尾**
 
-## 当前已完成基线（勿重复返工）
+| 项 | 状态 |
+|---|---|
+| 做了什么 | 迁移 `0018_format_check`；接口和后台任务在 `backend/app/modules/format_check/`；页面在 `frontend/src/components/FormatCheck.tsx`；测试在 `backend/tests/test_format_check_platform.py` |
+| 页面走查 | 用合成稿走通：学生上传、自查、换版本、提交，导师重新检查、看报告和批注版、打包 |
+| 全量回归 | **没有跑完**，中途停止。跑过的部分有 2 处失败：一处是解析器的既有问题，一处是批注排版函数多了必填参数，已修 |
+| 没做：页眉标注 | 带错版 11 处里有 10 处标在页边，页眉那处（C-12）只列在首页，注明“未标在页边” |
+| 没做：看板导出 | 还缺一处测试，确认教秘看板的导出里没有检查结果 |
 
-1. **核心功能已完整落地**
-   - **v1 分析引擎**：DOCX / PDF 解析、21 条规则评估、规则书聚合与 DOCX/LaTeX 辅助修订。
-   - **v2.0 三角色闭环**（2026-12-13 已签认）：本地账号与班级隔离、规范模板与不可变快照、任务发布与认领、统一资料空间、PG 18 + MongoDB 7.0 多模存储与多态阅读器、自动/人工双轨 Issue 讨论、正式交付快照、导师连续终评队列、教秘实时看板与 CSV/XLSX 导出、规范升版免重传重判、逾期宽限审计、三角色待办首页。
-   - **v2.1 协作与盲审增强**：受鉴权 Range 分片原生 PDF 阅读与 `pdf_bbox` 虚拟化批注画布、PG `LISTEN/NOTIFY` + SSE 实时协作同步、多轮双盲冲突回避抽签与脱敏终评队列、多评委共识聚合与分歧仲裁、25 列教秘多轮看板/CSV/XLSX 导出、任务自定义总权重 100% 评分表、4 份真实 PDF 边角修复。
-2. **基础设施与门禁已拆除（提交 `e47e454`）**
-   - 已整体删除 `harness/`、`scripts/`、`docs/standard.lock.json`、`docs/contracts/`、`docs/INDEX.md`、`prototype/`、`handoff/`、`specs/`。
-   - 3 个后端单测的 DTO 边界已内联至测试内部；`.github/workflows/ci.yml` 已移除 Harness lint 门禁与多余 `docs` 卷挂载。
-3. **本轮中文版 4 批本地收官已完成并实测通过（提交 `e47e454`）**
-   - **DOCX 修订去硬编码与工作空间融合**：`backend/app/revisions/docx_fixer.py` 移除「福建师范大学」硬编码，支持 `even_template` 与任意 `even_pattern`；`backend/app/modules/workspaces/docx_assistant.py` 与 `frontend/src/components/DocxAssistantDialog.tsx` 新增受鉴权「导出批注 PDF」接口与入口（`page_mode: "issues_only" | "full"`）。
-   - **生产安全加固与文档清理**：`APP_ENV=production` 下默认关闭无鉴权历史 `/api/v1/*` 业务接口（返回 404，仅保留 `/api/v1/health` 公开，可通过 `ENABLE_LEGACY_V1_API` 覆盖）；清理 `PRD.md`、`docs/REQUIREMENT.md`、`docs/DESIGN.md` 中的已删目录死链。
-   - **双库零跳过全量回归与前端拆包**：隔离 PG 18 + MongoDB 7.0 全量回归 **283 passed / 0 failed / 0 skipped**（`TEST_REQUIRE_MONGO=1 TEST_REQUIRE_REAL_PDFS=1`）；`PdfAnnotationCanvas` 改为 `React.lazy` 按需加载，首屏主 JS 包由 **966.9 kB（gzip 284.3 kB）降至 449.3 kB（gzip 128.2 kB）**。
-   - **生产配置加固与 2C4G cgroups 限额基准**：`frontend/nginx.conf` 新增 `/api/v2/workspaces/*/events/stream` 专用 SSE 无缓冲与 3600s 超时代理块；`docker-compose.prod.yml` 补齐 4 服务默认内存护栏（PG 512m / Mongo 640m / Backend 1536m / Web 128m）；`deploy/.env.prod.example` 补齐 `AUTH_JWT_SECRET`。限额 PG 18 + Mongo 7 + 生产双 Worker 实测：100 页 `吴立钊.pdf` 解析 4.84s、30 并发 30/30（P50 87.2ms）、Range 206 与跨 Worker SSE 推送均通过，PG 内存 62.2 MiB、Mongo 119.6 MiB。
+**下一步**：做完上面没做的三项，第 3 步才算完成。第 4 步拿掉停用的入口，用户说开始再做。步骤见 [PRD 第 14.4 节](PRD.md)。v3 本身没有待办的开发任务。分支还没有推送和合并，合并、部署前先看「要注意」。正式给师生使用前，建议先拿一篇真实的 Word 论文走一遍。已知问题见[验收报告](report/v3/acceptance/README.md)。页面样式检查的 14 处命中已定为已知问题，不收拾。问题八（盲审没结束时学生可以重新正式提交，会绕开盲审）用户决定暂不修，要用盲审的任务，建任务时先取消勾选「允许学生在截止前自主重交」。文档已于 2026-12-23 全部与代码核对同步。T-4 至 T-6 的独立审查按用户选择跳过。
 
----
+## 分工
 
-## 剩余批次（交由下个会话继续推进）
+- 用户直接指挥实施会话。同一时间只开一项平台任务，子代理的报告不算证据。
+- T-3 之后做过一次独立审查。T-6 之后的那次，用户选择跳过。
+- 任务状态只在 `report/v3-plan.md` 第 2 节改；「已验收」只由用户确认。
 
-| 批次 | 目标 | 具体动作与验收点 |
-| :--- | :--- | :--- |
-| **批 A** | **最新代码真实浏览器 E2E 抽测** | 本地拉起隔离双库 + 后端 + 前端，用真实 Chrome 走通核心路径：① 懒加载切换「原生 PDF」画布与框选批注；② 双会话 SSE 实时同步；③ 学生 DOCX 辅助弹窗一键微调/导出批注 PDF；④ 盲审抽签、分歧仲裁与教秘 25 列看板导出，确认零控制台报错与零布局异常。 |
-| **批 B** | **生产镜像与 Nginx 全栈联调** | 使用 `docker-compose.prod.yml`（或本地构建 `backend` + `frontend` Nginx 镜像）经 80 端口验证前端静态资源、`/api/v1/health`、`/api/v1/rule-sets`（生产 404）、Range 206 原版 PDF 流与 Nginx 反代 SSE 长连接实时推送无缓冲。 |
-| **批 C** | **合并 `main`、远程 CI 验收与部署交付** | 将 `feat/s0-platform-core` 合并至 `main` 并推送，确认精简后的 GitHub Actions [ci.yml](.github/workflows/ci.yml) 前端构建 + 双库容器 `pytest` 全绿；若仓库已配置部署 Secrets，验证 [deploy.yml](.github/workflows/deploy.yml) 推送 GHCR 镜像并完成 Ubuntu 服务器线上健康检查与冒烟。 |
+## 测试环境
 
----
-
-## 仓库结构速览
-
-- `backend/`：FastAPI 应用（`app/`）、Alembic 迁移（`alembic/`）、pytest 测试套件（`tests/`）、`Dockerfile`。
-- `frontend/`：React 19 + Vite + TypeScript（`src/`）、`nginx.conf`、`Dockerfile`。
-- `docs/`：静态设计文档（`ARCHITECTURE.md`、`REQUIREMENT.md`、`DESIGN.md`、`FLOW.md`、`CRITERIA.md`）。
-- `PRD.md`、`SPEC.md`、`PHASE5_SPEC.md`、`history/`、`report/`：需求、规格与历史实测报告。
-- `deploy/`、`docker-compose.yml`、`docker-compose.prod.yml`：本地双库与生产部署编排。
-- `input/`（`.gitignore`）：本地真实 PDF/CAJ 样本；`poc/`（未跟踪）：历史 PoC 实验目录。
-
----
-
-## 本地启动与验证命令
+| 项 | 内容 |
+|---|---|
+| 数据库 | 一次性容器 `v3impl_pg18_test`（127.0.0.1:55442）、`v3impl_mongo7_test`（127.0.0.1:57027），没挂数据卷。不要动 55432 上别的项目的容器 |
+| `TEST_DATABASE_URL` | 指向 55442 的 `paper_analyzer`，账号用 `docker-compose.yml` 的开发默认值 |
+| `TEST_MONGO_URL` | 指向 57027 的 `paper_analyzer_test` |
+| 开关 | `TEST_REQUIRE_MONGO=1`、`TEST_REQUIRE_REAL_PDFS=1` |
+| `TEST_PDF_SAMPLE_DIR` | 主检出 `material/北京大学论文/` 的绝对路径，12 份 PDF，只读引用，不提交 |
+| 单篇样本 | `TEST_PDF_ECHARTS` 样本 A、`TEST_PDF_STAT` 样本 E、`TEST_PDF_FL` 样本 D；`TEST_REPO_ROOT` 不设置 |
 
 ```sh
-# 1. 启动本地双库（PostgreSQL 18: 55432, MongoDB 7.0: 57017）
-docker compose up -d
-
-# 2. 启动后端开发服务
-cd backend
-export APP_ENV=test SEED_DEMO_ACCOUNTS=true S0_DEMO_PASSWORD='Demo@2026'
-.venv/bin/python -m alembic upgrade head
-.venv/bin/python -m app.db.seed
-.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-
-# 3. 启动前端开发服务（http://127.0.0.1:5173/）
-pnpm --dir frontend dev --host 127.0.0.1 --strictPort
-
-# 4. 全量双库零跳过回归（请将 TEST_DATABASE_URL / TEST_MONGO_URL 指向独立测试库）
-TEST_REQUIRE_MONGO=1 TEST_REQUIRE_REAL_PDFS=1 backend/.venv/bin/python -m pytest -q -ra backend/tests
+backend/.venv/bin/python -m pytest -q -ra -p no:cacheprovider backend/tests
 pnpm --dir frontend build
 ```
 
-> 注意：`backend/tests/test_s4_polyglot_mongo_render.py` 会清理指定测试 MongoDB 集合，勿将 `TEST_MONGO_URL` 指向生产或含重要数据的库。本机曾有旧临时容器 `paper_s3_mongo7`（`127.0.0.1:57019`）在运行，可按需复用或停删。
+全量串行跑，T-1 时约 2.5 分钟。Mongo 测试会删共享集合，用到 `real_mongo` 或 `s4_pg` 的测试文件只能一起串行跑；其余文件可以同时跑，但要另建一个空的 PG 库。想更快就再起一个临时 Mongo 容器，把用 Mongo 的文件也分成两组，三组同时跑约 1 分 40 秒。不要把测试库指向有数据的库。T-5 时分六组（五个临时 Mongo、五个临时 PG 库），约 1 分 20 秒。分组同时跑时，每组要设置自己的 `REVISIONS_DIR`：平台靠这个目录里的锁保证同时只转换一份 Word，共用目录会让各组排队，出现「等待异步分析超时」。前端构建不要和测试同时跑，批注版 PDF 的用例会超时。
+
+## 要注意
+
+- 升级任何有数据的数据库前，先查 `formal_submissions` 行数。不为 0 时 `0016` 会拒绝升级，要先设计旧交付怎样读取。服务器上的行数没有核实。步骤见[部署说明](deploy/DEPLOY.md)。
+- 部署前确认服务器 `.env` 里的 `AUTH_JWT_SECRET` 已换成随机值。初始化脚本不会替换模板里的公开占位文字，平台也不会拒绝它。用户决定先不修，靠部署时手动更换。
+- `0017` 之后，上传、发布、规范升版、提意见、终评和盲审提交都多了必填项，旧前端不能配新后端，前后端要一起更新。
+- 本分支已把部署改为手动触发。合并之前，推送 `main` 仍会自动部署，最近几次因 SSH 连接超时失败。
+- 主检出有未提交的 `HANDOFF.md` 改动和未跟踪的 `paper-workspace/`，合并前要先处理。
+- `poc/`、`material/`、`report/` 下的几个试跑目录只在主检出里，没有进版本库，删除前先确认。

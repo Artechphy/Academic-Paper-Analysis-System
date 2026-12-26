@@ -76,40 +76,10 @@ def page_dimensions_pt(page_setups: Any) -> dict[int, tuple[float, float]]:
     return dims
 
 
-def enrich_auto_anchor(
-    anchor: dict[str, Any],
-    page_dims: dict[int, tuple[float, float]],
-    paragraph_bboxes: dict[int, tuple[int | None, tuple[float, float, float, float]]] | None = None,
-) -> dict[str, Any]:
-    """Attach normalized_bbox to an automatic PDF issue anchor when valid geometry exists."""
-    if not page_dims or anchor.get("normalized_bbox"):
-        return anchor
-    page = anchor.get("page")
-    bbox_pt = anchor.get("bbox")
-    if (bbox_pt is None or page is None) and paragraph_bboxes:
-        p_idx = anchor.get("paragraph_index")
-        if p_idx is not None and p_idx in paragraph_bboxes:
-            p_page, p_bbox = paragraph_bboxes[p_idx]
-            page = page or p_page
-            bbox_pt = bbox_pt or p_bbox
-            if page is not None and anchor.get("page") is None:
-                anchor["page"] = page
-    if page is None or bbox_pt is None:
-        return anchor
-    dim = page_dims.get(int(page))
-    if dim is None:
-        return anchor
-    normalized = normalize_pt_bbox(bbox_pt, dim[0], dim[1])
-    if normalized is not None:
-        anchor["normalized_bbox"] = normalized
-    return anchor
-
-
 def validate_and_normalize_anchor(
     *,
     anchor_kind: str,
     version_id: Any,
-    run_id: Any,
     file_ext: str,
     page_count: int | None,
     paragraphs: list[dict[str, Any]],
@@ -136,7 +106,6 @@ def validate_and_normalize_anchor(
         return {
             "anchor_kind": "paragraph",
             "version_id": str(version_id),
-            "run_id": str(run_id),
             "paragraph_index": paragraph["index"],
             "page": paragraph.get("page_no"),
             "section": paragraph.get("section_key"),
@@ -196,7 +165,6 @@ def validate_and_normalize_anchor(
         "anchor_kind": "pdf_bbox",
         "coord_space": coord_space,
         "version_id": str(version_id),
-        "run_id": str(run_id),
         "page": page,
         "bbox": {"x0": bx0, "y0": by0, "x1": bx1, "y1": by1},
         "quads": normalized_quads,

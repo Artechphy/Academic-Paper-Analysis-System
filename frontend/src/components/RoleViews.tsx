@@ -1,5 +1,4 @@
 import { MaterialButton } from './TaskMaterials';
-import { RuleEditor } from './RuleEditor';
 import { AccountSetup } from './AccountSetup';
 import { GuidanceQueue } from './GuidanceQueue';
 import { useState, type FormEvent } from 'react';
@@ -13,7 +12,6 @@ import {
   Lock,
   Plus,
   Send,
-  SlidersHorizontal,
   Users,
 } from 'lucide-react';
 import type {
@@ -23,10 +21,8 @@ import type {
   PaperTask,
   RubricDimension,
   SubmissionPolicy,
-  RuleItem,
   SpecSnapshot,
   SpecTemplate,
-  SpecTemplateDetail,
   WorkspaceSummary,
 } from '../types/v2';
 
@@ -257,7 +253,7 @@ export function MentorClassesView({
         </div>
         <h1 className="doc-title">指导班级与学生论文进度</h1>
         <p className="page-subtitle">
-          独立创建指导班级、管理邀请码与成员名单，并查看所带学生的版本上传与自动格式检测概况。
+          独立创建指导班级、管理邀请码与成员名单，并查看所带学生的版本上传与论文进度。
         </p>
       </header>
 
@@ -378,7 +374,7 @@ export function MentorClassesView({
                 <th>学生</th>
                 <th>论文任务</th>
                 <th>最新版本</th>
-                <th>自动检测（辅助）</th>
+                <th>解析状态</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -394,23 +390,17 @@ export function MentorClassesView({
                     <td data-label="最新版本" className="mono">
                       {latest ? `v${latest.version_no} · ${latest.file_name}` : '未上传'}
                     </td>
-                    <td data-label="自动检测（辅助）">
-                      {!latest ? (
-                        <span className="status-inline">未检测</span>
-                      ) : latest.verdict === 'pass' ? (
-                        <span className="status-inline" data-tone="ok">
-                          <span className="status-dot" data-tone="ok" />
-                          通过
-                        </span>
-                      ) : latest.verdict === 'error' || latest.analysis_status === 'failed' ? (
-                        <span className="status-inline" data-tone="danger">
-                          <span className="status-dot" data-tone="danger" />
-                          解析失败
-                        </span>
-                      ) : (
-                        <span className="status-inline" data-tone="warn">
-                          <span className="status-dot" data-tone="warn" />
-                          {latest.error_count} 错误 / {latest.warning_count} 警告
+                    <td data-label="解析状态">
+                      {!latest ? '—' : (
+                        <span
+                          className="status-inline"
+                          data-tone={latest.analysis_status === 'failed' ? 'danger' : undefined}
+                        >
+                          {latest.analysis_status === 'completed'
+                            ? '解析完成'
+                            : latest.analysis_status === 'failed'
+                              ? '解析失败'
+                              : '正在解析'}
                         </span>
                       )}
                     </td>
@@ -420,7 +410,7 @@ export function MentorClassesView({
                         className="btn-subtle"
                         onClick={() => onOpenWorkspace(ws.id)}
                       >
-                        查阅原文与检测
+                        查阅论文与意见
                       </button>
                     </td>
                   </tr>
@@ -436,8 +426,7 @@ export function MentorClassesView({
 
 interface SecretaryTasksViewProps {
   tasks: PaperTask[];
-  busyTaskId: string | null;
-  onPublishTask: (taskId: string) => void;
+  onPublishTask: (task: PaperTask) => void;
   onInspectSnapshot: (snapshotId: string) => void;
   onOpenDashboard: (taskId: string) => void;
   onOpenSpecUpgrade: (task: PaperTask) => void;
@@ -447,7 +436,6 @@ interface SecretaryTasksViewProps {
 
 export function SecretaryTasksView({
   tasks,
-  busyTaskId,
   onPublishTask,
   onInspectSnapshot,
   onOpenDashboard,
@@ -529,11 +517,10 @@ export function SecretaryTasksView({
                       <button
                         type="button"
                         className="cta-primary"
-                        disabled={busyTaskId === task.id}
-                        onClick={() => onPublishTask(task.id)}
+                        onClick={() => onPublishTask(task)}
                       >
                         <Send size={12} strokeWidth={1.65} />
-                        <span>{busyTaskId === task.id ? '发布中…' : '发布并冻结快照'}</span>
+                        <span>发布任务…</span>
                       </button>
                     ) : (
                       <>
@@ -586,21 +573,7 @@ export function SecretaryTasksView({
   );
 }
 
-interface SecretarySpecsViewProps {
-  templates: SpecTemplate[];
-  selectedDetail: SpecTemplateDetail | null;
-  onSelectTemplate: (templateId: string) => void;
-  onRuleSaved: (rule: RuleItem) => void;
-  onToggleRule: (templateId: string, rule: RuleItem) => void;
-}
-
-export function SecretarySpecsView({
-  templates,
-  selectedDetail,
-  onSelectTemplate,
-  onRuleSaved,
-  onToggleRule,
-}: SecretarySpecsViewProps) {
+export function SecretarySpecsView({ templates }: { templates: SpecTemplate[] }) {
   return (
     <div className="board-page">
       <header className="doc-header">
@@ -611,7 +584,7 @@ export function SecretarySpecsView({
         </div>
         <h1 className="doc-title">论文规范配置库</h1>
         <p className="page-subtitle">
-          支持本科、硕士、博士及课程论文通用规范克隆与参数微调；修改模板仅影响新建任务，不污染已冻结快照。
+          每套规范包含名称、版本和提交前清单。可克隆已有规范建立新的一套；任务发布时冻结当时的规范，之后不受影响。
         </p>
       </header>
 
@@ -624,78 +597,17 @@ export function SecretarySpecsView({
                 <span className="mono">{tpl.code}</span>
                 <span className="mono">v{tpl.version}</span>
                 <span>{DEGREE_LABEL[tpl.degree_level] || tpl.degree_level}</span>
-                <span className="mono">{tpl.rule_count} 条规则</span>
               </div>
-            </div>
-            <div className="action-row-ops">
-              <button
-                type="button"
-                className="btn-subtle"
-                onClick={() => onSelectTemplate(tpl.id)}
-              >
-                <SlidersHorizontal size={13} strokeWidth={1.65} />
-                <span>查看与调参</span>
-              </button>
+              <details>
+                <summary>提交前清单 {tpl.manual_checklist.length} 项</summary>
+                <ul className="diff-list">
+                  {tpl.manual_checklist.map((item) => <li key={item}>{item}</li>)}
+                </ul>
+              </details>
             </div>
           </div>
         ))}
       </div>
-
-      {selectedDetail && (
-        <>
-          <div className="section-head">
-            <h2 className="section-title">
-              {selectedDetail.name}（<span className="mono">v{selectedDetail.version}</span>）规则清单
-            </h2>
-          </div>
-          <div className="notion-table-wrap">
-            <table className="notion-table">
-              <thead>
-                <tr>
-                  <th>规则代码</th>
-                  <th>规则名称</th>
-                  <th>适用格式</th>
-                  <th>级别</th>
-                  <th>启用</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selectedDetail.rule_items.map((rule) => (
-                  <tr key={rule.id}>
-                    <td data-label="规则代码" className="mono">
-                      {rule.rule_code}
-                    </td>
-                    <td data-label="规则名称" className="cell-primary">
-                      {rule.name}
-                    </td>
-                    <td data-label="适用格式" className="mono">
-                      {rule.applies_to}
-                    </td>
-                    <td data-label="级别">
-                      <span
-                        className="status-inline"
-                        data-tone={rule.severity === 'error' ? 'danger' : 'warn'}
-                      >
-                        {rule.severity === 'error' ? '错误' : '警告'}
-                      </span>
-                    </td>
-                    <td data-label="启用">
-                      <RuleEditor rule={rule} onSave={onRuleSaved} />
-                      <button
-                        type="button"
-                        className="btn-subtle"
-                        onClick={() => onToggleRule(selectedDetail.id, rule)}
-                      >
-                        {rule.enabled ? '已启用（点此停用）' : '已停用（点此启用）'}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
     </div>
   );
 }
@@ -723,8 +635,15 @@ export function SnapshotInspectBody({ snapshot }: SnapshotInspectBodyProps) {
         <span className="prop-val mono">{snapshot.sha256.slice(0, 16)}…</span>
       </div>
       <div className="prop-row">
-        <span className="prop-key">固化规则数</span>
-        <span className="prop-val mono">{snapshot.rule_count} 条只读规则</span>
+        <span className="prop-key">提交前清单</span>
+        <span className="prop-val mono">{snapshot.manual_checklist.length} 项</span>
+      </div>
+      <ul className="diff-list">
+        {snapshot.manual_checklist.map((item) => <li key={item}>{item}</li>)}
+      </ul>
+      <div className="prop-row">
+        <span className="prop-key">给 Agent 的约束说明</span>
+        <span className="prop-val constraints-text">{snapshot.agent_constraints || '发布时还没有这项要求'}</span>
       </div>
     </>
   );
@@ -943,7 +862,7 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
           </p>
         )}
       </div>
-      <p className="cell-sub">提交时确认未解决问题，自动检测不阻止交付。保存后可在任务资料中上传模板。</p>
+      <p className="cell-sub">学生提交时须确认未关闭的意见。保存后可在任务资料中上传模板。</p>
       {classes.length > 0 && (
         <div className="form-field">
           <label>适用班级（不勾选表示面向全部学生公开）</label>

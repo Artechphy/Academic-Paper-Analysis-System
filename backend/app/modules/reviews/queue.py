@@ -4,14 +4,16 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func, select
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
+from sqlalchemy import exists, func, select
 
 from app.db.models import (
-    ClassGroup, FinalReview, FormalSubmission, Issue, PaperTask, PaperVersion, PaperWorkspace, User,
+    ClassGroup, FinalReview, FormalSubmission, Issue, PaperTask, PaperVersion, PaperWorkspace,
+    ReviewAssignment, User,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
-from app.modules.issues.service import record_event
+from app.modules.issues.service import public_anchor, record_event, returned_title
+from app.modules.reviews.consensus import assigned_submission_ids
 from app.modules.reviews.router import _rubric, _submission_payload, now
 
 router = APIRouter(tags=["连续终评"])
@@ -53,6 +55,7 @@ class ReviewSubmitInput(RequestModel):
     comment: str = Field(min_length=1, max_length=10000)
     excerpts: list[ReviewExcerpt] = Field(default_factory=list, max_length=30)
     create_issue: bool = False
+    ai_assisted: StrictBool
 
     @field_validator("comment")
     @classmethod
@@ -74,6 +77,11 @@ def _assert_reviewer(workspace: PaperWorkspace, actor: User) -> None:
         raise HTTPException(403, "仅指定评审导师可执行终评")
 
 
+def _assert_mentor_decides(db, sub: FormalSubmission) -> None:
+    if assigned_submission_ids(db, [sub.id]):
+        raise HTTPException(409, "这次提交已分派评委，由评委给出终评，导师不能再提交")
+
+
 def _review_payload(review: FinalReview, reviewer_name: str | None = None) -> dict:
     return {
         "id": review.id,
@@ -88,6 +96,7 @@ def _review_payload(review: FinalReview, reviewer_name: str | None = None) -> di
         "weighted_score": float(review.weighted_score) if review.weighted_score is not None else None,
         "comment": review.comment,
         "excerpts": review.excerpts,
+        "ai_assisted": review.ai_assisted,
         "submitted_at": review.submitted_at,
         "created_at": review.created_at,
         "updated_at": review.updated_at,
@@ -135,6 +144,7 @@ def _carried_draft(db, workspace_id: UUID, latest_sub: FormalSubmission, current
             FormalSubmission.sequence < latest_sub.sequence,
             FormalSubmission.sequence > last_submitted_seq,
             FinalReview.status == "draft",
+            FinalReview.assignment_id.is_(None),
         )
         .order_by(FormalSubmission.sequence.desc())
         .limit(1)
@@ -187,7 +197,12 @@ def _queue_entries(db, actor_id: UUID, task_id: UUID | None = None) -> list[dict
             FinalReview,
             (FinalReview.submission_id == FormalSubmission.id) & FinalReview.assignment_id.is_(None),
         )
-        .where(func.coalesce(PaperWorkspace.reviewer_id, PaperWorkspace.mentor_id) == actor_id)
+        .where(
+            func.coalesce(PaperWorkspace.reviewer_id, PaperWorkspace.mentor_id) == actor_id,
+            # Reviewers of a round decide the submissions assigned to them. What the mentor submitted before stays listed.
+            (FinalReview.status == "submitted")
+            | ~exists().where(ReviewAssignment.submission_id == FormalSubmission.id),
+        )
     )
     if task_id is not None:
         query = query.where(PaperWorkspace.task_id == task_id)
@@ -290,6 +305,8 @@ def review_queue_detail(submission_id: UUID, actor: Actor, db: Database):
     current_review = db.scalar(
         select(FinalReview).where(FinalReview.submission_id == sub.id, FinalReview.assignment_id.is_(None))
     )
+    if current_review is None or current_review.status != "submitted":
+        _assert_mentor_decides(db, sub)
     carried = _carried_draft(db, workspace.id, sub, current_review) if is_latest else None
 
     prev_reviews = [
@@ -307,23 +324,19 @@ def review_queue_detail(submission_id: UUID, actor: Actor, db: Database):
         )
     ]
     issues = db.scalars(
-        select(Issue).where(Issue.workspace_id == workspace.id).order_by(Issue.created_at.desc(), Issue.id)
+        select(Issue).where(Issue.workspace_id == workspace.id, Issue.source == "manual")
+        .order_by(Issue.created_at.desc(), Issue.id)
     ).all()
     issues_summary = {
-        "auto_open": sum(1 for i in issues if i.source == "auto" and i.status != "closed"),
-        "auto_closed": sum(1 for i in issues if i.source == "auto" and i.status == "closed"),
-        "manual_open": sum(1 for i in issues if i.source == "manual" and i.status != "closed"),
-        "manual_closed": sum(1 for i in issues if i.source == "manual" and i.status == "closed"),
+        "manual_open": sum(1 for i in issues if i.status != "closed"),
+        "manual_closed": sum(1 for i in issues if i.status == "closed"),
         "items": [
             {
                 "id": i.id,
-                "source": i.source,
-                "rule_code": i.rule_code,
                 "title": i.title,
                 "category": i.category,
                 "status": i.status,
-                "remaining": i.remaining,
-                "anchor": i.anchor,
+                "anchor": public_anchor(i.anchor),
             }
             for i in issues
         ],
@@ -376,6 +389,8 @@ def _lock_submission_for_review(db, submission_id: UUID, actor: User):
     )
     if review is not None and review.status == "submitted":
         raise HTTPException(409, "该正式交付已完成终评，不可修改")
+    # Read after the workspace row is locked: locking a round waits for that row, so the two cannot miss each other.
+    _assert_mentor_decides(db, sub)
     task = db.get(PaperTask, workspace.task_id)
     return sub, workspace, task, review
 
@@ -433,6 +448,7 @@ def submit_final_review(submission_id: UUID, data: ReviewSubmitInput, actor: Act
             weighted_score=weighted,
             comment=data.comment,
             excerpts=excerpts,
+            ai_assisted=data.ai_assisted,
             submitted_at=ts,
         )
         db.add(review)
@@ -444,6 +460,7 @@ def submit_final_review(submission_id: UUID, data: ReviewSubmitInput, actor: Act
         review.weighted_score = weighted
         review.comment = data.comment
         review.excerpts = excerpts
+        review.ai_assisted = data.ai_assisted
         review.submitted_at = ts
         review.updated_at = ts
 
@@ -454,8 +471,7 @@ def submit_final_review(submission_id: UUID, data: ReviewSubmitInput, actor: Act
             first_excerpt = excerpts[0] if excerpts else {}
             anchor = {
                 "version_id": str(sub.version_id),
-                "run_id": str(sub.run_id),
-                "paragraph_index": first_excerpt.get("paragraph_index", 0),
+                "paragraph_index": first_excerpt.get("paragraph_index"),
                 "page": first_excerpt.get("page"),
                 "excerpt": first_excerpt.get("text", "")[:120],
             }
@@ -463,13 +479,14 @@ def submit_final_review(submission_id: UUID, data: ReviewSubmitInput, actor: Act
                 workspace_id=workspace.id,
                 source="manual",
                 status="open",
-                title=f"终评退回修改（第 {sub.sequence} 次交付）",
+                title=returned_title(sub.sequence),
                 category="内容",
                 body=data.comment[:3000],
                 anchor=anchor,
+                ai_assisted=data.ai_assisted,
             )
             db.add(issue)
-            record_event(db, issue, version, "create", actor=actor)
+            record_event(db, issue, version, "create", actor=actor, ai_assisted=data.ai_assisted)
 
     db.flush()
     next_id = _next_pending_submission_id(db, actor.id, workspace.id, task.id)

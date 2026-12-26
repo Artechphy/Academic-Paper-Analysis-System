@@ -4,16 +4,18 @@ from collections import defaultdict
 from datetime import date
 from pathlib import Path
 import re
+from threading import Lock
 from typing import BinaryIO
 import unicodedata
 
-from app.engine.utils import chapter_number, count_chinese_chars, heading_key, heading_level, mm_to_pt
+from app.parsers.utils import chapter_number, count_chinese_chars, heading_key, heading_level, mm_to_pt
 from app.schemas.ir import (
     DetectedSectionIR, DocumentIR, DocumentStatsIR, FigureTableIR, ParagraphIR,
     ReferenceIR, TextRunIR,
 )
 
 DocumentSource = str | Path | bytes | BinaryIO
+pdf_lock = Lock()
 CAPABILITIES = (
     "exact_margins", "exact_line_spacing", "exact_header_distance", "exact_header_border",
     "exact_page_number_style", "exact_font_runs", "exact_alignment",

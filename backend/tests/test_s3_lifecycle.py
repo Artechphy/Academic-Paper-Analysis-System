@@ -1,14 +1,13 @@
-"""S3 lifecycle tests: P3.1 spec upgrade & IR rejudge, P3.2 grace/audit/mentor transfer, P3.3 todos & DOCX assistant."""
+"""S3 lifecycle tests: P3.1 spec upgrade notice, P3.2 grace/audit/mentor transfer, P3.3 todos & DOCX assistant."""
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
-from pathlib import Path
 from uuid import UUID
 
 from docx import Document
 from sqlalchemy import func, select
 
-from app.db.models import CheckRun, Paper, PaperVersion, SpecSnapshot
-from tests.test_s0_platform_core import _json, _upload, login
+from app.db.models import CheckRun, SpecSnapshot
+from tests.test_s0_platform_core import CONSTRAINTS, _json, _upload, login
 from tests.test_s4_polyglot_mongo_render import _completed, _rich_docx, _version_url, real_mongo, s4_pg, s4_runtime
 
 
@@ -50,7 +49,7 @@ def _setup_two_student_task(client, *, submit_deadline: datetime | None = None, 
         ),
         201,
     )
-    task = _json(client.post(f"/api/v2/tasks/{task['id']}/publish", headers=sec))
+    task = _json(client.post(f"/api/v2/tasks/{task['id']}/publish", headers=sec, json=CONSTRAINTS))
     ws1 = _json(client.post(f"/api/v2/tasks/{task['id']}/claim", headers=stu1), 201)
     ws2 = _json(client.post(f"/api/v2/tasks/{task['id']}/claim", headers=stu2), 201)
     return {
@@ -68,24 +67,18 @@ def _setup_two_student_task(client, *, submit_deadline: datetime | None = None, 
     }
 
 
-def test_spec_upgrade_rejudge(s4_runtime):
-    """P3.1 / REQ-002@v1 spec-upgrade-rejudge: upgrade snapshot, diff, IR rejudge without re-upload, preserve history."""
+def test_spec_upgrade_notifies_without_rejudging(s4_runtime):
+    """An upgrade records a summary and a checklist diff. Students are told, nothing is re-evaluated, history stays."""
     client, sessions, store = s4_runtime
     ctx = _setup_two_student_task(client)
     sec, mentor, stu1, stu2 = ctx["sec"], ctx["mentor"], ctx["stu1"], ctx["stu2"]
     task, ws1, ws2 = ctx["task"], ctx["ws1"], ctx["ws2"]
     old_snap_id = task["active_spec_snapshot_id"]
 
-    # Both students upload v1 (filename intentionally violates FILE_NAME_PATTERN under S1)
     v1_s1 = _upload(client, stu1, ws1, "bad_name_s1.docx", _sample_docx("学生一正式交付内容。"))
-    v1_s1_detail = _completed(client, stu1, _version_url(ws1, v1_s1))
+    _completed(client, stu1, _version_url(ws1, v1_s1))
     v1_s2 = _upload(client, stu2, ws2, "bad_name_s2.docx", _sample_docx("学生二未交草稿内容。"))
     v1_s2_detail = _completed(client, stu2, _version_url(ws2, v1_s2))
-
-    # Verify FILE_NAME_PATTERN auto issue exists for stu2 before upgrade
-    issues_before = _json(client.get(f"/api/v2/workspaces/{ws2['id']}/issues", headers=stu2))
-    fn_issue_before = next((i for i in issues_before if i["rule_code"] == "FILE_NAME_PATTERN"), None)
-    assert fn_issue_before is not None and fn_issue_before["status"] == "open"
 
     # Student 1 formally submits and Mentor approves under old snapshot S1
     preview1 = _json(
@@ -105,7 +98,7 @@ def test_spec_upgrade_rejudge(s4_runtime):
             headers=mentor,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 88, "method": 90, "experiment": 86, "writing": 92},
+                "ai_assisted": False, "scores": {"topic": 88, "method": 90, "experiment": 86, "writing": 92},
                 "comment": "依据旧版规范评审通过。",
                 "excerpts": [],
             },
@@ -113,18 +106,12 @@ def test_spec_upgrade_rejudge(s4_runtime):
     )
     assert rev1["workspace_status"] == "reviewed"
 
-    # Remove stu2 original bytes from disk to prove MongoDB IR reuse without re-upload
-    with sessions() as db:
-        paper2 = db.get(Paper, db.get(PaperVersion, UUID(v1_s2["version_id"])).paper_id)
-        assert paper2.ir_doc_id is not None
-        Path(paper2.storage_path).unlink()
-
     # Non-secretary cannot upgrade spec
     _json(
         client.post(
             f"/api/v2/tasks/{task['id']}/spec-upgrades",
             headers=stu2,
-            json={"version": "1.1.0", "summary": "越权升版"},
+            json=CONSTRAINTS | {"version": "1.1.0", "summary": "越权升版"},
         ),
         403,
     )
@@ -132,57 +119,35 @@ def test_spec_upgrade_rejudge(s4_runtime):
         client.post(
             f"/api/v2/tasks/{task['id']}/spec-upgrades",
             headers=mentor,
-            json={"version": "1.1.0", "summary": "越权升版"},
+            json=CONSTRAINTS | {"version": "1.1.0", "summary": "越权升版"},
         ),
         403,
     )
 
-    # No-op upgrade rejected with 409
-    _json(
-        client.post(
-            f"/api/v2/tasks/{task['id']}/spec-upgrades",
-            headers=sec,
-            json={"version": "1.1.0", "summary": "无实质变更"},
-        ),
-        409,
-    )
+    url = f"/api/v2/tasks/{task['id']}/spec-upgrades"
+    checklist = _json(client.get(f"/api/v2/spec-snapshots/{old_snap_id}", headers=sec))["manual_checklist"]
+    # Rule edits are gone and a summary is always needed.
+    _json(client.post(url, headers=sec, json=CONSTRAINTS | {"version": "1.1.0", "summary": "调整", "rule_overrides": []}), 422)
+    _json(client.post(url, headers=sec, json=CONSTRAINTS | {"version": "1.1.0"}), 422)
+    _json(client.post(url, headers=sec, json=CONSTRAINTS | {"version": "1.1.0", "summary": "  "}), 422)
 
-    # Invalid params rejected with 422
-    _json(
-        client.post(
-            f"/api/v2/tasks/{task['id']}/spec-upgrades",
-            headers=sec,
-            json={
-                "version": "1.1.0",
-                "summary": "非法参数",
-                "rule_overrides": [{"rule_code": "FILE_NAME_PATTERN", "params": {"pattern": "[invalid("}}],
-            },
-        ),
-        422,
-    )
+    # The student confirmed a preview before the upgrade. That confirmation must not go through afterwards.
+    stale = _json(client.get(f"/api/v2/workspaces/{ws2['id']}/submissions/preview",
+                             params={"version_id": v1_s2["version_id"]}, headers=stu2))
+    assert stale["spec_changes"] is None
 
-    # Secretary publishes spec upgrade v1.1.0 relaxing FILE_NAME_PATTERN so bad_name_s2.docx passes
-    upgraded = _json(
-        client.post(
-            f"/api/v2/tasks/{task['id']}/spec-upgrades",
-            headers=sec,
-            json={
-                "version": "1.1.0",
-                "summary": "放宽论文文件命名正则，兼容下划线命名。",
-                "rule_overrides": [
-                    {"rule_code": "FILE_NAME_PATTERN", "params": {"pattern": r"^[\w.-]+\.(docx|pdf)$"}},
-                ],
-            },
-        ),
-        201,
-    )
+    upgraded = _json(client.post(url, headers=sec, json=CONSTRAINTS | {
+        "version": "1.1.0", "summary": "新增数据来源说明要求。", "manual_checklist": checklist[1:] + ["附数据来源说明"],
+    }), 201)
     new_snap_id = upgraded["new_snapshot"]["id"]
-    assert new_snap_id != old_snap_id
-    assert upgraded["previous_snapshot"]["id"] == old_snap_id
-    assert upgraded["new_snapshot"]["version"] == "1.1.0"
-    assert upgraded["diff"]["has_changes"] is True
-    assert any(item["rule_code"] == "FILE_NAME_PATTERN" for item in upgraded["diff"]["changed"])
-    assert upgraded["pending_rejudge_count"] == 1
+    assert new_snap_id != old_snap_id and upgraded["previous_snapshot"]["id"] == old_snap_id
+    assert upgraded["upgrade"]["summary"] == "新增数据来源说明要求。" and "pending_rejudge_count" not in upgraded
+    changes = {"previous_version": "1.0.0", "new_version": "1.1.0",
+               "checklist_added": ["附数据来源说明"], "checklist_removed": checklist[:1],
+               "constraints_added": [], "constraints_removed": []}
+    assert upgraded["diff"] == changes
+    with sessions() as db:
+        assert db.get(SpecSnapshot, UUID(new_snap_id)).rules_payload == []
 
     # Upgrade history readable by student, mentor, and secretary
     history = _json(client.get(f"/api/v2/tasks/{task['id']}/spec-upgrades", headers=stu2))
@@ -196,52 +161,41 @@ def test_spec_upgrade_rejudge(s4_runtime):
     new_snap = _json(client.get(f"/api/v2/spec-snapshots/{new_snap_id}", headers=stu2))
     assert new_snap["version"] == "1.1.0"
 
-    # Workspace detail signals stu2 needs rejudge
-    ws2_before = _json(client.get(f"/api/v2/workspaces/{ws2['id']}", headers=stu2))
-    assert ws2_before["active_spec_snapshot_id"] == new_snap_id
-    assert ws2_before["needs_rejudge"] is True
-
-    # Student 1 (already reviewed) cannot rejudge submitted/reviewed workspace
-    _json(client.post(f"/api/v2/workspaces/{ws1['id']}/versions/{v1_s1['version_id']}/runs", headers=stu1), 409)
-
-    # Secretary triggers batch IR rejudge for unsubmitted workspaces
-    batch = _json(client.post(f"/api/v2/tasks/{task['id']}/rejudge", headers=sec))
-    assert batch["rejudged_count"] == 1
-    assert batch["failed_count"] == 0
-    assert batch["spec_snapshot_id"] == new_snap_id
-
-    # Verify stu2 version count did NOT increase (no re-upload)
+    # Student 2 is told in the workspace, in the todo list and when submitting. Nothing was judged.
+    ws2_after = _json(client.get(f"/api/v2/workspaces/{ws2['id']}", headers=stu2))
+    assert ws2_after["active_spec_snapshot_id"] == new_snap_id and ws2_after["spec_changed"] is True
+    assert "needs_rejudge" not in ws2_after
+    assert _json(client.get(f"/api/v2/workspaces/{ws1['id']}", headers=stu1))["spec_changed"] is False
+    notice, = [i for i in _json(client.get("/api/v2/todos", headers=stu2))["items"] if i["kind"] == "spec_changed"]
+    assert "新增数据来源说明要求。" in notice["why"] and notice["workspace_id"] == ws2["id"]
+    assert not [i for i in _json(client.get("/api/v2/todos", headers=stu1))["items"] if i["kind"] == "spec_changed"]
+    after = _json(client.get(_version_url(ws2, v1_s2), headers=stu2))
+    assert after == v1_s2_detail and after["spec_snapshot_id"] == old_snap_id
     with sessions() as db:
-        v_count = db.scalar(select(func.count(PaperVersion.id)).where(PaperVersion.workspace_id == UUID(ws2["id"])))
-        assert v_count == 1
-        runs = db.scalars(select(CheckRun).where(CheckRun.workspace_version_id == UUID(v1_s2["version_id"]))).all()
-        assert len(runs) == 2
+        assert db.scalar(select(func.count(CheckRun.id))) == 0
 
-    # Verify stu2 current run uses new snapshot and FILE_NAME_PATTERN auto issue is now closed
-    v1_s2_after = _json(client.get(_version_url(ws2, v1_s2), headers=stu2))
-    assert v1_s2_after["spec_snapshot_id"] == new_snap_id
-    assert v1_s2_after["run_id"] != v1_s2_detail["run_id"]
-    issues_after = _json(client.get(f"/api/v2/workspaces/{ws2['id']}/issues", headers=stu2))
-    fn_issue_after = next(i for i in issues_after if i["id"] == fn_issue_before["id"])
-    assert fn_issue_after["status"] == "closed"
-    assert fn_issue_after["remaining"] == 0
+    submissions2 = f"/api/v2/workspaces/{ws2['id']}/submissions"
+    _json(client.post(submissions2, headers=stu2, json={
+        "version_id": v1_s2["version_id"], "confirmation": stale["confirmation"]}), 409)
 
-    # Student 2 single rejudge is now idempotent and returns same run_id
-    idem = _json(client.post(f"/api/v2/workspaces/{ws2['id']}/versions/{v1_s2['version_id']}/runs", headers=stu2))
-    assert idem["id"] == v1_s2_after["run_id"]
+    # An upgrade that leaves the checklist alone is allowed. The preview lists both summaries in order.
+    second = _json(client.post(url, headers=sec, json=CONSTRAINTS | {"version": "1.2.0", "summary": "更正措辞。"}), 201)
+    assert second["diff"]["checklist_added"] == second["diff"]["checklist_removed"] == []
+    fresh = _json(client.get(submissions2 + "/preview", params={"version_id": v1_s2["version_id"]}, headers=stu2))
+    assert fresh["spec_changes"] == changes | {
+        "new_version": "1.2.0", "summaries": ["新增数据来源说明要求。", "更正措辞。"]}
+    assert fresh["uploaded_spec_snapshot_id"] == old_snap_id
+    sub2 = _json(client.post(submissions2, headers=stu2, json={
+        "version_id": v1_s2["version_id"], "confirmation": fresh["confirmation"]}))
+    assert sub2["spec_snapshot_id"] == sub2["snapshot"]["spec_snapshot_id"] == second["new_snapshot"]["id"]
+    assert sub2["snapshot"]["uploaded_spec_snapshot_id"] == old_snap_id
 
     # Student 1 historical formal submission and final review still reference OLD snapshot S1
     subs1 = _json(client.get(f"/api/v2/workspaces/{ws1['id']}/submissions", headers=stu1))
     assert len(subs1) == 1
     assert subs1[0]["spec_snapshot_id"] == old_snap_id
-    assert subs1[0]["run_id"] == v1_s1_detail["run_id"]
     assert subs1[0]["snapshot"]["spec_snapshot_id"] == old_snap_id
     assert subs1[0]["snapshot"]["spec_version"] == old_snap["version"]
-
-    # Verify original S1 CheckRun for stu1 & stu2 still intact
-    old_run_s2 = _json(client.get(f"{_version_url(ws2, v1_s2)}/runs/{v1_s2_detail['run_id']}", headers=stu2))
-    assert old_run_s2["spec_snapshot"]["id"] == old_snap_id
-    assert any(v["rule_code"] == "FILE_NAME_PATTERN" for v in old_run_s2["violations"])
 
 
 def test_grace_grant_deadline_extension_archive_and_audit(s4_runtime):
@@ -391,6 +345,7 @@ def test_grace_grant_deadline_extension_archive_and_audit(s4_runtime):
             f"/api/v2/workspaces/{ws2['id']}/versions",
             headers=stu2,
             files={"file": ("after_archive.docx", _sample_docx("归档后上传"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            data={"ai_assisted": "false"},
         ),
         409,
     )
@@ -449,7 +404,7 @@ def test_return_resubmit_and_mentor_transfer_permissions(s4_runtime):
         ),
         201,
     )
-    pub_task = _json(client.post(f"/api/v2/tasks/{pub_task['id']}/publish", headers=sec))
+    pub_task = _json(client.post(f"/api/v2/tasks/{pub_task['id']}/publish", headers=sec, json=CONSTRAINTS))
     ws = _json(client.post(f"/api/v2/tasks/{pub_task['id']}/claim", headers=stu1), 201)
     assert ws["mentor_id"] == ctx["mentor_u"]["id"]
 
@@ -464,7 +419,7 @@ def test_return_resubmit_and_mentor_transfer_permissions(s4_runtime):
             headers=mentor_a,
             json={
                 "verdict": "revision_requested",
-                "scores": {"topic": 70, "method": 72, "experiment": 68, "writing": 75},
+                "ai_assisted": False, "scores": {"topic": 70, "method": 72, "experiment": 68, "writing": 75},
                 "comment": "请补充对比实验后重交。",
                 "excerpts": [],
                 "create_issue": True,
@@ -472,6 +427,9 @@ def test_return_resubmit_and_mentor_transfer_permissions(s4_runtime):
         )
     )
     assert ret1["workspace_status"] == "revision_requested"
+    # No passage was quoted, so the opinion must not claim to be about the first paragraph.
+    opinion, = _json(client.get(f"/api/v2/workspaces/{ws['id']}/issues", headers=stu1))
+    assert opinion["anchor"]["paragraph_index"] is None and opinion["anchor"]["excerpt"] == ""
 
     # Student uploads v2 and resubmits #2 -> sequence=2, old review preserved, re-enters review queue
     v2 = _upload(client, stu1, ws, "20220101_v2.docx", _sample_docx("补充对比实验后的二稿内容。"))
@@ -507,7 +465,7 @@ def test_return_resubmit_and_mentor_transfer_permissions(s4_runtime):
             headers=mentor_b,
             json={
                 "verdict": "approved",
-                "scores": {"topic": 88, "method": 89, "experiment": 90, "writing": 87},
+                "ai_assisted": False, "scores": {"topic": 88, "method": 89, "experiment": 90, "writing": 87},
                 "comment": "新导师复核确认实验完整，通过。",
                 "excerpts": [],
             },
@@ -552,7 +510,7 @@ def test_role_todos_derived_from_real_records(s4_runtime):
         ),
         201,
     )
-    task = _json(client.post(f"/api/v2/tasks/{task['id']}/publish", headers=sec))
+    task = _json(client.post(f"/api/v2/tasks/{task['id']}/publish", headers=sec, json=CONSTRAINTS))
 
     # Student 1 sees claim_task todo before claiming
     stu_todos_0 = _json(client.get("/api/v2/todos", headers=stu1))
@@ -562,7 +520,7 @@ def test_role_todos_derived_from_real_records(s4_runtime):
     # Claim, upload v1, mentor creates manual issue, student requests review on v2
     ws1 = _json(client.post(f"/api/v2/tasks/{task['id']}/claim", headers=stu1), 201)
     v1 = _upload(client, stu1, ws1, "bad_todo_v1.docx", _sample_docx("待办初稿段落。"))
-    v1_detail = _completed(client, stu1, _version_url(ws1, v1))
+    _completed(client, stu1, _version_url(ws1, v1))
 
     manual_issue = _json(
         client.post(
@@ -570,9 +528,8 @@ def test_role_todos_derived_from_real_records(s4_runtime):
             headers=mentor,
             json={
                 "version_id": v1["version_id"],
-                "run_id": v1_detail["run_id"],
                 "paragraph_index": 0,
-                "category": "内容",
+                "ai_assisted": False, "category": "内容",
                 "title": "请完善研究背景论述",
                 "body": "第一章背景偏薄，请补充近三年文献。",
             },
@@ -580,12 +537,12 @@ def test_role_todos_derived_from_real_records(s4_runtime):
         201,
     )
     v2 = _upload(client, stu1, ws1, "20220101_todo_v2.docx", _sample_docx("补充文献后的二稿。"))
-    v2_detail = _completed(client, stu1, _version_url(ws1, v2))
+    _completed(client, stu1, _version_url(ws1, v2))
     _json(
         client.post(
             f"/api/v2/workspaces/{ws1['id']}/issues/{manual_issue['id']}/events",
             headers=stu1,
-            json={"version_id": v2["version_id"], "run_id": v2_detail["run_id"], "action": "request_review", "message": "已补充完成"},
+            json={"version_id": v2["version_id"], "action": "request_review", "message": "已补充完成"},
         ),
         200,
     )
@@ -609,7 +566,7 @@ def test_role_todos_derived_from_real_records(s4_runtime):
             headers=mentor,
             json={
                 "verdict": "revision_requested",
-                "scores": {"topic": 76, "method": 74, "experiment": 72, "writing": 78},
+                "ai_assisted": False, "scores": {"topic": 76, "method": 74, "experiment": 72, "writing": 78},
                 "comment": "请补齐消融实验表后重交。",
                 "excerpts": [],
             },
@@ -629,115 +586,11 @@ def test_role_todos_derived_from_real_records(s4_runtime):
     assert task_card["meta"]["reviewed_count"] == 1
 
 
-def test_docx_assistant_isolated_student_only(s4_runtime, tmp_path):
-    """P3.3 / D-03: student-only isolated DOCX assistant works with MongoDB Split IR without mutating original version."""
-    from tests.fixtures_generator import make_fjnu_pdf
-
-    client, sessions, _ = s4_runtime
-    ctx = _setup_two_student_task(client)
-    sec, mentor, stu1, stu2 = ctx["sec"], ctx["mentor"], ctx["stu1"], ctx["stu2"]
-    ws1 = ctx["ws1"]
-
-    v1 = _upload(client, stu1, ws1, "20220101_assist.docx", _sample_docx("需要辅助微调的正文段落。"))
-    v1_detail = _completed(client, stu1, _version_url(ws1, v1))
-    v1_issues_before = _json(client.get(f"/api/v2/workspaces/{ws1['id']}/issues", headers=stu1))
-
-    with sessions() as db:
-        paper1 = db.get(Paper, db.get(PaperVersion, UUID(v1["version_id"])).paper_id)
-        orig_sha = paper1.sha256
-        orig_bytes = Path(paper1.storage_path).read_bytes()
-        assert paper1.parsed_ir is None and paper1.ir_doc_id is not None
-
-    assist_url = f"/api/v2/workspaces/{ws1['id']}/versions/{v1['version_id']}/docx-assistant"
-
-    # Unauthenticated & other roles blocked
-    _json(client.post(assist_url), 401)
-    for other in (stu2, mentor, sec):
-        _json(client.post(assist_url, headers=other), 403)
-
-    # Owning student opens isolated DOCX assistant session
-    session = _json(client.post(assist_url, headers=stu1), 201)
-    sid = session["id"]
-    assert session["editable"] is True
-    assert session["file_ext"] == "docx"
-
-    # Other roles cannot read, edit, auto-fix, download, or import this session
-    for other in (stu2, mentor, sec):
-        _json(client.post(f"{assist_url}/{sid}/auto-fix", headers=other), 403)
-        _json(client.get(f"{assist_url}/{sid}/download", headers=other), 403)
-        _json(client.post(f"{assist_url}/{sid}/annotated-pdf", headers=other), 403)
-        _json(client.post(f"{assist_url}/{sid}/import-version", headers=other), 403)
-
-    # Owning student runs deterministic auto-fix & paragraph edit in isolated working copy
-    fixed = _json(client.post(f"{assist_url}/{sid}/auto-fix", headers=stu1))
-    assert fixed["id"] == sid
-    edited = _json(
-        client.patch(
-            f"{assist_url}/{sid}/paragraphs/0",
-            headers=stu1,
-            json={"text": "独立辅助修订副本修改后的标题文本"},
-        )
-    )
-    assert edited["session"]["version"] >= 2
-
-    # Download revised DOCX works and is valid zip/docx
-    dl = client.get(f"{assist_url}/{sid}/download", headers=stu1)
-    assert dl.status_code == 200
-    assert dl.content[:2] == b"PK"
-
-    # Annotated PDF export streams PDF when exporter succeeds and maps missing toolchain to 503
-    from app.services import revision_service as rev_service
-
-    fake_pdf = tmp_path / "annotated_mock.pdf"
-    fake_pdf.write_bytes(b"%PDF-1.4\n%mock\n")
-    orig_export = rev_service.export_pdf
-    orig_download = rev_service.download
-    try:
-        rev_service.export_pdf = lambda db, session_id, page_mode: None
-        rev_service.download = lambda db, session_id, kind: (
-            (fake_pdf, "mock_修订批注.pdf") if kind == "annotated_pdf" else orig_download(db, session_id, kind)
-        )
-        pdf_dl = client.post(f"{assist_url}/{sid}/annotated-pdf", headers=stu1, json={"page_mode": "issues_only"})
-        assert pdf_dl.status_code == 200
-        assert pdf_dl.headers["content-type"] == "application/pdf"
-        assert pdf_dl.content.startswith(b"%PDF-1.4")
-
-        def _missing_toolchain(db, session_id, page_mode):
-            raise RuntimeError("未检测到 XeLaTeX/LibreOffice")
-
-        rev_service.export_pdf = _missing_toolchain
-        missing_dl = client.post(f"{assist_url}/{sid}/annotated-pdf", headers=stu1)
-        assert missing_dl.status_code == 503
-    finally:
-        rev_service.export_pdf = orig_export
-        rev_service.download = orig_download
-
-    # Original v1 file bytes, sha256, run, and issues are 100% UNCHANGED
-    with sessions() as db:
-        paper1_after = db.get(Paper, db.get(PaperVersion, UUID(v1["version_id"])).paper_id)
-        assert paper1_after.sha256 == orig_sha
-        assert Path(paper1_after.storage_path).read_bytes() == orig_bytes
-    assert _json(client.get(f"/api/v2/workspaces/{ws1['id']}/issues", headers=stu1)) == v1_issues_before
-    assert _json(client.get(_version_url(ws1, v1), headers=stu1))["run_id"] == v1_detail["run_id"]
-
-    # Explicit import creates new version v2 via standard pipeline without touching v1
-    imported = _json(client.post(f"{assist_url}/{sid}/import-version", headers=stu1), 202)
-    assert imported["version_no"] == 2
-    v2_detail = _completed(client, stu1, _version_url(ws1, imported))
-    assert v2_detail["version_no"] == 2
-    assert v2_detail["analysis_status"] == "completed"
-
-    # PDF version cannot open DOCX assistant (409)
-    v3_pdf = _upload(client, stu1, ws1, "20220101_pdf.pdf", make_fjnu_pdf(tmp_path).read_bytes())
-    _completed(client, stu1, _version_url(ws1, v3_pdf))
-    _json(client.post(f"/api/v2/workspaces/{ws1['id']}/versions/{v3_pdf['version_id']}/docx-assistant", headers=stu1), 409)
-
-
 def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkeypatch):
     """Students can download annotated PDFs directly for every completed DOCX and PDF version."""
     from urllib.parse import unquote
     from app.modules.workspaces import annotated_export
-    from tests.fixtures_generator import make_fjnu_pdf
+    from tests.fixtures_generator import make_pku_pdf
 
     client, _, _ = s4_runtime
     ctx = _setup_two_student_task(client)
@@ -745,9 +598,9 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
     ws1 = ctx["ws1"]
 
     v1_docx = _upload(client, stu1, ws1, "20220101_v1.docx", _sample_docx("第一版需要批注的正文段落。"))
-    v1_detail = _completed(client, stu1, _version_url(ws1, v1_docx))
-    v2_pdf = _upload(client, stu1, ws1, "20220101_v2.pdf", make_fjnu_pdf(tmp_path).read_bytes())
-    v2_detail = _completed(client, stu1, _version_url(ws1, v2_pdf))
+    _completed(client, stu1, _version_url(ws1, v1_docx))
+    v2_pdf = _upload(client, stu1, ws1, "20220101_v2.pdf", make_pku_pdf(tmp_path).read_bytes())
+    _completed(client, stu1, _version_url(ws1, v2_pdf))
 
     # Mentor adds a manual pdf_bbox issue on v2 so we verify it is merged into v2's annotated PDF
     _json(
@@ -756,11 +609,10 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
             headers=mentor,
             json={
                 "version_id": v2_pdf["version_id"],
-                "run_id": v2_detail["run_id"],
                 "anchor_kind": "pdf_bbox",
                 "page": 1,
                 "bbox": {"x0": 0.1, "y0": 0.2, "x1": 0.6, "y1": 0.3},
-                "category": "逻辑",
+                "ai_assisted": False, "category": "逻辑",
                 "title": "摘要结论需补充数据",
                 "body": "请在摘要中补充实验对比数据。",
             },
@@ -775,11 +627,10 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
             headers=mentor,
             json={
                 "version_id": v2_pdf["version_id"],
-                "run_id": v2_detail["run_id"],
                 "anchor_kind": "pdf_bbox",
                 "page": 1,
                 "bbox": {"x0": 0.15, "y0": 0.45, "x1": 0.65, "y1": 0.55},
-                "category": "方法",
+                "ai_assisted": False, "category": "方法",
                 "title": "请问这里需要加消融实验表吗",
                 "body": "老师，这一节的对比表格是否需要再拆出一个消融表？",
             },
@@ -792,11 +643,10 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
             headers=stu1,
             json={
                 "version_id": v2_pdf["version_id"],
-                "run_id": v2_detail["run_id"],
                 "anchor_kind": "pdf_bbox",
                 "page": 1,
                 "bbox": {"x0": 0.15, "y0": 0.45, "x1": 0.65, "y1": 0.55},
-                "category": "方法",
+                "ai_assisted": False, "category": "方法",
                 "title": "请问这里需要加消融实验表吗",
                 "body": "老师，这一节的对比表格是否需要再拆出一个消融表？",
             },
@@ -807,20 +657,18 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
 
     compile_calls = []
     converted_pdf = tmp_path / "converted_v1.pdf"
-    converted_pdf.write_bytes(make_fjnu_pdf(tmp_path / "conv").read_bytes())
+    converted_pdf.write_bytes(make_pku_pdf(tmp_path / "conv").read_bytes())
 
     def fake_convert_docx(docx_path, cache_dir):
         return converted_pdf
 
-    def fake_compile(source_pdf, output_path, rulebook, *, file_name, page_mode="issues_only", paragraphs=(), dense=False):
+    def fake_compile(source_pdf, output_path, notes, *, file_name, page_mode="issues_only", paragraphs=()):
         compile_calls.append(
             {
                 "source_pdf": str(source_pdf),
                 "file_name": file_name,
                 "page_mode": page_mode,
-                "dense": dense,
-                "rule_codes": [e.rule_code for e in rulebook],
-                "categories": [e.category for e in rulebook],
+                "authors": [note.author for note in notes],
                 "paragraphs_count": len(paragraphs),
             }
         )
@@ -868,9 +716,7 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
     assert res_v1.content.startswith(b"%PDF-1.4")
     assert len(compile_calls) == 1
     assert compile_calls[0]["page_mode"] == "issues_only"
-    assert compile_calls[0]["dense"] is True
-    assert "manual_issue" not in compile_calls[0]["categories"]
-    assert "student_question" not in compile_calls[0]["categories"]
+    assert compile_calls[0]["authors"] == []
 
     # Second identical request hits cache and returns 200 immediately without re-compiling
     res_v1_cached, was_async_cached = _export_and_wait(v1_url, stu1, "issues_only")
@@ -885,9 +731,7 @@ def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkey
     assert "20220101_v2_v2_批注版.pdf" in unquote(res_v2.headers["content-disposition"])
     assert len(compile_calls) == 2
     assert compile_calls[1]["page_mode"] == "full"
-    assert compile_calls[1]["dense"] is True
-    assert "manual_issue" in compile_calls[1]["categories"]
-    assert "student_question" in compile_calls[1]["categories"]
+    assert sorted(compile_calls[1]["authors"]) == ["mentor", "student"]
     assert res_v1.content != res_v2.content
 
 

@@ -15,9 +15,7 @@ export interface StructuredDocumentCanvasProps {
   actorRole?: 'student' | 'mentor';
   issues: WorkspaceIssue[];
   issueAnchor: IssueAnchor | null;
-  activeViolationId?: string | null;
   showAnnotationHint?: boolean;
-  onSelectViolation?: (violationId: string | null) => void;
   onSelectIssue: (issue: WorkspaceIssue) => void;
   onIssueCreated?: (issue: WorkspaceIssue) => void;
   onNotify?: (msg: string) => void;
@@ -47,9 +45,7 @@ export function StructuredDocumentCanvas({
   actorRole = 'mentor',
   issues,
   issueAnchor,
-  activeViolationId = null,
   showAnnotationHint = false,
-  onSelectViolation,
   onSelectIssue,
   onIssueCreated,
   onNotify,
@@ -57,22 +53,7 @@ export function StructuredDocumentCanvas({
   const [draftParagraph, setDraftParagraph] = useState<DocumentParagraph | null>(null);
   const paraRefs = useRef(new Map<number, HTMLDivElement>());
 
-  const canAnnotate =
-    versionDetail.analysis_status === 'completed' &&
-    versionDetail.run_id === versionDetail.current_run_id;
-
-  const violationsByPara = useMemo(() => {
-    const map = new Map<number, typeof versionDetail.violations>();
-    for (const v of versionDetail.violations) {
-      const idx = v.location?.paragraph_index;
-      if (typeof idx === 'number') {
-        const list = map.get(idx) ?? [];
-        list.push(v);
-        map.set(idx, list);
-      }
-    }
-    return map;
-  }, [versionDetail.violations]);
+  const canAnnotate = versionDetail.analysis_status === 'completed';
 
   const issuesByPara = useMemo(() => {
     const map = new Map<number, WorkspaceIssue[]>();
@@ -92,13 +73,11 @@ export function StructuredDocumentCanvas({
     const targetIdx =
       issueAnchor && issueAnchor.version_id === versionDetail.id
         ? issueAnchor.paragraph_index
-        : activeViolationId
-          ? versionDetail.violations.find((v) => v.id === activeViolationId)?.location?.paragraph_index
-          : null;
+        : null;
     if (typeof targetIdx === 'number') {
       paraRefs.current.get(targetIdx)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [issueAnchor, activeViolationId, versionDetail.id, versionDetail.violations]);
+  }, [issueAnchor, versionDetail.id]);
 
   return (
     <div className="fallback-text-canvas">
@@ -117,15 +96,10 @@ export function StructuredDocumentCanvas({
 
       <div className="fallback-para-list">
         {versionDetail.paragraphs.map((para) => {
-          const pViolations = violationsByPara.get(para.index) ?? [];
           const pIssues = issuesByPara.get(para.index) ?? [];
-          const isActiveAnchor =
+          const highlighted =
             issueAnchor?.version_id === versionDetail.id &&
             issueAnchor?.paragraph_index === para.index;
-          const isActiveViolation =
-            activeViolationId !== null &&
-            pViolations.some((v) => v.id === activeViolationId);
-          const highlighted = isActiveAnchor || isActiveViolation;
 
           return (
             <div
@@ -136,7 +110,6 @@ export function StructuredDocumentCanvas({
               }}
               className="fallback-para-row"
               data-highlighted={highlighted ? 'true' : undefined}
-              data-has-auto={pViolations.length > 0 ? 'true' : undefined}
               data-has-manual={pIssues.length > 0 ? 'true' : undefined}
             >
               <div className="fallback-para-meta mono">
@@ -150,17 +123,6 @@ export function StructuredDocumentCanvas({
               </div>
 
               <div className="fallback-para-actions">
-                {pViolations.map((v) => (
-                  <button
-                    key={v.id}
-                    type="button"
-                    className="badge-pill"
-                    data-tone={v.severity === 'error' ? 'danger' : 'warn'}
-                    onClick={() => onSelectViolation?.(v.id)}
-                  >
-                    {v.rule_name}
-                  </button>
-                ))}
                 {pIssues.map((item) => (
                   <button
                     key={item.id}
@@ -184,12 +146,11 @@ export function StructuredDocumentCanvas({
                 )}
               </div>
 
-              {draftParagraph?.index === para.index && versionDetail.run_id && (
+              {draftParagraph?.index === para.index && (
                 <InlineAnnotationBubble
                   workspaceId={workspaceId}
                   versionId={versionDetail.id}
                   versionNo={versionDetail.version_no}
-                  runId={versionDetail.run_id}
                   actorRole={actorRole}
                   target={{
                     paragraphIndex: para.index,

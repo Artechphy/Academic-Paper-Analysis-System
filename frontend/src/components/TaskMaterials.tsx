@@ -109,19 +109,19 @@ function MaterialContent({ taskId, role, groups = [] }: Props) {
         <p>提交截止　{timestamp(task.submit_deadline)}</p>
         <p>评审截止　{task.review_deadline ? timestamp(task.review_deadline) : '尚未设置'}</p>
         <p>交付格式　{task.submission_policy.formats.join(' / ').toUpperCase()} · {task.submission_policy.allow_resubmit ? '允许重交' : '不允许自主重交'}</p>
-        <p>提交时须确认未解决的问题。自动检测结果仅供参考，终评由老师完成。</p>
+        <p>提交时须确认未关闭的意见，终评由老师完成。</p>
       </header>
       {error && <div className="inline-error" role="alert">{error}</div>}
       <section>
         <h3>规范与模板</h3>
         {snapshot ? <details>
-          <summary>{snapshot.name} · v{snapshot.version} · {snapshot.rules_payload.filter((r) => r.enabled).length} 条启用规则</summary>
+          <summary>{snapshot.name} · v{snapshot.version} · 提交前清单 {snapshot.manual_checklist.length} 项</summary>
           <p className="mono">快照 {snapshot.sha256.slice(0, 12)}</p>
-          {snapshot.rules_payload.filter((r) => r.enabled).map((rule) => (
-            <details key={rule.id}><summary>{rule.name} · {rule.severity === 'error' ? '错误' : '警告'}</summary>
-              <p>{rule.description}</p><code>{JSON.stringify(rule.params)}</code></details>
-          ))}
-          {snapshot.manual_checklist.map((item) => <p key={item}>人工核对 · {item}</p>)}
+          {snapshot.manual_checklist.map((item) => <p key={item}>{item}</p>)}
+          {snapshot.agent_constraints && <>
+            <h4>给 Agent 的约束说明</h4>
+            <p className="constraints-text">{snapshot.agent_constraints}</p>
+          </>}
         </details> : <p>发布后显示冻结规范。</p>}
         {!templates.length && <p>尚未上传模板。</p>}
         {templates.map((item, index) => (

@@ -14,7 +14,6 @@ interface UseWorkspaceRealtimeOptions {
   workspaceId: string | null;
   user: Account | null;
   selectedVersionIdRef: MutableRefObject<string | null>;
-  selectedRunIdRef: MutableRefObject<string | null>;
   onSelectVersion: (id: string | null) => void;
   onWorkspaceUpdated: (updated: WorkspaceSummary) => void;
   onVersionDetailUpdated: (detail: VersionDetail) => void;
@@ -27,7 +26,6 @@ export function useWorkspaceRealtime({
   workspaceId,
   user,
   selectedVersionIdRef,
-  selectedRunIdRef,
   onSelectVersion,
   onWorkspaceUpdated,
   onVersionDetailUpdated,
@@ -81,11 +79,7 @@ export function useWorkspaceRealtime({
           if (!currentVersionId && targetVersionId) {
             onSelectVersion(targetVersionId);
           } else if (currentVersionId && (!targetVersionId || targetVersionId === currentVersionId)) {
-            const detail = await apiV2.getVersion(
-              workspaceId,
-              currentVersionId,
-              selectedRunIdRef.current,
-            );
+            const detail = await apiV2.getVersion(workspaceId, currentVersionId);
             if (!disposed) onVersionDetailUpdated(detail);
           }
         } while (workspaceQueued && !disposed);
@@ -134,7 +128,6 @@ export function useWorkspaceRealtime({
     workspaceId,
     user,
     selectedVersionIdRef,
-    selectedRunIdRef,
     onSelectVersion,
     onWorkspaceUpdated,
     onVersionDetailUpdated,

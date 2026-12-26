@@ -4,6 +4,7 @@ import { ApiError, apiV2 } from './api/v2';
 import { AppDialogs } from './components/AppDialogs';
 import { AppSidebar } from './components/AppSidebar';
 import { AppTopbar } from './components/AppTopbar';
+import { FormatBatchView } from './components/FormatCheck';
 import { LoginView } from './components/LoginView';
 import { ReviewQueueView } from './components/ReviewQueueView';
 import { RoleTodoHomeView } from './components/RoleTodoHomeView';
@@ -19,6 +20,7 @@ import { useRoleSession } from './hooks/useRoleSession';
 import { useWorkspaceData } from './hooks/useWorkspaceData';
 import { useWorkspaceRealtime } from './hooks/useWorkspaceRealtime';
 import type {
+  VersionUpload,
   Account,
   IssueAnchor,
   PaperTask,
@@ -53,7 +55,7 @@ export default function App() {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [submitOpen, setSubmitOpen] = useState(false);
   const [specDiffOpen, setSpecDiffOpen] = useState(false);
-  const [docxAssistantOpen, setDocxAssistantOpen] = useState(false);
+  const [publishTask, setPublishTask] = useState<PaperTask | null>(null);
   const [upgradeTask, setUpgradeTask] = useState<PaperTask | null>(null);
   const [manageTask, setManageTask] = useState<PaperTask | null>(null);
   const [blindRoundsTask, setBlindRoundsTask] = useState<PaperTask | null>(null);
@@ -90,7 +92,6 @@ export default function App() {
     workspaceId: ws.activeWorkspaceId,
     user,
     selectedVersionIdRef: ws.selectedVersionIdRef,
-    selectedRunIdRef: ws.selectedRunIdRef,
     onSelectVersion: ws.selectVersion,
     onWorkspaceUpdated: handleWorkspaceUpdated,
     onVersionDetailUpdated: ws.setVersionDetail,
@@ -107,10 +108,9 @@ export default function App() {
   function draftAt(index: number | null) {
     ws.setDraftIndex(index);
     setInspectorCollapsed(false);
-    ws.setActiveViolationId(null);
     ws.setIssueAnchor(
-      index !== null && ws.versionDetail?.run_id
-        ? { version_id: ws.versionDetail.id, run_id: ws.versionDetail.run_id, paragraph_index: index }
+      index !== null && ws.versionDetail
+        ? { version_id: ws.versionDetail.id, paragraph_index: index }
         : null,
     );
   }
@@ -118,18 +118,13 @@ export default function App() {
   function locateIssue(anchor: IssueAnchor, issueId?: string) {
     if (anchor.version_id !== ws.selectedVersionId) {
       ws.setSelectedVersionId(anchor.version_id);
-      ws.setSelectedRunId(anchor.run_id);
-    } else if (anchor.run_id && anchor.run_id !== ws.selectedRunId) {
-      ws.setSelectedRunId(anchor.run_id);
     }
-    ws.setActiveViolationId(null);
     ws.setActiveIssueId(issueId ?? null);
     ws.setIssueAnchor({ ...anchor });
     if (window.matchMedia('(max-width: 759px)').matches) setInspectorCollapsed(true);
   }
 
   function handleSelectCanvasIssue(issue: WorkspaceIssue) {
-    ws.setActiveViolationId(null);
     ws.setActiveIssueId(issue.id);
     ws.setIssueSelectTick((n) => n + 1);
     ws.setIssueAnchor({ ...issue.anchor });
@@ -138,7 +133,6 @@ export default function App() {
 
   function handleCanvasIssueCreated(created: WorkspaceIssue) {
     ws.setWorkspaceIssues((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
-    ws.setActiveViolationId(null);
     ws.setActiveIssueId(created.id);
     ws.setIssueSelectTick((n) => n + 1);
     ws.setIssueAnchor({ ...created.anchor });
@@ -146,13 +140,12 @@ export default function App() {
     ws.setIssuesRefresh((n) => n + 1);
   }
 
-  function openWorkspace(workspaceId: string) {
+  function openWorkspace(workspaceId: string, versionId?: string) {
     const existing = session.workspaces.find((w) => w.id === workspaceId);
     if (workspaceId !== ws.activeWorkspaceId) ws.setVersionDetail(null);
     ws.setActiveWorkspaceId(workspaceId);
-    ws.setActiveViolationId(null);
     ws.setSelectedVersionId(
-      existing && existing.versions.length > 0 ? existing.versions[existing.versions.length - 1].id : null,
+      versionId ?? existing?.versions[existing.versions.length - 1]?.id ?? null,
     );
     setView('workspace-reader');
     drawerRef.current?.close();
@@ -160,7 +153,7 @@ export default function App() {
       .getWorkspace(workspaceId)
       .then((fresh) => {
         handleWorkspaceUpdated(fresh);
-        if (!existing && fresh.versions.length > 0) {
+        if (!versionId && !existing && fresh.versions.length > 0) {
           ws.setSelectedVersionId(fresh.versions[fresh.versions.length - 1].id);
         }
       })
@@ -175,7 +168,6 @@ export default function App() {
     setManageTask(null);
     setBlindRoundsTask(null);
     setSpecDiffOpen(false);
-    setDocxAssistantOpen(false);
   }
 
   async function handleClaimTask(taskId: string) {
@@ -198,18 +190,11 @@ export default function App() {
     }
   }
 
-  async function handlePublishTask(taskId: string) {
-    setBusyTaskId(taskId);
-    try {
-      const updated = await apiV2.publishTask(taskId);
-      session.setTasks((prev) => prev.map((t) => (t.id === taskId ? updated : t)));
-      session.refreshTodos();
-      notify('任务已发布并固化不可变规范快照');
-    } catch (err) {
-      notify(err instanceof ApiError ? err.message : '发布失败');
-    } finally {
-      setBusyTaskId(null);
-    }
+  function handleTaskPublished(updated: PaperTask) {
+    session.setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    setPublishTask(null);
+    session.refreshTodos();
+    notify('任务已发布，规范和约束说明已冻结');
   }
 
   function handleTodoAction(item: RoleTodoItem) {
@@ -220,42 +205,44 @@ export default function App() {
       setDashboardTaskId(item.task_id);
       return setView('secretary-dashboard');
     }
-    if (item.workspace_id) return openWorkspace(item.workspace_id);
+    if (item.kind === 'review_drafts' && item.workspace_id) {
+      setInspectorCollapsed(false);
+      return openWorkspace(item.workspace_id, String(item.meta.version_id));
+    }
+    if (item.workspace_id) {
+      openWorkspace(item.workspace_id);
+      if (item.kind === 'spec_changed') setSpecDiffOpen(true);
+      return;
+    }
     setView(user?.role === 'student' ? 'student-tasks' : user?.role === 'mentor' ? 'mentor-classes' : 'secretary-tasks');
   }
 
-  async function handleUploadVersion(file?: File, note?: string, sourceId?: string) {
-    if (!ws.activeWorkspaceId || (!sourceId && !file) || uploading) return;
-    setUploading(true);
+  async function showAcceptedVersion(accepted: { version_id: string; version_no: number }, workspaceId: string) {
+    notify(`已受理 v${accepted.version_no}，正在后台解析`);
     try {
-      const accepted = sourceId
-        ? await apiV2.reanalyzeDocx(ws.activeWorkspaceId, sourceId)
-        : await apiV2.uploadVersion(ws.activeWorkspaceId, file!, note ?? '');
-      handleWorkspaceUpdated(await apiV2.getWorkspace(ws.activeWorkspaceId));
-      ws.setActiveViolationId(null);
+      handleWorkspaceUpdated(await apiV2.getWorkspace(workspaceId));
       ws.setSelectedVersionId(accepted.version_id);
-      setUploadOpen(false);
-      notify(`已受理 v${accepted.version_no}，后台正在执行格式分析`);
-    } catch (err) {
-      notify(err instanceof ApiError ? err.message : '上传失败');
-    } finally {
-      setUploading(false);
+    } catch {
+      notify(`v${accepted.version_no} 已上传成功，页面刷新失败，请手动刷新`);
     }
   }
 
-  async function handleRejudge(vid: string) {
-    if (!ws.activeWorkspace) return;
+  /** Rejects when refused: the upload form shows the reason itself, and keeps what was typed. */
+  async function handleUploadVersion(upload: VersionUpload) {
+    if (!ws.activeWorkspaceId) return;
+    const accepted = await apiV2.uploadVersion(ws.activeWorkspaceId, upload);
+    setUploadOpen(false);
+    await showAcceptedVersion(accepted, ws.activeWorkspaceId);
+    session.refreshTodos();
+  }
+
+  async function handleReanalyze(sourceId: string) {
+    if (!ws.activeWorkspaceId || uploading) return;
     setUploading(true);
     try {
-      await apiV2.rejudgeVersion(ws.activeWorkspace.id, vid);
-      ws.setSelectedRunId(null);
-      ws.setActiveViolationId(null);
-      ws.setRunRefresh((n) => n + 1);
-      setSpecDiffOpen(false);
-      session.refreshTodos();
-      notify('已按当前规范重判，论文版本不变');
+      await showAcceptedVersion(await apiV2.reanalyzeVersion(ws.activeWorkspaceId, sourceId), ws.activeWorkspaceId);
     } catch (err) {
-      notify(err instanceof ApiError ? err.message : '重判失败');
+      notify(err instanceof ApiError ? err.message : '重新解析失败');
     } finally {
       setUploading(false);
     }
@@ -284,12 +271,11 @@ export default function App() {
       activeWorkspaceId={ws.activeWorkspaceId}
       activeWorkspace={ws.activeWorkspace}
       selectedVersionId={ws.selectedVersionId}
-      versionDetail={ws.versionDetail}
       downloadingAnnotatedVersionId={ws.downloadingAnnotatedVersionId}
       onSelectView={setView}
       onRefreshTodos={session.refreshTodos}
       onOpenWorkspace={openWorkspace}
-      onSelectVersion={(vid) => { ws.setSelectedVersionId(vid); ws.setActiveViolationId(null); }}
+      onSelectVersion={ws.setSelectedVersionId}
       onDownloadAnnotatedPdf={ws.handleDownloadAnnotatedPdf}
       onCloseDrawer={() => drawerRef.current?.close()}
     />
@@ -336,6 +322,7 @@ export default function App() {
           hasInspector={hasInspector}
           activeWorkspace={ws.activeWorkspace}
           versionDetail={ws.versionDetail}
+          openIssueCount={ws.workspaceIssues.filter((i) => i.status !== 'closed').length}
           pendingReviewsCount={session.pendingReviewsCount}
           annotatedPageMode={ws.annotatedPageMode}
           downloadingAnnotatedVersionId={ws.downloadingAnnotatedVersionId}
@@ -350,6 +337,7 @@ export default function App() {
           onOpenCreateTask={() => setCreateTaskOpen(true)}
           onOpenCloneSpec={() => setCloneSpecOpen(true)}
           onOpenReviewQueue={() => setView('mentor-review-queue')}
+          onNotify={notify}
         />
 
         <div className="doc-scroller scroller">
@@ -375,30 +363,19 @@ export default function App() {
               workspaceReviews={ws.workspaceReviews}
               onOpenSubmit={() => setSubmitOpen(true)}
               onOpenSpecDiff={() => setSpecDiffOpen(true)}
-              onOpenDocxAssistant={() => setDocxAssistantOpen(true)}
-              onExportAnnotatedPdf={() => {
-                if (ws.versionDetail) {
-                  void ws.handleDownloadAnnotatedPdf({
-                    id: ws.versionDetail.id,
-                    version_no: ws.versionDetail.version_no,
-                    file_name: ws.versionDetail.file_name,
-                    run_id: ws.versionDetail.run_id,
-                  });
-                }
-              }}
               onSelectIssue={handleSelectCanvasIssue}
               onIssueCreated={handleCanvasIssueCreated}
               onNotify={notify}
-              onSelectRun={(id) => { ws.setIssueAnchor(null); ws.setDraftIndex(null); ws.setSelectedRunId(id); ws.setActiveViolationId(null); }}
-              onRejudge={handleRejudge}
-              onSelectVersion={(vid) => { ws.setSelectedVersionId(vid); ws.setActiveViolationId(null); }}
+              onSelectVersion={ws.setSelectedVersionId}
               onOpenUpload={() => setUploadOpen(true)}
-              onReanalyze={(id) => void handleUploadVersion(undefined, undefined, id)}
+              onReanalyze={(id) => void handleReanalyze(id)}
               reanalyzing={uploading}
               activeIssueId={ws.activeIssueId}
-              activeViolationId={ws.activeViolationId}
-              onSelectViolation={(id) => { ws.setIssueAnchor(null); ws.setActiveIssueId(null); ws.setActiveViolationId(id); }}
+              onLocate={locateIssue}
             />
+          )}
+          {view === 'mentor-format-check' && (
+            <FormatBatchView tasks={session.tasks} onOpenWorkspace={openWorkspace} onNotify={notify} />
           )}
           {view === 'mentor-classes' && (
             <MentorClassesView
@@ -436,8 +413,7 @@ export default function App() {
           {view === 'secretary-tasks' && (
             <SecretaryTasksView
               tasks={session.tasks}
-              busyTaskId={busyTaskId}
-              onPublishTask={handlePublishTask}
+              onPublishTask={setPublishTask}
               onOpenDashboard={(tid) => { setDashboardTaskId(tid); setView('secretary-dashboard'); }}
               onOpenSpecUpgrade={setUpgradeTask}
               onOpenTaskManage={setManageTask}
@@ -467,30 +443,16 @@ export default function App() {
             />
           )}
           {view === 'secretary-specs' && (
-            <SecretarySpecsView
-              templates={session.templates}
-              selectedDetail={session.selectedTemplateDetail}
-              onSelectTemplate={async (tid) => {
-                try { session.setSelectedTemplateDetail(await apiV2.getSpecTemplate(tid)); }
-                catch (err) { notify(err instanceof ApiError ? err.message : '加载模板详情失败'); }
-              }}
-              onRuleSaved={(updated) => {
-                session.setSelectedTemplateDetail((prev) =>
-                  prev && { ...prev, rule_items: prev.rule_items.map((item) => (item.id === updated.id ? updated : item)) },
-                );
-                notify('规则已更新，已发布的快照保持不变');
-              }}
-              onToggleRule={session.handleToggleRule}
-            />
+            <SecretarySpecsView templates={session.templates} />
           )}
         </div>
       </main>
 
       {hasInspector && ws.activeWorkspace && (
-        <aside className="ws-inspector" aria-label="自动检测检查器">
+        <aside className="ws-inspector" aria-label="意见与讨论">
           <div className="inspector-head">
-            <span className="inspector-title"><span className="status-dot" data-tone="auto" />自动格式检测（辅助）</span>
-            <button type="button" className="icon-btn" aria-label="收起检查器" onClick={() => setInspectorCollapsed(true)}>
+            <span className="inspector-title"><span className="status-dot" data-tone="manual" />意见与讨论</span>
+            <button type="button" className="icon-btn" aria-label="收起意见栏" onClick={() => setInspectorCollapsed(true)}>
               <X size={14} strokeWidth={1.65} />
             </button>
           </div>
@@ -507,9 +469,8 @@ export default function App() {
               issueSelectTick: ws.issueSelectTick,
               onIssuesRefresh: () => ws.setIssuesRefresh((n) => n + 1),
             }}
+            onDraftsChanged={session.refreshTodos}
             versionDetail={ws.versionDetail}
-            activeViolationId={ws.activeViolationId}
-            onSelectViolation={(id) => { ws.setIssueAnchor(null); ws.setActiveIssueId(null); ws.setActiveViolationId(id); }}
           />
         </aside>
       )}
@@ -530,8 +491,6 @@ export default function App() {
         templates={session.templates}
         activeWorkspace={ws.activeWorkspace}
         selectedVersionId={ws.selectedVersionId}
-        versionDetail={ws.versionDetail}
-        uploading={uploading}
         joinOpen={joinOpen}
         onCloseJoin={() => setJoinOpen(false)}
         createClassOpen={createClassOpen}
@@ -551,8 +510,9 @@ export default function App() {
         onCloseSubmit={() => setSubmitOpen(false)}
         specDiffOpen={specDiffOpen}
         onCloseSpecDiff={() => setSpecDiffOpen(false)}
-        docxAssistantOpen={docxAssistantOpen}
-        onCloseDocxAssistant={() => setDocxAssistantOpen(false)}
+        publishTask={publishTask}
+        onClosePublishTask={() => setPublishTask(null)}
+        onTaskPublished={handleTaskPublished}
         upgradeTask={upgradeTask}
         onCloseUpgradeTask={() => setUpgradeTask(null)}
         manageTask={manageTask}
@@ -572,20 +532,9 @@ export default function App() {
           if (cid === session.selectedClassId) session.setClassMembers(await apiV2.listClassMembers(cid));
         }}
         onTaskCreated={(created) => { session.setTasks((prev) => [created, ...prev]); setView('secretary-tasks'); }}
-        onTemplateCloned={session.setSelectedTemplateDetail}
-        onUploadFileSubmit={(file, note) => handleUploadVersion(file, note)}
+        onUploadVersion={handleUploadVersion}
         onWorkspaceRefreshed={handleWorkspaceUpdated}
         onLoadWorkspaceDelivery={ws.loadWorkspaceDelivery}
-        onRejudgeNow={() => (ws.versionDetail ? handleRejudge(ws.versionDetail.id) : Promise.resolve())}
-        onImportedVersion={async (versionId, versionNo) => {
-          if (!ws.activeWorkspace) return;
-          try {
-            handleWorkspaceUpdated(await apiV2.getWorkspace(ws.activeWorkspace.id));
-            ws.setSelectedVersionId(versionId);
-            session.refreshTodos();
-            notify(`已自独立 DOCX 辅助副本导入为 v${versionNo}，原版本保持不变`);
-          } catch (err) { notify(err instanceof ApiError ? err.message : '刷新工作空间失败'); }
-        }}
       />
 
       {toast && <div className="toast-region" aria-live="polite"><div className="toast">{toast}</div></div>}

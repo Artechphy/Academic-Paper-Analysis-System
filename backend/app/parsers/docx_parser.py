@@ -10,7 +10,7 @@ from docx.opc.exceptions import PackageNotFoundError
 from docx.oxml.ns import qn
 from lxml import etree
 
-from app.engine.utils import HAN, normalize_font_name
+from app.parsers.utils import HAN, normalize_font_name
 from app.parsers.base import (
     BaseParser, CAPABILITIES, DocumentSource, ParseError, TOC_PAGE, analyze_document,
     dominant_run, read_source,
@@ -335,6 +335,23 @@ def _sections(document, styles, result):
             result.headers_footers.page_numbers.extend(
                 numbers or [PageNumberIR(section_index=index, variant=variant)]
             )
+
+
+def paragraph_elements(document):
+    """Yield (paragraph_index, w:p element) with the same numbering as the parsed paragraphs.
+
+    A table takes one index as a placeholder before its cell paragraphs and yields no element for it.
+    """
+    index = 0
+    for element in _walk(document.element.body, {qn("w:p"), qn("w:tbl")}, TRANSPARENT_WRAPPERS):
+        if element.tag == qn("w:tbl"):
+            index += 1
+            for cell_paragraph in element.iter(qn("w:p")):
+                yield index, cell_paragraph
+                index += 1
+        else:
+            yield index, element
+            index += 1
 
 
 def _body(document, styles):

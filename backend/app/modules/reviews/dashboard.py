@@ -45,7 +45,6 @@ SUBMISSION_LABELS = {
     "not_submitted": "已认领未提交",
     "submitted": "已正式提交",
 }
-AUTO_LABELS = {"pass": "通过", "fail": "未通过", "error": "解析失败"}
 REVIEW_STATUS_LABELS = {
     "not_ready": "未进入终评",
     "pending": "待终评",
@@ -70,8 +69,6 @@ EXPORT_COLUMNS = [
     ("submitted_at_str", "正式提交时间"),
     ("overdue_label", "是否逾期"),
     ("spec_version", "规范快照版本"),
-    ("auto_verdict_label", "自动检测结论"),
-    ("error_count", "未解决Error数"),
     ("manual_open", "未关闭人工Issue数"),
     ("review_status_label", "终评进度"),
     ("review_verdict_label", "终评结论"),
@@ -339,9 +336,6 @@ def _build_dashboard(
             "is_overdue": bool(sub.is_overdue) if sub else False,
             "file_name": sub.file_name if sub else None,
             "spec_version": snap.get("spec_version") if sub else None,
-            "auto_verdict": snap.get("verdict") if sub else None,
-            "auto_score": snap.get("score") if sub else None,
-            "error_count": snap.get("error_count") if sub else None,
             "manual_open": snap.get("manual_open") if sub else None,
             "review_status": rev_status,
             "review_verdict": eff_verdict,
@@ -397,9 +391,6 @@ def _build_dashboard(
                 "is_overdue": False,
                 "file_name": None,
                 "spec_version": None,
-                "auto_verdict": None,
-                "auto_score": None,
-                "error_count": None,
                 "manual_open": None,
                 "review_status": "not_ready",
                 "review_verdict": None,
@@ -472,12 +463,6 @@ def _build_dashboard(
         "submitted_count": sum(1 for r in all_rows if r["submission_status"] == "submitted"),
         "not_submitted_count": sum(1 for r in all_rows if r["submission_status"] != "submitted"),
         "overdue_count": sum(1 for r in all_rows if r["is_overdue"]),
-        "compliance": {
-            "pass": sum(1 for r in all_rows if r["auto_verdict"] == "pass"),
-            "fail": sum(1 for r in all_rows if r["auto_verdict"] == "fail"),
-            "error": sum(1 for r in all_rows if r["auto_verdict"] == "error"),
-            "unsubmitted": sum(1 for r in all_rows if r["submission_status"] != "submitted"),
-        },
         "review_progress": {
             "not_ready": sum(1 for r in all_rows if r["review_status"] == "not_ready"),
             "pending": sum(1 for r in all_rows if r["review_status"] == "pending"),
@@ -579,8 +564,6 @@ def _format_export_row(row: dict) -> dict:
         "submitted_at_str": fmt_dt(row["submitted_at"]),
         "overdue_label": "逾期" if row["is_overdue"] else ("正常" if row["submission_status"] == "submitted" else ""),
         "spec_version": row["spec_version"] or "",
-        "auto_verdict_label": AUTO_LABELS.get(row["auto_verdict"], "") if row["auto_verdict"] else "",
-        "error_count": row["error_count"] if row["error_count"] is not None else "",
         "manual_open": row["manual_open"] if row["manual_open"] is not None else "",
         "review_status_label": REVIEW_STATUS_LABELS.get(row["review_status"], row["review_status"]),
         "review_verdict_label": VERDICT_LABELS.get(row["review_verdict"], "") if row["review_verdict"] else "",

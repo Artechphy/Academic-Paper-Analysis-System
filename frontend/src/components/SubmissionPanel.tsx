@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileCheck2, Send, ShieldCheck } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
+import { AiMark, FixedNotice } from './Declarations';
+import { triggerBlobDownload } from './FormatCheck';
+import { ISSUE_STATUS_LABEL } from './IssuePanel';
 import { ModalDialog } from './ModalDialog';
+import { DiffSummaryBlock } from './SpecUpgradeDialog';
 import type { FinalReview, FormalSubmission, SubmissionPreview } from '../types/v2';
 
 const VERDICT_META: Record<string, { label: string; tone: 'ok' | 'warn' | 'danger' }> = {
@@ -9,17 +13,6 @@ const VERDICT_META: Record<string, { label: string; tone: 'ok' | 'warn' | 'dange
   revision_requested: { label: '退回修改', tone: 'warn' },
   rejected: { label: '终评不通过', tone: 'danger' },
 };
-
-function triggerBlobDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 interface FormalSubmitDialogProps {
   open: boolean;
@@ -42,13 +35,14 @@ export function FormalSubmitDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [reload, setReload] = useState(0);
   const [checkedItems, setCheckedItems] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
     if (!open || !versionId) return;
     let active = true;
     setLoading(true);
-    setError(null);
+    if (reload === 0) setError(null);
     setPreview(null);
     setCheckedItems({});
     apiV2
@@ -65,7 +59,11 @@ export function FormalSubmitDialog({
     return () => {
       active = false;
     };
-  }, [open, workspaceId, versionId]);
+  }, [open, workspaceId, versionId, reload]);
+
+  useEffect(() => {
+    if (!open) setReload(0);
+  }, [open]);
 
   async function handleConfirm() {
     if (!preview) return;
@@ -79,6 +77,8 @@ export function FormalSubmitDialog({
       const msg = err instanceof ApiError ? err.message : '正式提交失败';
       setError(msg);
       onNotify(msg);
+      // Opinions or the specification changed since this preview. Show the current state before asking again.
+      if (err instanceof ApiError && err.status === 409) setReload((n) => n + 1);
     } finally {
       setSubmitting(false);
     }
@@ -110,29 +110,30 @@ export function FormalSubmitDialog({
               <div className="prop-row">
                 <span className="prop-key">绑定规范</span>
                 <span className="prop-val">
-                  {preview.spec_name}（<span className="mono">v{preview.spec_version}</span>）
+                  {`${preview.spec_name}（v${preview.spec_version}）`}
                 </span>
               </div>
               <div className="prop-row">
-                <span className="prop-key">未解决自动错误</span>
-                <span className="prop-val mono">
-                  <span
-                    className="status-inline"
-                    data-tone={preview.error_count > 0 ? 'warn' : 'ok'}
-                  >
-                    {preview.error_count} 项 Error · {preview.warning_count} 项 Warning
-                  </span>
-                </span>
-              </div>
-              <div className="prop-row">
-                <span className="prop-key">未关闭人工 Issue</span>
+                <span className="prop-key">未关闭的意见</span>
                 <span className="prop-val mono">
                   <span
                     className="status-inline"
                     data-tone={preview.manual_open > 0 ? 'warn' : 'ok'}
                   >
-                    {preview.manual_open} 项待关闭
+                    {preview.manual_open} 项
                   </span>
+                </span>
+              </div>
+              <div className="prop-row">
+                <span className="prop-key">格式自查</span>
+                <span className="prop-val">
+                  {preview.format_check === null
+                    ? '这一版还没有检查过，仍可提交'
+                    : preview.format_check.status === 'running'
+                      ? '正在检查，仍可提交'
+                      : preview.format_check.status === 'failed'
+                        ? `没有查成：${preview.format_check.error}`
+                        : `按定稿还有 ${preview.format_check.remaining} 条问题，${preview.format_check.checked} 项里 ${preview.format_check.passed} 项没有问题`}
                 </span>
               </div>
               {preview.is_overdue && (
@@ -155,17 +156,29 @@ export function FormalSubmitDialog({
               </div>
             )}
 
-            {(preview.error_count > 0 || preview.manual_open > 0) && (
-              <div className="info-banner">
-                <span>
-                  当前任务采用软约束准入，允许携带未解决项正式提交；上述未解决计数将如实固化进正式交付快照供导师终评参考。
-                </span>
+            {preview.open_issues.length > 0 && (
+              <div className="diff-block" role="group" aria-label="未关闭的意见">
+                <div className="diff-head">仍可提交，下列未关闭的意见会随论文记录给导师</div>
+                <ul className="diff-list">
+                  {preview.open_issues.map((issue) => (
+                    <li key={issue.id}>
+                      {issue.title}（{issue.category} · {ISSUE_STATUS_LABEL[issue.status]}）
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {preview.spec_changes && (
+              <div role="group" aria-label="上传后规范的变化">
+                <p className="cell-sub">这一版上传之后规范有更新，提交后以新规范为准。</p>
+                <DiffSummaryBlock diff={preview.spec_changes} summaries={preview.spec_changes.summaries} />
               </div>
             )}
 
             <div className="info-banner">
               <span>
-                正式交付后将固化不可变原件与分析快照，后续继续上传草稿版本不会修改本次正式交付内容，并将自动进入导师终评队列。
+                正式交付后将固化不可变的原件与提交记录，后续继续上传草稿版本不会修改本次正式交付内容，并将自动进入导师终评队列。
               </span>
             </div>
 
@@ -192,6 +205,7 @@ export function FormalSubmitDialog({
               </div>
             )}
 
+            <FixedNotice />
             <div className="dialog-actions">
               <button type="button" className="btn-subtle" onClick={onClose}>
                 取消
@@ -242,7 +256,6 @@ export function SubmissionHistorySection({
 }: SubmissionHistorySectionProps) {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const publishedReviews = reviews.filter((r) => r.status === 'submitted');
-  const reviewBySubId = new Map(publishedReviews.map((r) => [r.submission_id, r]));
 
   if (submissions.length === 0 && publishedReviews.length === 0) {
     return null;
@@ -271,8 +284,10 @@ export function SubmissionHistorySection({
 
       <div className="action-list">
         {submissions.map((sub) => {
-          const rev = reviewBySubId.get(sub.id);
-          const vMeta = rev?.verdict ? VERDICT_META[rev.verdict] : null;
+          const subReviews = publishedReviews.filter((r) => r.submission_id === sub.id);
+          const { conclusion } = sub;
+          const final = conclusion?.state === 'final' && conclusion.verdict ? VERDICT_META[conclusion.verdict] : null;
+          const byRound = conclusion?.by === 'round';
           return (
             <div key={sub.id} className="submission-card">
               <div className="submission-card-head">
@@ -302,36 +317,50 @@ export function SubmissionHistorySection({
                 <span>
                   <ShieldCheck size={12} strokeWidth={1.65} /> 规范 v{sub.snapshot.spec_version}
                 </span>
-                <span className="mono">
-                  自动检测：{sub.snapshot.verdict === 'pass' ? '通过' : `${sub.snapshot.error_count} 错误`}（辅助）
-                </span>
-                <span className="mono">人工未闭：{sub.snapshot.manual_open}</span>
+                <span className="mono">提交时未关闭意见：{sub.snapshot.manual_open}</span>
                 {sub.is_overdue && sub.snapshot.grace_grant?.reason && (
                   <span>宽限说明：{sub.snapshot.grace_grant.reason}</span>
                 )}
                 <span className="mono">{new Date(sub.submitted_at).toLocaleString()}</span>
               </div>
 
-              {rev && vMeta ? (
+              {final || subReviews.length > 0 ? (
                 <div className="review-result-box">
                   <div className="review-result-head">
-                    <span className="status-inline" data-tone={vMeta.tone}>
-                      <CheckCircle2 size={13} strokeWidth={1.65} />
-                      <span>{vMeta.label}</span>
-                    </span>
-                    {rev.weighted_score !== null && (
-                      <span className="mono">终评加权分 {rev.weighted_score}</span>
-                    )}
-                    {rev.reviewer_name && <span>评审导师：{rev.reviewer_name}</span>}
-                    {rev.submitted_at && (
-                      <span className="mono">{new Date(rev.submitted_at).toLocaleString()}</span>
+                    {final ? (
+                      <>
+                        <span className="status-inline" data-tone={final.tone}>
+                          <CheckCircle2 size={13} strokeWidth={1.65} />
+                          <span>{final.label}</span>
+                        </span>
+                        {conclusion?.weighted_score != null && (
+                          <span className="mono">终评加权分 {conclusion.weighted_score}</span>
+                        )}
+                      </>
+                    ) : (
+                      <span>评委评审中，下面是已提交的意见，以最终结论为准</span>
                     )}
                   </div>
-                  <p className="review-result-comment">{rev.comment}</p>
+                  {subReviews.map((rev) => (
+                    <div key={rev.id}>
+                      <div className="review-result-head">
+                        <span>
+                          {rev.review_mode === 'mentor_default' ? '评审导师：' : ''}
+                          {rev.reviewer_name}
+                        </span>
+                        {byRound && rev.verdict && <span>{VERDICT_META[rev.verdict].label}</span>}
+                        {byRound && rev.weighted_score !== null && <span className="mono">{rev.weighted_score} 分</span>}
+                        {rev.submitted_at && (
+                          <span className="mono">{new Date(rev.submitted_at).toLocaleString()}</span>
+                        )}
+                      </div>
+                      <p className="review-result-comment">{rev.comment} <AiMark show={rev.ai_assisted} /></p>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="submission-pending-note">
-                  已固化交付快照，等待导师发布最终评审结论（自动格式检测不替代终评）。
+                  {conclusion?.state === 'reviewing' ? '已固化交付快照，评委评审中。' : '已固化交付快照，等待评审结论。'}
                 </div>
               )}
             </div>

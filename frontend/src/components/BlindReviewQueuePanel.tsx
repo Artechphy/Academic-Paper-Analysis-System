@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, CheckCircle2, Download, Save, ShieldCheck, ShieldOff } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
+import { AiDeclaration, AiMark, FixedNotice } from './Declarations';
+import { PackageButton } from './PackageButton';
 import type { BlindReviewItem, BlindReviewQueueResponse, FinalVerdict } from '../types/v2';
 
 const BLIND_STORAGE_KEY = 'paper_platform_v2_blind_assignment_id';
@@ -38,6 +40,7 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
   const [verdict, setVerdict] = useState<FinalVerdict>('approved');
   const [scores, setScores] = useState<Record<string, string>>({});
   const [comment, setComment] = useState('');
+  const [aiAssisted, setAiAssisted] = useState<boolean | null>(null);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [savingDraft, setSavingDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -107,6 +110,7 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
         }
         setScores(nextScores);
         setComment(item.review?.comment ?? '');
+        setAiAssisted(null);
         setDraftSavedAt(item.review?.updated_at ?? null);
         setDirty(false);
         hydratedId.current = item.assignment_id;
@@ -205,12 +209,17 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
       onNotify('请填写盲审终评意见');
       return;
     }
+    if (aiAssisted === null) {
+      onNotify('请声明这份评语是否使用了 AI');
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await apiV2.submitBlindReview(detail.assignment_id, {
         verdict,
         scores: finalScores,
         comment: comment.trim(),
+        ai_assisted: aiAssisted,
         excerpts: [],
       });
       setDirty(false);
@@ -333,20 +342,27 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
                   </div>
                 </div>
                 <div className="action-row-ops">
+                  <PackageButton
+                    key={detail.assignment_id}
+                    label="下载审稿包"
+                    title="脱敏原件、评审标准、约束说明和评委指引，供本地 Agent 使用"
+                    load={() => apiV2.downloadBlindPackage(detail.assignment_id)}
+                    onNotify={onNotify}
+                  />
                   <button
                     type="button"
                     className="btn-subtle"
                     onClick={async () => {
                       try {
                         const blob = await apiV2.downloadBlindOriginal(detail.assignment_id);
-                        triggerBlobDownload(blob, `${detail.blind_code}.${detail.file_ext}`);
+                        triggerBlobDownload(blob, `${detail.blind_code}.pdf`);
                       } catch (err) {
                         onNotify(err instanceof ApiError ? err.message : '脱敏原件下载失败');
                       }
                     }}
                   >
                     <Download size={13} strokeWidth={1.65} />
-                    <span>下载脱敏原件 ({detail.blind_code}.{detail.file_ext})</span>
+                    <span>下载脱敏原件 ({detail.blind_code}.pdf)</span>
                   </button>
                   {!isReadOnly && (
                     <button
@@ -364,7 +380,7 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
               <div className="info-banner" role="status">
                 <ShieldCheck size={14} strokeWidth={1.65} />
                 <span>
-                  双盲保护已生效：已隐藏学生姓名、学号、班级、原导师与原始文件名，原件 PDF 已剥离文档作者与 XMP 元数据，仅展示固化正式交付自动检测摘要。
+                  双盲保护已生效：已隐藏学生姓名、学号、班级、原导师与原始文件名，原件 PDF 已剥离文档作者与 XMP 元数据，仅展示评审所需信息。
                 </span>
               </div>
 
@@ -397,14 +413,6 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
               )}
 
               <div className="prop-sheet">
-                <div className="prop-row">
-                  <span className="prop-key">固化自动检测</span>
-                  <span className="prop-val mono">
-                    {detail.auto_verdict === 'pass' ? '自动通过（辅助）' : '存在格式项（辅助）'} ·{' '}
-                    {detail.error_count} 错误 / {detail.warning_count} 警告
-                    {detail.auto_score !== null ? ` · ${detail.auto_score} 分` : ''}
-                  </span>
-                </div>
                 <div className="prop-row">
                   <span className="prop-key">交付原件</span>
                   <span className="prop-val mono">
@@ -481,12 +489,25 @@ export function BlindReviewQueuePanel({ onNotify, onPendingCountChange }: BlindR
                 />
               </div>
 
+              {!isReadOnly && (
+                <>
+                  <AiDeclaration
+                    name="blind-review-ai"
+                    question="这份评语是否使用了 AI？"
+                    value={aiAssisted}
+                    onChange={setAiAssisted}
+                  />
+                  <FixedNotice />
+                </>
+              )}
+
               {isReadOnly ? (
                 <div className="info-banner" role="status">
                   <CheckCircle2 size={14} strokeWidth={1.65} />
                   <span>
                     本盲审终评已固化提交（{detail.review?.weighted_score ?? '-'} 分），不可修改。
                   </span>
+                  <AiMark show={detail.review?.ai_assisted} />
                 </div>
               ) : (
                 <div className="dialog-actions">

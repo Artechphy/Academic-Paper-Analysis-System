@@ -5,7 +5,7 @@ from pathlib import Path
 from uuid import UUID
 
 from app.db.models import Issue, IssueEvent, Paper, PaperVersion
-from tests.fixtures_generator import make_fjnu_docx, make_fjnu_pdf
+from tests.fixtures_generator import make_pku_docx, make_pku_pdf
 from tests.test_guidance import second_mentor
 from tests.test_s0_platform_core import (
     API, _analysis, _claim, _class, _join, _json, _publish, _task, _upload, login, s0_client, s0_db,
@@ -29,14 +29,13 @@ def _setup_workspace_with_pdf_and_docx(client, db_sessions, tmp_path):
     _publish(client, sec, task)
     workspace = _json(_claim(client, student, task), 201)
 
-    pdf_path = make_fjnu_pdf(tmp_path / "pdf_case", violation="LINE_SPACING_MIN")
+    pdf_path = make_pku_pdf(tmp_path / "pdf_case", violation="LINE_SPACING_MIN")
     pdf_bytes = pdf_path.read_bytes()
     pdf_ver = _upload(client, student, workspace, pdf_path.name, pdf_bytes)
     pdf_detail = _analysis(client, student, workspace, pdf_ver)
     assert pdf_detail["analysis_status"] == "completed"
-    pdf_issues_after_upload = _json(client.get(f"{API}/workspaces/{workspace['id']}/issues", headers=student))
 
-    docx_path = make_fjnu_docx(tmp_path / "草稿_张明.docx")
+    docx_path = make_pku_docx(tmp_path / "草稿_张明.docx")
     docx_bytes = docx_path.read_bytes()
     docx_ver = _upload(client, student, workspace, docx_path.name, docx_bytes)
     docx_detail = _analysis(client, student, workspace, docx_ver)
@@ -47,7 +46,6 @@ def _setup_workspace_with_pdf_and_docx(client, db_sessions, tmp_path):
         "pdf_ver": pdf_ver["version_id"],
         "pdf_detail": pdf_detail,
         "pdf_bytes": pdf_bytes,
-        "pdf_issues_after_upload": pdf_issues_after_upload,
         "docx_ver": docx_ver["version_id"],
         "docx_detail": docx_detail,
         "sec": sec,
@@ -191,40 +189,29 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
         assert 0.0 <= nb["y0"] < nb["y1"] <= 1.0
         assert isinstance(b["bbox"], list) and len(b["bbox"]) == 4
 
-    # 2. Automatic PDF issues expose normalized_bbox when geometry exists
-    auto_issues = [i for i in ctx["pdf_issues_after_upload"] if i["source"] == "auto"]
-    pdf_auto_with_box = [i for i in auto_issues if i["anchor"].get("normalized_bbox")]
-    assert pdf_auto_with_box, f"expected PDF auto issues to carry normalized_bbox, got {auto_issues}"
-    for item in pdf_auto_with_box:
-        nb = item["anchor"]["normalized_bbox"]
-        assert 0.0 <= nb["x0"] < nb["x1"] <= 1.0
-        assert 0.0 <= nb["y0"] < nb["y1"] <= 1.0
-
-    # 3. Backward-compatible paragraph manual issue (anchor_kind omitted)
+    # 2. Backward-compatible paragraph manual issue (anchor_kind omitted)
     first_para = pdf_detail["paragraphs"][0]
     para_issue = _json(client.post(issues_url, headers=ctx["mentor"], json={
         "version_id": ctx["pdf_ver"],
-        "run_id": pdf_detail["run_id"],
         "paragraph_index": first_para["index"],
-        "category": "逻辑",
+        "ai_assisted": False, "category": "逻辑",
         "title": "段落论证补充",
         "body": "请在首段补充研究动机",
     }), 201)
-    assert para_issue["anchor"]["anchor_kind"] == "paragraph"
+    assert para_issue["anchor"]["anchor_kind"] == "paragraph" and "run_id" not in para_issue["anchor"]
     assert para_issue["anchor"]["paragraph_index"] == first_para["index"]
     assert para_issue["anchor"]["excerpt"] == first_para["text"][:120]
 
-    # 4. pdf_bbox manual issue on figure/blank region (paragraph_index=None) with quads
+    # 3. pdf_bbox manual issue on figure/blank region (paragraph_index=None) with quads
     bbox_issue = _json(client.post(issues_url, headers=ctx["mentor"], json={
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["pdf_ver"],
-        "run_id": pdf_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.12, "y0": 0.25, "x1": 0.88, "y1": 0.42},
         "quads": [[0.12, 0.25, 0.88, 0.31], [0.12, 0.34, 0.75, 0.42]],
         "excerpt": "图 1 架构图横轴单位缺失",
         "paragraph_index": None,
-        "category": "内容",
+        "ai_assisted": False, "category": "内容",
         "title": "补全坐标轴单位",
         "body": "请在图 1 中补充横纵轴单位说明。",
     }), 201)
@@ -235,15 +222,14 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
     assert bbox_issue["anchor"]["paragraph_index"] is None
     assert bbox_issue["anchor"]["excerpt"] == "图 1 架构图横轴单位缺失"
 
-    # 5. pdf_bbox manual issue with optional paragraph_index backfill
+    # 4. pdf_bbox manual issue with optional paragraph_index backfill
     linked_issue = _json(client.post(issues_url, headers=ctx["mentor"], json={
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["pdf_ver"],
-        "run_id": pdf_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.15, "y0": 0.10, "x1": 0.85, "y1": 0.20},
         "paragraph_index": first_para["index"],
-        "category": "方法",
+        "ai_assisted": False, "category": "方法",
         "title": "划词定位方法说明",
         "body": "请核对方法假设条件。",
     }), 201)
@@ -254,31 +240,30 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
     # Verify DB persistence in issues & issue_events
     with db_sessions() as db:
         row = db.get(Issue, UUID(bbox_issue["id"]))
-        assert row is not None and row.anchor["anchor_kind"] == "pdf_bbox"
+        assert row is not None and row.anchor["anchor_kind"] == "pdf_bbox" and "run_id" not in row.anchor
         ev = db.query(IssueEvent).filter(IssueEvent.issue_id == row.id).one()
+        assert ev.run_id is None and ev.actor_id is not None
         assert ev.anchor["bbox"] == {"x0": 0.12, "y0": 0.25, "x1": 0.88, "y1": 0.42}
 
-    # 6. Student cannot create manual pdf_bbox issue -> 403
+    # 5. Student cannot create manual pdf_bbox issue -> 403
     _json(client.post(issues_url, headers=ctx["student"], json={
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["pdf_ver"],
-        "run_id": pdf_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
-        "category": "其他",
+        "ai_assisted": False, "category": "其他",
         "title": "越权创建",
         "body": "不应成功",
     }), 403)
 
-    # 7. DOCX version: accepts pdf_bbox with coord_space="docx_preview_pdf" when preview PDF is ready,
+    # 6. DOCX version: accepts pdf_bbox with coord_space="docx_preview_pdf" when preview PDF is ready,
     # otherwise rejects with 409.
     docx_bbox_resp = client.post(issues_url, headers=ctx["mentor"], json={
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["docx_ver"],
-        "run_id": docx_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
-        "category": "内容",
+        "ai_assisted": False, "category": "内容",
         "title": "DOCX 预览坐标批注",
         "body": "在预览 PDF 上框选批注",
     })
@@ -289,14 +274,13 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
     else:
         _json(docx_bbox_resp, 409)
 
-    # 8. Invalid pdf_bbox payloads -> 422
+    # 7. Invalid pdf_bbox payloads -> 422
     base_pdf_payload = {
         "anchor_kind": "pdf_bbox",
         "version_id": ctx["pdf_ver"],
-        "run_id": pdf_detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.2, "x1": 0.5, "y1": 0.4},
-        "category": "内容",
+        "ai_assisted": False, "category": "内容",
         "title": "测试校验",
         "body": "正文说明",
     }
@@ -324,7 +308,7 @@ def test_pdf_bbox_anchor_and_compat(s4_runtime, tmp_path):
 def test_docx_graceful_fallback_without_libreoffice(s4_runtime, tmp_path, monkeypatch):
     """When LibreOffice is unavailable, DOCX analysis still completes and gracefully falls back to text view."""
     from app.config import settings
-    from tests.fixtures_generator import make_fjnu_docx
+    from tests.fixtures_generator import make_pku_docx
 
     client, _, _ = s4_runtime
     monkeypatch.setattr(settings, "soffice_bin", "/nonexistent/soffice-missing")
@@ -335,7 +319,7 @@ def test_docx_graceful_fallback_without_libreoffice(s4_runtime, tmp_path, monkey
     task = _publish(client, sec, _task(client, sec))
     ws = _json(_claim(client, student, task), 201)
 
-    docx_path = make_fjnu_docx(tmp_path / "no_lo")
+    docx_path = make_pku_docx(tmp_path / "no_lo")
     up = _upload(client, student, ws, docx_path.name, docx_path.read_bytes())
     detail = _analysis(client, student, ws, up)
     assert detail["analysis_status"] == "completed"
@@ -345,10 +329,9 @@ def test_docx_graceful_fallback_without_libreoffice(s4_runtime, tmp_path, monkey
     _json(client.post(f"{API}/workspaces/{ws['id']}/questions", headers=student, json={
         "anchor_kind": "pdf_bbox",
         "version_id": up["version_id"],
-        "run_id": detail["run_id"],
         "page": 1,
         "bbox": {"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.2},
-        "category": "内容",
+        "ai_assisted": False, "category": "内容",
         "title": "无预览 PDF 时拒绝 bbox",
         "body": "应降级为段落批注",
     }), 409)

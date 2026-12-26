@@ -6,11 +6,12 @@ from fastapi import APIRouter
 from sqlalchemy import func, select
 
 from app.db.models import (
-    CheckRun, ClassGroup, FinalReview, FormalSubmission, Issue, PaperTask, PaperVersion, PaperWorkspace,
+    ClassGroup, CommentDraft, CommentImport, FinalReview, FormalSubmission, Issue, PaperTask, PaperVersion, PaperWorkspace,
     SpecSnapshot, SubmissionGraceGrant, TaskSpecUpgrade, User,
 )
 from app.modules.auth.guidance import pending_guidance
 from app.modules.auth.router import Actor, Database
+from app.modules.reviews.consensus import submission_conclusions
 from app.modules.reviews.dashboard import _build_dashboard
 from app.modules.reviews.queue import _queue_entries
 from app.modules.tasks.router import _access_context, _task_visible
@@ -40,26 +41,26 @@ def _student_todos(db, actor: User) -> dict:
     ).all()
     ws_ids = [w.id for w in workspaces]
 
-    # Batch load issues, latest versions/runs, submissions, published reviews, active grace grants, and upgrades.
+    # Batch load opinions, latest versions, submissions, published reviews, active grace grants, and upgrades.
     open_issues: dict[UUID, list[Issue]] = {wid: [] for wid in ws_ids}
     if ws_ids:
         for issue in db.scalars(
-            select(Issue).where(Issue.workspace_id.in_(ws_ids), Issue.status != "closed")
+            select(Issue).where(Issue.workspace_id.in_(ws_ids), Issue.source == "manual", Issue.status != "closed")
         ):
             open_issues[issue.workspace_id].append(issue)
 
-    latest_runs: dict[UUID, tuple[PaperVersion, CheckRun | None]] = {}
-    valid_vids = [w.latest_valid_version_id for w in workspaces if w.latest_valid_version_id]
-    if valid_vids:
-        for ver, run in db.execute(
-            select(PaperVersion, CheckRun)
-            .outerjoin(CheckRun, CheckRun.id == PaperVersion.check_run_id)
-            .where(PaperVersion.id.in_(valid_vids))
+    latest_versions: dict[UUID, PaperVersion] = {}
+    if ws_ids:
+        for version in db.scalars(
+            select(PaperVersion)
+            .where(PaperVersion.workspace_id.in_(ws_ids), PaperVersion.is_void.is_(False))
+            .order_by(PaperVersion.version_no.desc())
         ):
-            latest_runs[ver.workspace_id] = (ver, run)
+            latest_versions.setdefault(version.workspace_id, version)
 
     latest_subs: dict[UUID, FormalSubmission] = {}
     latest_revs: dict[UUID, FinalReview] = {}
+    conclusions: dict[UUID, dict] = {}
     if ws_ids:
         for sub in db.scalars(
             select(FormalSubmission)
@@ -69,10 +70,16 @@ def _student_todos(db, actor: User) -> dict:
             latest_subs.setdefault(sub.workspace_id, sub)
         sub_ids = [s.id for s in latest_subs.values()]
         if sub_ids:
+            conclusions = submission_conclusions(db, sub_ids)
+            # The review that settled the conclusion: the arbitrator's or the last reviewer's, or else the mentor's.
             for rev in db.scalars(
-                select(FinalReview).where(FinalReview.submission_id.in_(sub_ids), FinalReview.status == "submitted")
+                select(FinalReview)
+                .where(FinalReview.submission_id.in_(sub_ids), FinalReview.status == "submitted")
+                .order_by(FinalReview.submitted_at.asc(), FinalReview.id)
             ):
-                latest_revs[rev.workspace_id] = rev
+                conclusion = conclusions[rev.submission_id]
+                if conclusion["state"] == "final" and (rev.assignment_id is not None) == (conclusion["by"] == "round"):
+                    latest_revs[rev.workspace_id] = rev
 
     active_grants: dict[UUID, SubmissionGraceGrant] = {}
     for grant in db.scalars(
@@ -108,12 +115,12 @@ def _student_todos(db, actor: User) -> dict:
             continue
         if ws.status == "revision_requested":
             rev = latest_revs.get(ws.id)
-            excerpt = (rev.comment[:80] + ("…" if len(rev.comment) > 80 else "")) if rev and rev.comment else "导师已退回修改，请查看终评意见"
+            excerpt = (rev.comment[:80] + ("…" if len(rev.comment) > 80 else "")) if rev and rev.comment else "论文已退回修改，请查看终评意见"
             items.append({
                 "id": f"resubmit:{ws.id}",
                 "kind": "resubmit_revision",
                 "priority": "high",
-                "title": f"按导师退回意见修改并重新交付《{task.title}》",
+                "title": f"按退回意见修改并重新交付《{task.title}》",
                 "why": f"终评退回修改：{excerpt}",
                 "context": f"当前版本 v{ws.latest_version_no} · 提交截止 {_fmt_deadline(task.submit_deadline)}",
                 "action_label": "进入空间修改重交",
@@ -150,66 +157,57 @@ def _student_todos(db, actor: User) -> dict:
                 "meta": {"grant_id": str(grant.id), "expires_at": grant.expires_at.isoformat()},
             })
 
-    # 3. Spec upgrade requiring IR rejudge without re-upload
+    # 3. The specification changed after the newest draft was uploaded
     for ws in workspaces:
         task = task_map.get(ws.task_id) or db.get(PaperTask, ws.task_id)
         if task is None or task.status != "published" or ws.status not in {"in_progress", "revision_requested"}:
             continue
-        pair = latest_runs.get(ws.id)
-        if pair is None or task.active_spec_snapshot_id is None:
+        ver = latest_versions.get(ws.id)
+        if ver is None or task.active_spec_snapshot_id in (None, ver.spec_snapshot_id):
             continue
-        ver, run = pair
-        cur_snap = run.spec_snapshot_id if run else ver.spec_snapshot_id
-        if cur_snap != task.active_spec_snapshot_id:
-            snap = snaps.get(task.active_spec_snapshot_id)
-            upg = latest_upgrades.get(task.id)
-            items.append({
-                "id": f"rejudge:{ws.id}",
-                "kind": "rejudge_spec",
-                "priority": "high",
-                "title": f"按新规范 v{snap.version if snap else ''} 免重传重判《{task.title}》",
-                "why": f"教秘已发布规范更新：{upg.summary if upg else '规则参数已调整'}",
-                "context": f"复用 v{ver.version_no} 已有解析快照，无需重新上传原件",
-                "action_label": "查看变更并重判",
-                "completion_hint": "触发免重传重判并核对刷新后的自动问题",
-                "outcome_hint": "基于新规范更新自动纠错清单，原历史运行记录完整保留",
-                "task_id": task.id,
-                "workspace_id": ws.id,
-                "submission_id": None,
-                "issue_id": None,
-                "meta": {"version_id": str(ver.id), "version_no": ver.version_no, "new_spec_version": snap.version if snap else None},
-            })
+        snap = snaps.get(task.active_spec_snapshot_id)
+        upg = latest_upgrades.get(task.id)
+        items.append({
+            "id": f"spec:{ws.id}",
+            "kind": "spec_changed",
+            "priority": "high",
+            "title": f"《{task.title}》的规范已更新到 v{snap.version if snap else ''}",
+            "why": f"教秘的变更说明：{upg.summary if upg else '请查看新的提交前清单'}",
+            "context": f"v{ver.version_no} 是按旧规范上传的，正式提交时以新规范为准",
+            "action_label": "查看变更",
+            "completion_hint": "对照变更说明检查论文，需要修改时上传新版本",
+            "outcome_hint": "平台只告知变化，不判断论文是否符合新规范",
+            "task_id": task.id,
+            "workspace_id": ws.id,
+            "submission_id": None,
+            "issue_id": None,
+            "meta": {"version_id": str(ver.id), "version_no": ver.version_no, "new_spec_version": snap.version if snap else None},
+        })
 
-    # 4. Open auto / manual issues in active workspaces
+    # 4. Open opinions in active workspaces
     for ws in workspaces:
         task = task_map.get(ws.task_id) or db.get(PaperTask, ws.task_id)
         if task is None or task.status == "archived" or ws.status == "reviewed":
             continue
         issues = open_issues.get(ws.id, [])
-        auto_open = sum(1 for i in issues if i.source == "auto")
-        manual_open = sum(1 for i in issues if i.source == "manual" and i.status != "awaiting_review")
-        awaiting = sum(1 for i in issues if i.source == "manual" and i.status == "awaiting_review")
-        if auto_open > 0 or manual_open > 0:
-            parts = []
-            if auto_open:
-                parts.append(f"{auto_open} 项自动格式问题")
-            if manual_open:
-                parts.append(f"{manual_open} 项导师人工指导问题")
+        manual_open = sum(1 for i in issues if i.status != "awaiting_review")
+        awaiting = sum(1 for i in issues if i.status == "awaiting_review")
+        if manual_open > 0:
             items.append({
                 "id": f"issues:{ws.id}",
                 "kind": "fix_issues",
                 "priority": "high" if (task.submit_deadline - ts) <= timedelta(days=3) else "normal",
-                "title": f"处理《{task.title}》中的 {'、'.join(parts)}",
+                "title": f"处理《{task.title}》中的 {manual_open} 条未解决意见",
                 "why": f"提交截止 {_fmt_deadline(task.submit_deadline)}" + (f"（另有 {awaiting} 项待导师复核，不阻塞改稿）" if awaiting else ""),
                 "context": f"当前版本 v{ws.latest_version_no}",
                 "action_label": "打开工作空间改稿",
-                "completion_hint": "修改后上传新版本自动验证关闭，人工问题回复并申请复核",
-                "outcome_hint": "自动问题验证归零自动关闭，导师随时可复核人工问题",
+                "completion_hint": "修改后上传新版本，逐条写明已改或未改",
+                "outcome_hint": "导师复核后关闭意见",
                 "task_id": task.id,
                 "workspace_id": ws.id,
                 "submission_id": None,
                 "issue_id": None,
-                "meta": {"auto_open": auto_open, "manual_open": manual_open, "awaiting_review": awaiting},
+                "meta": {"manual_open": manual_open, "awaiting_review": awaiting},
             })
         elif ws.status == "in_progress" and ws.latest_version_no == 0 and task.status == "published":
             items.append({
@@ -218,10 +216,10 @@ def _student_todos(db, actor: User) -> dict:
                 "priority": "normal",
                 "title": f"上传《{task.title}》首版论文草稿",
                 "why": f"已认领任务但尚未上传稿件 · 截止 {_fmt_deadline(task.submit_deadline)}",
-                "context": "支持 .docx 或 .pdf 格式，系统将自动按任务规范快照检测",
+                "context": "支持 .docx 或 .pdf 格式",
                 "action_label": "进入空间上传",
-                "completion_hint": "上传首稿并完成自动格式分析",
-                "outcome_hint": "生成 v1 解析预览与自动纠错清单，导师可同步查阅指导",
+                "completion_hint": "上传首稿",
+                "outcome_hint": "生成 v1 供在线阅读，导师可以在原文上提意见",
                 "task_id": task.id,
                 "workspace_id": ws.id,
                 "submission_id": None,
@@ -234,10 +232,10 @@ def _student_todos(db, actor: User) -> dict:
                 "kind": "submit_paper",
                 "priority": "normal",
                 "title": f"正式提交《{task.title}》定稿",
-                "why": f"已有有效版本 v{ws.latest_version_no} 尚未正式交付 · 截止 {_fmt_deadline(task.submit_deadline)}",
+                "why": f"已上传 v{ws.latest_version_no}，尚未正式交付 · 截止 {_fmt_deadline(task.submit_deadline)}",
                 "context": "正式提交固化不可变快照，之后仍可保留后续草稿",
                 "action_label": "核对并正式提交",
-                "completion_hint": "确认版本与问题摘要后提交正式交付快照",
+                "completion_hint": "核对版本、规范与未解决意见后提交",
                 "outcome_hint": "交付后自动进入指导老师终评队列",
                 "task_id": task.id,
                 "workspace_id": ws.id,
@@ -274,22 +272,24 @@ def _student_todos(db, actor: User) -> dict:
             task = task_map.get(ws.task_id) or db.get(PaperTask, ws.task_id)
             if task is None:
                 continue
-            verdict_text = "终评通过" if rev.verdict == "approved" else "终评不通过"
+            conclusion = conclusions[rev.submission_id]
+            verdict_text = "终评通过" if conclusion["verdict"] == "approved" else "终评不通过"
+            by_round = conclusion["by"] == "round"
             items.append({
                 "id": f"result:{rev.id}",
                 "kind": "view_result",
                 "priority": "low",
                 "title": f"查看《{task.title}》最终评审结果（{verdict_text}）",
-                "why": f"导师已发布终评结论（加权分 {float(rev.weighted_score):g}）",
+                "why": f"{'评委' if by_round else '导师'}已给出终评结论（加权分 {conclusion['weighted_score']:g}）",
                 "context": rev.comment[:80] if rev.comment else "点击进入空间查看完整评审意见",
                 "action_label": "查看终评结论",
-                "completion_hint": "查阅评分明细与导师评语",
+                "completion_hint": "查阅评分明细与评语",
                 "outcome_hint": "历史交付快照与评语永久留档可查",
                 "task_id": task.id,
                 "workspace_id": ws.id,
                 "submission_id": rev.submission_id,
                 "issue_id": None,
-                "meta": {"verdict": rev.verdict, "weighted_score": float(rev.weighted_score) if rev.weighted_score is not None else None},
+                "meta": {"verdict": conclusion["verdict"], "weighted_score": conclusion["weighted_score"]},
             })
 
     return {
@@ -354,10 +354,10 @@ def _mentor_todos(db, actor: User) -> dict:
             "kind": "review_issue",
             "priority": "high",
             "title": f"复核 {student.display_name} 的修改申请：{issue.title}",
-            "why": "学生已上传修订稿并标记「已修改请复核」",
+            "why": "学生已说明这条意见改好了，等你复核",
             "context": f"任务《{task.title}》 · 当前版本 v{ws.latest_version_no}",
             "action_label": "查阅并确认复核",
-            "completion_hint": "核对修订后正文并确认关闭或继续回复",
+            "completion_hint": "核对修订后的正文，确认关闭，或写明原因退回待修改",
             "outcome_hint": "关闭人工问题并留存验证版本历史",
             "task_id": task.id,
             "workspace_id": ws.id,
@@ -366,7 +366,43 @@ def _mentor_todos(db, actor: User) -> dict:
             "meta": {"student_name": student.display_name, "version_no": ws.latest_version_no},
         })
 
-    # 3. Active supervised workspaces without formal submission yet (recent progress)
+    # 3. Imported drafts that this mentor has not decided on
+    draft_rows = db.execute(
+        select(PaperVersion, func.count().label("drafts"), PaperWorkspace, PaperTask, User)
+        .select_from(CommentDraft)
+        .join(CommentImport, CommentImport.id == CommentDraft.import_id)
+        .join(PaperVersion, PaperVersion.id == CommentImport.version_id)
+        .join(PaperWorkspace, PaperWorkspace.id == CommentImport.workspace_id)
+        .join(PaperTask, PaperTask.id == PaperWorkspace.task_id)
+        .join(User, User.id == PaperWorkspace.student_id)
+        .where(
+            (PaperWorkspace.mentor_id == actor.id) | (PaperWorkspace.reviewer_id == actor.id),
+            CommentImport.mentor_id == actor.id,
+            CommentDraft.review_status == "pending",
+        )
+        .group_by(PaperVersion.id, PaperWorkspace.id, PaperTask.id, User.id)
+        .order_by(func.max(CommentImport.created_at).desc(), PaperVersion.id)
+    ).all()
+    for version, drafts, ws, task, student in draft_rows:
+        items.append({
+            "id": f"review-drafts:{version.id}",
+            "kind": "review_drafts",
+            "priority": "high",
+            "title": f"审核 {drafts} 条导入的意见草稿：{student.display_name} v{version.version_no}",
+            "why": "逐条通过之前，学生看不到这些草稿",
+            "context": f"任务《{task.title}》",
+            "action_label": "逐条审核",
+            "completion_hint": "每条通过、修改后通过，或驳回",
+            "outcome_hint": "通过的意见和回复会标明 AI 辅助，学生即时可见",
+            "task_id": task.id,
+            "workspace_id": ws.id,
+            "submission_id": None,
+            "issue_id": None,
+            "meta": {"student_name": student.display_name, "version_no": version.version_no,
+                     "version_id": version.id, "draft_count": drafts},
+        })
+
+    # 4. Active supervised workspaces without formal submission yet (recent progress)
     active_ws = db.execute(
         select(PaperWorkspace, PaperTask, User)
         .join(PaperTask, PaperTask.id == PaperWorkspace.task_id)
@@ -388,7 +424,7 @@ def _mentor_todos(db, actor: User) -> dict:
             "why": "学生正在改稿中" if ws.latest_version_no > 0 else "学生已认领但尚未上传首稿",
             "context": f"任务《{task.title}》 · 截止 {_fmt_deadline(task.submit_deadline)}",
             "action_label": "进入协作空间",
-            "completion_hint": "查阅正文与自动摘要，必要时创建定位人工指导问题",
+            "completion_hint": "查阅正文，必要时在原文上提意见",
             "outcome_hint": "学生即时收到指导意见，不阻塞其继续改稿",
             "task_id": task.id,
             "workspace_id": ws.id,
@@ -407,6 +443,7 @@ def _mentor_todos(db, actor: User) -> dict:
             "pending_reviews": len(pending_items),
             "draft_reviews": draft_count,
             "awaiting_issues": len(awaiting_rows),
+            "pending_drafts": sum(row.drafts for row in draft_rows),
             "active_classes": classes_count,
         },
         "items": items,
