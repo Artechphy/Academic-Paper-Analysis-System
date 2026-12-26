@@ -8,7 +8,7 @@ import {
   type RenderTask,
 } from 'pdfjs-dist';
 import { apiV2, getStoredToken } from '../api/v2';
-import type { ParagraphAnchor, VersionDetail } from '../types/v2';
+import type { NormalizedBbox, PaperFocus, VersionDetail } from '../types/v2';
 
 GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/build/pdf.worker.min.mjs',
@@ -18,7 +18,7 @@ GlobalWorkerOptions.workerSrc = new URL(
 interface PdfReaderProps {
   workspaceId: string;
   version: VersionDetail;
-  focusAnchor: ParagraphAnchor | null;
+  focusAnchor: PaperFocus | null;
 }
 
 function PdfPageSlot({
@@ -27,6 +27,7 @@ function PdfPageSlot({
   width,
   aspectRatio,
   shouldRender,
+  mark,
   onRegisterNode,
 }: {
   pdfDoc: PDFDocumentProxy;
@@ -34,6 +35,7 @@ function PdfPageSlot({
   width: number;
   aspectRatio: number;
   shouldRender: boolean;
+  mark: NormalizedBbox | null;
   onRegisterNode: (pageNo: number, node: HTMLDivElement | null) => void;
 }) {
   const slotRef = useRef<HTMLDivElement | null>(null);
@@ -147,6 +149,17 @@ function PdfPageSlot({
         </>
       ) : (
         <div className="pdf-page-placeholder mono">P{pageNo}</div>
+      )}
+      {mark && (
+        <div
+          className="pdf-mark"
+          style={{
+            left: `${mark.x0 * 100}%`,
+            top: `${mark.y0 * 100}%`,
+            width: `${(mark.x1 - mark.x0) * 100}%`,
+            height: `${(mark.y1 - mark.y0) * 100}%`,
+          }}
+        />
       )}
       <span className="pdf-page-badge mono">P{pageNo}</span>
     </div>
@@ -296,28 +309,31 @@ export function PdfReader({ workspaceId, version, focusAnchor }: PdfReaderProps)
   }, []);
 
   const jumpToPage = useCallback(
-    (targetPage: number) => {
+    (targetPage: number, mark?: NormalizedBbox) => {
       const clamped = Math.min(Math.max(1, targetPage), Math.max(1, pageCount));
       setFocusPage(clamped);
       setVisiblePages([clamped]);
       const node = pageNodesRef.current.get(clamped);
       if (node) {
-        node.scrollIntoView({ behavior: 'auto', block: 'start' });
+        const scroller = mark ? node.closest('.doc-scroller') : null;
+        if (mark && scroller) {
+          // Put the place in the upper part of the screen, with some of the text before it.
+          const markTop = node.getBoundingClientRect().top + mark.y0 * node.clientHeight;
+          const above = scroller.getBoundingClientRect().top + scroller.clientHeight * 0.25;
+          scroller.scrollBy({ top: markTop - above, behavior: 'instant' });
+        } else {
+          node.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }
       }
     },
     [pageCount],
   );
 
-  // Read through a ref: a version refreshed in the background must not scroll the reader back.
-  const paragraphsRef = useRef(version.paragraphs);
-  paragraphsRef.current = version.paragraphs;
-
-  // Scroll to target page when focusAnchor belongs to the currently displayed version.
+  // Scroll to the place when focusAnchor belongs to the currently displayed version.
+  const focused = focusAnchor?.version_id === version.id ? focusAnchor.place : null;
   useEffect(() => {
-    if (!focusAnchor || focusAnchor.version_id !== version.id) return;
-    const page = paragraphsRef.current.find((p) => p.index === focusAnchor.paragraph_index)?.page_no;
-    if (page) jumpToPage(page);
-  }, [focusAnchor, version.id, jumpToPage]);
+    if (focused) jumpToPage(focused.page_no, focused.bbox);
+  }, [focusAnchor, focused, jumpToPage]);
 
   const mountedSet = useMemo(() => {
     if (pageCount <= 0) return new Set<number>();
@@ -423,6 +439,7 @@ export function PdfReader({ workspaceId, version, focusAnchor }: PdfReaderProps)
               width={pageWidth}
               aspectRatio={aspectRatio}
               shouldRender={mountedSet.has(pageNo)}
+              mark={focused?.page_no === pageNo ? focused.bbox : null}
               onRegisterNode={registerPageNode}
             />
           ))}

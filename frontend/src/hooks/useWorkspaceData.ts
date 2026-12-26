@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, apiV2 } from '../api/v2';
 import type {
   FormalSubmission,
-  ParagraphAnchor,
+  PaperFocus,
   SpecSnapshot,
   VersionDetail,
   WorkspaceSummary,
@@ -22,7 +22,7 @@ export function useWorkspaceData({
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
   const [activeSnapshot, setActiveSnapshot] = useState<SpecSnapshot | null>(null);
   const [selectedVersionId, selectVersion] = useState<string | null>(null);
-  const [focusAnchor, setFocusAnchor] = useState<ParagraphAnchor | null>(null);
+  const [focusAnchor, setFocusAnchor] = useState<PaperFocus | null>(null);
   const [versionDetail, setVersionDetail] = useState<VersionDetail | null>(null);
   const [loadingVersion, setLoadingVersion] = useState(false);
   const [submissions, setSubmissions] = useState<FormalSubmission[]>([]);

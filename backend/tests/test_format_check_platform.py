@@ -21,6 +21,7 @@ from app.db.models import (
 )
 from app.modules.auth.security import hash_password, issue_token
 from app.modules.format_check import jobs, pdf as check_pdf, router as check_router, service
+from app.parsers.preview_pdf import ensure_docx_preview_pdf
 from tests.fixtures_generator import make_pku_pdf
 from tests.format_check_samples import CLEAN, changed, make
 from tests.test_agent_exchange import _migrate
@@ -237,7 +238,7 @@ def test_self_check_and_access(room, tmp_path):
     assert (final["remaining"], final["passed"], final["checked"], final["percent"]) == (2, 11, 13, 85)
     assert "13 项" in final["scope"] and "12 项" in draft["scope"]
     finding = next(item for item in final["items"] if item["check"] == "C-1")["issues"][0]
-    assert set(finding) == {"message", "evidence", "section", "paragraph_index"} and finding["section"] == "2.2 小结"
+    assert set(finding) == {"message", "evidence", "section", "paragraph_index", "place"} and finding["section"] == "2.2 小结"
     paragraphs = _json(room.c.get(url.removesuffix("/format-check"), headers=who))["paragraphs"]
     assert "[9]" in next(p["text"] for p in paragraphs if p["index"] == finding["paragraph_index"])
     assert room.c.post(room.result_url(space, picture), headers=who).status_code == 409
@@ -449,6 +450,37 @@ def test_problems_that_do_not_fit_are_still_on_the_cover(room):
     assert cover.count("（未标在页边）") == 30 - len(marked) > 0
     assert max(map(marked.count, marked)) == 8  # As many as fit beside one page.
     assert all(text in cover for text in texts)
+
+
+def _marked_text(digest, place):
+    """The words of the preview page inside the box that the page draws."""
+    with pymupdf.open(check_pdf.preview_pdf_path(digest)) as pdf:
+        page, box = pdf[place["page_no"] - 1], place["bbox"]
+        assert 0 <= box["x0"] < box["x1"] <= 1 and 0 <= box["y0"] < box["y1"] <= 1
+        size = page.rect
+        return check_pdf._normalized(page.get_text(clip=pymupdf.Rect(
+            box["x0"] * size.width - 1, box["y0"] * size.height - 1, box["x1"] * size.width + 1, box["y1"] * size.height + 1)))
+
+
+def test_the_page_marks_the_words_that_are_wrong(room, tmp_path):
+    path = tmp_path / "paper.docx"
+    path.write_bytes(BAD)
+    assert ensure_docx_preview_pdf(path, sha256(BAD).hexdigest())[0]  # Uploads make it only with MongoDB on.
+    who, space, (version,) = room.student("甲", BAD)
+    room.self_check(who, space, version)
+    items = _json(room.c.get(room.result_url(space, version), headers=who))["items"]
+    issues = {item["check"]: item["issues"][0] for item in items if item["issues"]}
+    assert issues and all(issue["place"] for issue in issues.values())
+    assert "[9]" in _marked_text(sha256(BAD).hexdigest(), issues["C-1"]["place"])
+
+
+def test_a_result_without_a_preview_has_no_places(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "render_assets_dir", tmp_path)
+    issue = {"message": "错", "evidence": ["原文"], "section": None, "paragraph_index": 1}
+    items = [{"check": "C-1", "issues": [issue]}, {"check": "C-2", "issues": []}]
+    assert check_pdf.with_places(items, tmp_path / "missing.docx", "0" * 64) == [
+        {"check": "C-1", "issues": [issue | {"place": None}]}, {"check": "C-2", "issues": []}]
+    assert "place" not in issue
 
 
 def test_a_place_that_is_not_certain_is_not_guessed():

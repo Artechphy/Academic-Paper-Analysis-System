@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { ParagraphAnchor, VersionDetail } from '../types/v2';
+import type { PaperFocus, VersionDetail } from '../types/v2';
 
 const SECTION_LABEL: Record<string, string> = {
   cover: '封面',
@@ -17,7 +17,7 @@ const SECTION_LABEL: Record<string, string> = {
 
 interface TextReaderProps {
   versionDetail: VersionDetail;
-  focusAnchor: ParagraphAnchor | null;
+  focusAnchor: PaperFocus | null;
 }
 
 /** Shown only when a Word version has no preview PDF, for example because LibreOffice is unavailable. */

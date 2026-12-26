@@ -357,11 +357,42 @@
 
 /* Format checks */
 .check-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   margin-block: 14px;
-  padding: 12px 14px;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   background: var(--surface-inspector);
+}
+.check-head { padding: 12px 14px; }
+.check-head .check-actions { margin-top: 10px; }
+.check-body { padding: 0 14px 14px; }
+
+/* The paper on the left, its check result fixed on the right. Without room for both, the result comes first. */
+.paper-page:has(> .check-panel) { max-width: 1320px; padding-inline: 28px; }
+.paper-top, .paper-body { min-width: 0; }
+.paper-body { scroll-margin-top: 16px; }
+.paper-behind { height: 0; overflow: hidden; visibility: hidden; }
+@container canvas-stage (max-width: 720px) {
+  .paper-page:has(> .check-panel) { padding-inline: 18px; }
+}
+@container canvas-stage (min-width: 700px) {
+  .paper-page:has(> .check-panel) {
+    display: grid;
+    grid-template: auto 1fr / minmax(0, 1fr) clamp(256px, 30cqi, 360px);
+    column-gap: 20px;
+  }
+  .paper-page > .check-panel {
+    grid-area: 1 / 2 / span 2;
+    align-self: start;
+    position: sticky;
+    top: 16px;
+    max-height: calc(100dvh - var(--topbar-h) - 32px);
+    margin-block: 0;
+  }
+  .paper-page > .check-panel .check-head { border-bottom: 1px solid var(--border-hairline); }
+  .paper-page > .check-panel .check-body { flex: 1; min-height: 0; overflow-y: auto; }
 }
 
 .check-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
@@ -380,13 +411,29 @@
 .check-actions [aria-pressed="true"] { border-color: var(--accent-primary); background: var(--accent-soft); color: var(--accent-text); }
 .check-note { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
 .check-total { margin: 12px 0 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
-.check-list { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.6; }
-.check-list li { min-width: 0; padding-left: 10px; border-left: 2px solid var(--status-warn); overflow-wrap: anywhere; }
-.check-list strong { font-weight: 600; color: var(--text-primary); }
-.check-list q, .check-list .cell-sub { display: block; color: var(--text-muted); quotes: none; }
-.check-link { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
-.check-detail td { padding: 0 10px 16px; background: var(--surface-inspector); }
-.check-detail td > div { width: 100%; min-width: 0; }
-.check-detail td::before { display: none; }
-.check-pdf { display: block; width: 100%; height: min(78vh, 900px); margin-top: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.check-group { margin-top: 16px; }
+.check-group h3 { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+.check-group h3 .cell-num { flex-shrink: 0; font-weight: 400; color: var(--text-muted); }
+.check-list { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+.check-list li { min-width: 0; }
+.check-issue {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border-left: 2px solid var(--status-warn);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  text-align: left;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.check-issue q, .check-issue small { display: block; color: var(--text-muted); quotes: none; }
+.check-issue small { font-size: 11.5px; }
+.check-issue[aria-current] { border-left-color: var(--accent-primary); background: var(--accent-soft); }
+@media (hover: hover) {
+  button.check-issue:hover:not([aria-current]) { background: var(--surface-hover); }
+}
+.check-link { font-size: 12.5px; color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.check-pdf { display: block; width: 100%; height: calc(100dvh - var(--topbar-h) - 32px); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
 .check-table .cell-num { white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -22,7 +22,7 @@ from app.format_check import CHECKER_VERSION
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
 from app.modules.format_check import jobs
 from app.modules.format_check.pdf import (
-    BEIJING, CheckedPaper, ReportRow, build_annotated_pdf, build_report, cached_pdf, safe_name,
+    BEIJING, CheckedPaper, ReportRow, build_annotated_pdf, build_report, cached_pdf, safe_name, with_places,
 )
 from app.modules.format_check.service import (
     INTERRUPTED, Mode, begin, check_version, create_batch, find_result, find_targets, is_running, latest_batch,
@@ -96,10 +96,12 @@ def check_own_version(workspace_id: UUID, version_id: UUID, request: Request, re
 
 @router.get("/workspaces/{workspace_id}/versions/{version_id}/format-check")
 def version_result(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database, mode: Mode = "draft"):
-    _, _, result = _checked_version(db, workspace_id, version_id, actor)
+    _, paper, result = _checked_version(db, workspace_id, version_id, actor)
     if result is None:
         raise HTTPException(404, "这个版本还没有检查过")
-    return _result_payload(result, mode)
+    payload, path, digest = _result_payload(result, mode), Path(paper.storage_path), paper.sha256
+    db.close()  # Finding the places reads two files, which needs no connection.
+    return payload | {"items": with_places(payload["items"], path, digest)}
 
 
 # Files

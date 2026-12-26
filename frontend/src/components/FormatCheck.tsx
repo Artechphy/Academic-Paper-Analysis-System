@@ -1,14 +1,14 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Download, FileCheck2, Loader2, PackageCheck } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
 import type {
   FormatCheckBatch,
   FormatCheckCounts,
+  FormatCheckIssue,
   FormatCheckMode,
   FormatCheckResult,
-  FormatCheckRow,
   PaperTask,
-  ParagraphAnchor,
+  PaperFocus,
   VersionDetail,
 } from '../types/v2';
 
@@ -72,30 +72,45 @@ const missing = (err: unknown) => {
   throw err;
 };
 
-function CheckFindings({ result, onLocate }: { result: FormatCheckResult; onLocate?: (paragraph: number) => void }) {
-  const findings = result.items.flatMap((item) => item.issues.map((issue) => ({ ...issue, check: item.check, title: item.title })));
+interface CheckFindingsProps {
+  result: FormatCheckResult;
+  canLocate: (issue: FormatCheckIssue) => boolean;
+  onLocate: (issue: FormatCheckIssue) => void;
+}
+
+/** The problems, grouped by check. Choosing one shows its place in the paper. */
+function CheckFindings({ result, canLocate, onLocate }: CheckFindingsProps) {
+  const [current, setCurrent] = useState<string | null>(null);
   return (
     <>
-      <p className="check-total">
-        剩余问题 {result.remaining} 条 · 格式正确率 {accuracy(result)}
-      </p>
-      <p className="check-note">{result.scope}</p>
-      {findings.length > 0 && (
-        <ul className="check-list">
-          {findings.map((issue, index) => (
-            <li key={index}>
-              <strong>{issue.title}</strong>：{issue.message}
-              {issue.section && `（${issue.section}）`}{' '}
-              {onLocate && issue.paragraph_index !== null && (
-                <button type="button" className="check-link" onClick={() => onLocate(issue.paragraph_index!)}>
-                  看原文位置
-                </button>
-              )}
-              {issue.evidence.map((text, i) => <q key={i}>{text}</q>)}
-            </li>
-          ))}
-        </ul>
-      )}
+      {result.items.filter((item) => item.issues.length > 0).map((item) => (
+        <section key={item.check} className="check-group">
+          <h3>{item.title}<span className="cell-num">{item.issues.length} 条</span></h3>
+          <ul className="check-list">
+            {item.issues.map((issue, index) => {
+              const id = `${item.check}-${index}`;
+              const body = (
+                <>
+                  <span>{issue.message}{issue.section && `（${issue.section}）`}</span>
+                  {issue.evidence.map((text, i) => <q key={i}>{text}</q>)}
+                </>
+              );
+              return (
+                <li key={id}>
+                  {canLocate(issue) ? (
+                    <button type="button" className="check-issue" title="在论文里定位" aria-current={current === id || undefined}
+                      onClick={() => { setCurrent(id); onLocate(issue); }}>
+                      {body}
+                    </button>
+                  ) : (
+                    <div className="check-issue">{body}<small>这条没有定位</small></div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
       <details className="check-note">
         <summary>
           没有问题 {result.passed} 项 · 没有核对 {result.not_checked.length} 项
@@ -107,29 +122,31 @@ function CheckFindings({ result, onLocate }: { result: FormatCheckResult; onLoca
   );
 }
 
-interface AnnotatedPdfProps {
-  workspaceId: string;
-  versionId: string;
-  mode: FormatCheckMode;
-  onNotify: (msg: string) => void;
-}
-
-/** The annotated PDF, shown on the page and offered for download. */
-function AnnotatedPdf({ workspaceId, versionId, mode, onNotify }: AnnotatedPdfProps) {
+/** The annotated PDF of one version: made when first asked for, then kept until the page is left. */
+function useAnnotatedPdf(workspaceId: string, versionId: string, mode: FormatCheckMode, onNotify: (msg: string) => void) {
   const [busy, setBusy] = useState(false);
+  const [shown, setShown] = useState(false);
   const [file, setFile] = useState<{ blob: Blob; filename: string; url: string } | null>(null);
   const abort = useRef<AbortController | null>(null);
 
-  useEffect(() => () => abort.current?.abort(), []);
+  useEffect(() => () => {
+    abort.current?.abort();
+    setBusy(false);
+    setShown(false);
+    setFile(null);
+  }, [workspaceId, versionId, mode]);
   useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
 
   async function show() {
+    if (file) return setShown(true);
     const controller = new AbortController();
     abort.current = controller;
     setBusy(true);
     try {
       const made = await apiV2.makeFormatCheckPdf(workspaceId, versionId, mode, controller.signal);
-      if (!controller.signal.aborted) setFile({ ...made, url: URL.createObjectURL(made.blob) });
+      if (controller.signal.aborted) return;
+      setFile({ ...made, url: URL.createObjectURL(made.blob) });
+      setShown(true);
     } catch (err) {
       if (!controller.signal.aborted) onNotify(messageOf(err, '批注版 PDF 没有生成成功，请重试'));
     } finally {
@@ -137,52 +154,45 @@ function AnnotatedPdf({ workspaceId, versionId, mode, onNotify }: AnnotatedPdfPr
     }
   }
 
-  return (
-    <>
-      <div className="check-actions" style={{ marginTop: 12 }}>
-        <button type="button" className="btn-subtle" disabled={busy} onClick={() => (file ? setFile(null) : void show())}>
-          {busy ? <Loader2 size={13} className="spin-icon" aria-hidden="true" /> : <FileCheck2 size={13} strokeWidth={1.65} />}
-          <span>{busy ? '正在生成批注版…' : file ? '收起批注版 PDF' : '看批注版 PDF'}</span>
-        </button>
-        {file && (
-          <button type="button" className="btn-subtle" onClick={() => triggerBlobDownload(file.blob, file.filename)}>
-            <Download size={13} strokeWidth={1.65} />
-            <span>下载批注版</span>
-          </button>
-        )}
-      </div>
-      {file && <iframe className="check-pdf" title="批注版 PDF" src={file.url} />}
-    </>
-  );
+  return { busy, file, shown: shown && file !== null, show, hide: () => setShown(false) };
 }
 
-interface VersionCheckPanelProps {
+interface PaperWithReportProps {
   workspaceId: string;
   version: VersionDetail;
   student: boolean;
-  onLocate: (anchor: ParagraphAnchor) => void;
+  /** Whether this version was formally submitted. A mentor's check reads such a version as final. */
+  submitted: boolean;
+  onLocate: (anchor: PaperFocus) => void;
   onNotify: (msg: string) => void;
+  onBackToBatch?: () => void;
+  children: ReactNode;
 }
 
-/** Students check a version here. A mentor only sees versions they have checked themselves. */
-export function VersionCheckPanel({ workspaceId, version, student, onLocate, onNotify }: VersionCheckPanelProps) {
-  const [mode, setMode] = useState<FormatCheckMode>('draft');
+/**
+ * The paper on the left, its check result on the right.
+ * Students check a version here. A mentor only sees versions they have checked themselves.
+ */
+export function PaperWithReport({
+  workspaceId, version, student, submitted, onLocate, onNotify, onBackToBatch, children,
+}: PaperWithReportProps) {
+  const [chosenMode, setMode] = useState<FormatCheckMode | null>(null);
+  const mode = chosenMode ?? (!student && submitted ? 'final' : 'draft');
   const [starting, setStarting] = useState(false);
+  const paperRef = useRef<HTMLDivElement | null>(null);
+  const isWord = version.file_ext === 'docx';
+  const preview = Boolean(version.preview_pdf_ready);
+  // Loaded again when the preview becomes ready, because the places are found in it.
   const load = useCallback(
-    () => apiV2.getFormatCheck(workspaceId, version.id, mode).catch(missing),
-    [workspaceId, version.id, mode],
+    async () => (isWord ? apiV2.getFormatCheck(workspaceId, version.id, mode).catch(missing) : null),
+    [workspaceId, version.id, mode, isWord, preview],
   );
   const { value: result, error, loading, setValue, reload } = usePolled(load, (r: FormatCheckResult) => r.status === 'running');
+  const pdf = useAnnotatedPdf(workspaceId, version.id, mode, onNotify);
 
-  if (version.file_ext !== 'docx') {
-    return student ? (
-      <section className="check-panel" aria-label="格式自查">
-        <div className="check-bar"><h2>格式自查</h2></div>
-        <p className="check-note">只能检查 Word 稿，这个版本是 PDF。</p>
-      </section>
-    ) : null;
-  }
-  if (!student && !result) return null;
+  useEffect(() => {
+    if (pdf.shown) paperRef.current?.scrollIntoView({ behavior: 'instant', block: 'start' });
+  }, [pdf.shown]);
 
   async function start() {
     setStarting(true);
@@ -197,58 +207,76 @@ export function VersionCheckPanel({ workspaceId, version, student, onLocate, onN
   }
 
   const running = starting || result?.status === 'running';
+  const done = result?.status === 'completed';
   return (
-    <section className="check-panel" aria-label="格式自查">
-      <div className="check-bar">
-        <h2>{student ? '格式自查' : '格式检查结果'} · v{version.version_no}</h2>
-        <div className="check-actions">
-          {(['draft', 'final'] as const).map((value) => (
-            <button key={value} type="button" className="btn-subtle" aria-pressed={mode === value} onClick={() => setMode(value)}>
-              按{MODE_LABEL[value]}
-            </button>
-          ))}
-          {student && result?.status !== 'completed' && (
-            <button type="button" className="cta-primary" disabled={running || loading} onClick={() => void start()}>
-              {running && <Loader2 size={13} className="spin-icon" aria-hidden="true" />}
-              <span>{running ? '正在检查…' : result?.status === 'failed' ? '重新检查' : '检查这一版'}</span>
-            </button>
-          )}
-        </div>
-      </div>
-      <div aria-live="polite">
-        {error && <p className="check-note" role="alert">{error}</p>}
-        {!result && !loading && !error && (
-          <p className="check-note">这一版还没有检查过。结果只有你能看到；导师检查全部学生时，会看到你最新的草稿或正式提交的版本。</p>
-        )}
-        {result?.status === 'failed' && <p className="check-note" role="alert">没有查成：{result.error}</p>}
-        {result?.status === 'completed' && (
-          <CheckFindings result={result} onLocate={(index) => onLocate({ version_id: version.id, paragraph_index: index })} />
-        )}
-      </div>
-      {result?.status === 'completed' && (
-        <AnnotatedPdf key={mode} workspaceId={workspaceId} versionId={version.id} mode={mode} onNotify={onNotify} />
+    <>
+      {!isWord && student && <p className="check-note">这个版本是 PDF，格式自查只能检查 Word 稿。</p>}
+      {isWord && (student || result) && (
+        <aside className="check-panel" aria-label={student ? '格式自查' : '格式检查结果'}>
+          <div className="check-head">
+            <div className="check-bar">
+              <h2>{student ? '格式自查' : '格式检查结果'} · v{version.version_no}</h2>
+              {onBackToBatch && <button type="button" className="check-link" onClick={onBackToBatch}>回到整批报告</button>}
+            </div>
+            <div className="check-actions">
+              {(['draft', 'final'] as const).map((value) => (
+                <button key={value} type="button" className="btn-subtle" aria-pressed={mode === value} onClick={() => setMode(value)}>
+                  按{MODE_LABEL[value]}
+                </button>
+              ))}
+              {student && !done && (
+                <button type="button" className="cta-primary" disabled={running || loading} onClick={() => void start()}>
+                  {running && <Loader2 size={13} className="spin-icon" aria-hidden="true" />}
+                  <span>{running ? '正在检查…' : result?.status === 'failed' ? '重新检查' : '检查这一版'}</span>
+                </button>
+              )}
+            </div>
+            {done && (
+              <>
+                <p className="check-total">剩余问题 {result.remaining} 条 · 格式正确率 {accuracy(result)}</p>
+                <div className="check-actions">
+                  <button type="button" className="btn-subtle" disabled={pdf.busy} onClick={() => (pdf.shown ? pdf.hide() : void pdf.show())}>
+                    {pdf.busy ? <Loader2 size={13} className="spin-icon" aria-hidden="true" /> : <FileCheck2 size={13} strokeWidth={1.65} />}
+                    <span>{pdf.busy ? '正在生成批注版…' : pdf.shown ? '换回原文' : '看批注版 PDF'}</span>
+                  </button>
+                  {pdf.file && (
+                    <button type="button" className="btn-subtle" onClick={() => triggerBlobDownload(pdf.file!.blob, pdf.file!.filename)}>
+                      <Download size={13} strokeWidth={1.65} />
+                      <span>下载</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+          <div className="check-body scroller" aria-live="polite">
+            {error && <p className="check-note" role="alert">{error}</p>}
+            {!result && !loading && !error && (
+              <p className="check-note">这一版还没有检查过。结果只有你能看到；导师检查全部学生时，会看到你最新的草稿或正式提交的版本。</p>
+            )}
+            {result?.status === 'failed' && <p className="check-note" role="alert">没有查成：{result.error}</p>}
+            {done && (
+              <>
+                <p className="check-note">{result.scope}</p>
+                <CheckFindings
+                  key={mode}
+                  result={result}
+                  canLocate={(issue) => (preview ? Boolean(issue.place) : issue.paragraph_index !== null)}
+                  onLocate={({ paragraph_index, place = null }) => {
+                    pdf.hide();
+                    onLocate({ version_id: version.id, paragraph_index, place });
+                  }}
+                />
+              </>
+            )}
+          </div>
+        </aside>
       )}
-    </section>
-  );
-}
-
-function RowDetail({ row, onOpenWorkspace, onNotify }: {
-  row: FormatCheckRow & { workspace_id: string; version_id: string; mode: FormatCheckMode };
-  onOpenWorkspace: (workspaceId: string, versionId?: string) => void;
-  onNotify: (msg: string) => void;
-}) {
-  const { workspace_id: workspaceId, version_id: versionId, mode } = row;
-  const load = useCallback(() => apiV2.getFormatCheck(workspaceId, versionId, mode), [workspaceId, versionId, mode]);
-  const { value, error } = usePolled(load, () => false);
-  if (!value) return <p className="check-note" role={error ? 'alert' : undefined}>{error ?? '正在加载…'}</p>;
-  return (
-    <div>
-      <CheckFindings result={value} />
-      <AnnotatedPdf workspaceId={workspaceId} versionId={versionId} mode={mode} onNotify={onNotify} />
-      <p className="check-note">
-        <button type="button" className="check-link" onClick={() => onOpenWorkspace(workspaceId, versionId)}>打开论文</button>
-      </p>
-    </div>
+      <div className="paper-body" ref={paperRef}>
+        {pdf.shown && <iframe className="check-pdf" title="批注版 PDF" src={`${pdf.file!.url}#navpanes=0`} />}
+        <div className={pdf.shown ? 'paper-behind' : undefined} inert={pdf.shown}>{children}</div>
+      </div>
+    </>
   );
 }
 
@@ -299,7 +327,6 @@ function BatchReport({ taskId, onOpenWorkspace, onNotify }: { taskId: string } &
   const { value: batch, error, loading, setValue, reload } = usePolled(load, (b: FormatCheckBatch) => b.running);
   const [starting, setStarting] = useState(false);
   const [packing, setPacking] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -307,7 +334,6 @@ function BatchReport({ taskId, onOpenWorkspace, onNotify }: { taskId: string } &
     setStarting(true);
     try {
       setValue(await apiV2.startFormatCheckBatch(taskId));
-      setExpanded(null);
       reload();
     } catch (err) {
       onNotify(messageOf(err, '没有开始检查，请重试'));
@@ -385,47 +411,37 @@ function BatchReport({ taskId, onOpenWorkspace, onNotify }: { taskId: string } &
               </thead>
               <tbody>
                 {rows.map((row) => {
-                  const { student, workspace_id, version_id, mode } = row;
-                  const isOpen = expanded === student.id;
+                  const { student, workspace_id, version_id } = row;
                   return (
-                    <Fragment key={student.id}>
-                      <tr>
-                        <td data-label="学生" className="cell-primary">
-                          {student.name}
-                          {student.student_no && <span className="cell-sub mono"> {student.student_no}</span>}
-                        </td>
-                        <td data-label="班级">{row.class_name}</td>
-                        <td data-label="检查的版本">
-                          {row.version_no === null ? '—' : `v${row.version_no} · ${row.submitted ? '已提交' : '草稿'}`}
-                          {row.stale && <span className="status-inline" data-tone="warn"> 已有更新</span>}
-                        </td>
-                        {row.outcome === 'checked' ? (
-                          <>
-                            <td data-label="剩余问题" className="cell-num">{row.remaining} 条</td>
-                            <td data-label="格式正确率" className="cell-num">{accuracy(row)}</td>
-                            <td data-label="没有核对" className="cell-num" title={row.not_checked.map((item) => `${item.title}：${item.reason}`).join('\n')}>
-                              {row.not_checked.length} 项
-                            </td>
-                          </>
-                        ) : (
-                          <td data-label="情况" colSpan={3}>{row.outcome === 'pending' ? '等待检查' : row.reason}</td>
-                        )}
-                        <td data-label="操作">
-                          {row.outcome === 'checked' ? (
-                            <button type="button" className="btn-subtle" aria-expanded={isOpen} onClick={() => setExpanded(isOpen ? null : student.id)}>
-                              {isOpen ? '收起' : '看问题和批注版'}
-                            </button>
-                          ) : '—'}
-                        </td>
-                      </tr>
-                      {isOpen && row.outcome === 'checked' && workspace_id && version_id && mode && (
-                        <tr className="check-detail">
-                          <td colSpan={7}>
-                            <RowDetail key={version_id} row={{ ...row, workspace_id, version_id, mode }} onOpenWorkspace={onOpenWorkspace} onNotify={onNotify} />
+                    <tr key={student.id}>
+                      <td data-label="学生" className="cell-primary">
+                        {student.name}
+                        {student.student_no && <span className="cell-sub mono"> {student.student_no}</span>}
+                      </td>
+                      <td data-label="班级">{row.class_name}</td>
+                      <td data-label="检查的版本">
+                        {row.version_no === null ? '—' : `v${row.version_no} · ${row.submitted ? '已提交' : '草稿'}`}
+                        {row.stale && <span className="status-inline" data-tone="warn"> 已有更新</span>}
+                      </td>
+                      {row.outcome === 'checked' ? (
+                        <>
+                          <td data-label="剩余问题" className="cell-num">{row.remaining} 条</td>
+                          <td data-label="格式正确率" className="cell-num">{accuracy(row)}</td>
+                          <td data-label="没有核对" className="cell-num" title={row.not_checked.map((item) => `${item.title}：${item.reason}`).join('\n')}>
+                            {row.not_checked.length} 项
                           </td>
-                        </tr>
+                        </>
+                      ) : (
+                        <td data-label="情况" colSpan={3}>{row.outcome === 'pending' ? '等待检查' : row.reason}</td>
                       )}
-                    </Fragment>
+                      <td data-label="操作">
+                        {row.outcome === 'checked' && workspace_id && version_id ? (
+                          <button type="button" className="btn-subtle" onClick={() => onOpenWorkspace(workspace_id, version_id)}>
+                            看问题和批注版
+                          </button>
+                        ) : '—'}
+                      </td>
+                    </tr>
                   );
                 })}
               </tbody>

@@ -2204,6 +2204,20 @@ flowchart TD
 
 全部学生指所带班级里的学生，不含分配给自己评审的其他学生。
 
+### 在页面上看结果
+
+学生自查和导师看单篇用同一个论文页，左边是论文，右边是检查结果。
+
+| 问题 | 做法 |
+|---|---|
+| 右侧放什么 | 剩余问题数、正确率和包含哪些检查，再按检查项分组列出问题，最后是没有问题和没有核对的项。右侧固定在屏幕上，单独滚动 |
+| 定位 | 点一条问题，左边滚到出错的那句话并框出来，右边标出正在看的是哪一条 |
+| 位置从哪来 | 与批注版 PDF 用同一套找法，每次看结果时现算，不保存。所以网页上的框与批注版的标注一致，页眉的问题也能定位 |
+| 定位不到 | 找不到或拿不准的不给点击，写明没有定位，不猜。没有排版预览、只显示文字时，定位到那一段 |
+| 批注版 PDF | 在左边替换原文显示；这时点问题，左边换回原文并定位 |
+| 导师从哪里进 | 整批报告每行的「看问题和批注版」打开这个页面，可以回到整批报告。报告表格里不再展开明细。打开后按这一行的查法显示：已提交的按定稿，草稿按中途稿 |
+| 窄屏 | 页面区域不到 700 像素宽时放不下两栏，结果排在原文上方 |
+
 ### 批注版 PDF
 
 转换和页边画法沿用现有的批注版导出，内容换成检查结果。三处要改：
@@ -2359,7 +2373,8 @@ erDiagram
     },
     "batch_row_fields": ["student", "class_name", "submitted", "version_no", "mode", "outcome", "reason", "remaining", "passed", "checked", "not_checked", "stale"],
     "result_fields": ["mode", "checker_version", "remaining", "passed", "checked", "items", "not_checked"],
-    "finding_fields": ["check", "message", "evidence", "section", "paragraph_index"],
+    "finding_fields": ["check", "message", "evidence", "section", "paragraph_index", "place"],
+    "place": "预览 PDF 的页码和框（按页面宽高的比例）；只在看一个版本的结果时给出，不确定或没有预览时为空",
     "submission_preview": "增加所选版本按定稿自查的 remaining、passed、checked，没查过为空；不进入确认码和交付快照，不影响能否提交",
     "error_semantics": {
       "401": "未认证",

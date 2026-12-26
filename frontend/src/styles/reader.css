@@ -95,6 +95,19 @@
   background: var(--surface-inspector);
 }
 
+/* The paragraph a finding points at. */
+.pdf-mark {
+  position: absolute;
+  box-sizing: content-box;
+  padding: 3px;
+  margin: -5px;
+  border: 2px solid var(--accent-primary);
+  border-radius: var(--radius-xs);
+  background: var(--track-manual-hl);
+  pointer-events: none;
+  z-index: 5;
+}
+
 .pdf-page-badge {
   position: absolute;
   right: 8px;

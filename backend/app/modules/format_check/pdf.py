@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -22,6 +23,7 @@ from app.parsers.latex_annotator import (
 from app.parsers.preview_pdf import has_preview_pdf, preview_pdf_path
 from app.schemas.annotations import AnchorLocation, MarginNote
 
+logger = logging.getLogger(__name__)
 LAYOUT_VERSION = "2"  # Change it with the layout, so that older cached files are not used.
 BEIJING = timezone(timedelta(hours=8))
 MODE_LABEL = {"draft": "中途稿", "final": "定稿"}
@@ -183,6 +185,41 @@ def locate(pdf, paragraphs: dict[int, str], findings, headers=()) -> list[tuple[
     return [search(finding) for finding in findings]
 
 
+def _word_texts(data: bytes):
+    """What `locate` needs from the Word file: the text of each paragraph, and each header with its paragraphs."""
+    paragraphs: dict[int, str] = {}
+    word = read_word(data)
+    for para in word.paras:  # A text box shares the number of the paragraph it hangs on.
+        if para.index is not None:
+            paragraphs.setdefault(para.index, para.text)
+    headers = [(header.text, {para.index for para in word.paras if para.section == header.section}) for header in word.headers]
+    return paragraphs, headers
+
+
+def with_places(items: list[dict], path: Path, digest: str) -> list[dict]:
+    """The items with the place of every issue in the preview PDF, as shares of the page. None when it is not certain.
+
+    The annotated PDF marks the same places, so the page and the file cannot disagree.
+    """
+    issues = [issue for item in items for issue in item["issues"]]
+    places = [None] * len(issues)
+    if issues and has_preview_pdf(digest):
+        try:
+            paragraphs, headers = _word_texts(path.read_bytes())
+            with pdf_lock, pymupdf.open(preview_pdf_path(digest), filetype="pdf") as pdf:
+                sizes = [page.rect for page in pdf]
+                for index, found in enumerate(locate(pdf, paragraphs, issues, headers)):
+                    if found:
+                        page, (x0, y0, x1, y1) = found
+                        width, height = sizes[page - 1].width, sizes[page - 1].height
+                        places[index] = {"page_no": page, "bbox": {
+                            "x0": x0 / width, "y0": y0 / height, "x1": x1 / width, "y1": y1 / height}}
+        except Exception:  # The result itself is still worth showing.
+            logger.exception("Could not locate the findings of %s", digest[:12])
+    placed = iter(places)
+    return [item | {"issues": [issue | {"place": next(placed)} for issue in item["issues"]]} for item in items]
+
+
 # Annotated PDF
 
 def _cut(text, limit):
@@ -255,13 +292,7 @@ def build_annotated_pdf(paper: CheckedPaper, *, lock_timeout=120.0) -> bytes:
         raise ValueError("论文原件校验失败")
     summary = summarize(paper.items, paper.mode)
     findings = _findings(summary["items"])
-    paragraphs: dict[int, str] = {}
-    word = read_word(data)
-    for para in word.paras:  # A text box shares the number of the paragraph it hangs on.
-        if para.index is not None:
-            paragraphs.setdefault(para.index, para.text)
-
-    headers = [(header.text, {para.index for para in word.paras if para.section == header.section}) for header in word.headers]
+    paragraphs, headers = _word_texts(data)
 
     with acquire_compile_lock(timeout_seconds=lock_timeout):
         ready = has_preview_pdf(paper.sha256)

@@ -191,9 +191,11 @@ export interface TaskMaterials {
 }
 
 /** A place in a version, to scroll to. */
-export interface ParagraphAnchor {
+/** Where a finding is: on a page of the preview, or only in a paragraph when there is no preview. */
+export interface PaperFocus {
   version_id: string;
-  paragraph_index: number;
+  paragraph_index: number | null;
+  place: FormatCheckPlace | null;
 }
 
 export type WorkspaceEventKind =
@@ -449,11 +451,18 @@ export interface RoleTodosResponse {
 
 export type FormatCheckMode = 'draft' | 'final';
 
+export interface FormatCheckPlace {
+  page_no: number;
+  bbox: NormalizedBbox;
+}
+
 export interface FormatCheckIssue {
   message: string;
   evidence: string[];
   section: string | null;
   paragraph_index: number | null;
+  /** Null when the place is not certain, or when there is no preview. */
+  place?: FormatCheckPlace | null;
 }
 
 export interface FormatCheckItem {

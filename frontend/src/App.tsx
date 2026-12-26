@@ -298,6 +298,7 @@ export default function App() {
               onReanalyze={(id) => void handleReanalyze(id)}
               reanalyzing={uploading}
               onLocate={ws.setFocusAnchor}
+              onBackToBatch={user.role === 'mentor' ? () => setView('mentor-format-check') : undefined}
             />
           )}
           {view === 'mentor-format-check' && (
