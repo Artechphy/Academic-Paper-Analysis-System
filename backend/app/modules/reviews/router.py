@@ -279,7 +279,7 @@ def confirm_submission(workspace_id: UUID, data: ConfirmSubmission, actor: Actor
     policy, is_overdue, grace_grant = _ensure_submittable(db, workspace, task, version, paper)
     plan = _build_preview(db, workspace, task, version, paper, policy, is_overdue=is_overdue, grace_grant=grace_grant)
     if data.confirmation != plan["confirmation"]:
-        raise HTTPException(409, "意见、规范或提交状态已变化，请重新确认后再提交")
+        raise HTTPException(409, "规范或提交状态已变化，请重新确认后再提交")
 
     _store(raw, settings.storage_dir / "formal-submissions" / paper.sha256)
 

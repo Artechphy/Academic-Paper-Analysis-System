@@ -208,7 +208,6 @@ def test_response_coverage(s4_runtime, tmp_path):
 
     at.post(422, omit=("ai_assisted",), responses=both, expected_issue_ids=codes)
     for changes in (
-        {},  # nothing said about two opinions
         {"responses": []}, {"responses": both[:1]}, {"responses": both + both[:1]}, {"responses": [both[0], both[0]]},
         {"responses": both + [_answer(closed)]}, {"responses": both + [_answer(question)]},
         {"responses": [both[0], _answer({"id": str(uuid4())})]},
@@ -217,7 +216,7 @@ def test_response_coverage(s4_runtime, tmp_path):
         {"responses": [both[0], both[1] | {"issue_id": second["id"]}]}, {"responses": "不是 JSON"},
         {"responses": {"issue_id": codes[0]}}, {"responses": both, "expected_issue_ids": ["M-无效"]},
     ):
-        at.post(422, **({"expected_issue_ids": codes} if changes else {}) | changes)
+        at.post(422, **{"expected_issue_ids": codes} | changes)
     at.post(422, responses=both)  # the page has to say what it was showing
     assert _state(sessions) == before
 
@@ -249,6 +248,18 @@ def test_response_coverage(s4_runtime, tmp_path):
     at.post(202)
     with sessions() as db:
         assert db.scalar(select(func.count(PaperVersion.id))) == 5
+
+
+def test_upload_without_a_word_about_opinions(s4_runtime, tmp_path):
+    """The pages no longer show opinions, so an old one must not keep a student from uploading or submitting."""
+    client, _, _ = s4_runtime
+    at = Space(client, tmp_path)
+    opinion = at.raise_opinion()
+    before = at.thread(opinion)
+    v2 = _analysis(client, at.student, at.space, at.post(202))
+    assert v2["version_no"] == 2 and at.thread(opinion) == before
+    kinds = {item["kind"] for item in _json(client.get(f"{API}/todos", headers=at.student))["items"]}
+    assert "submit_paper" in kinds
 
 
 def test_response_atomic_with_version(s4_runtime, s4_pg, tmp_path):
@@ -339,4 +350,4 @@ def test_ai_assisted_marks(s4_runtime, tmp_path):
     auto = [item for item in raised if item["body"].startswith("论证还需补充。") or "终评" in item["title"]]
     assert auto and auto[0]["ai_assisted"] is True
     # The next upload has to answer the opinion raised by the verdict too.
-    at.post(422)
+    at.post(422, responses=[])

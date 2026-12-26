@@ -22,7 +22,6 @@ export function useRoleSession(notify: (msg: string) => void) {
   const [tasks, setTasks] = useState<PaperTask[]>([]);
   const [templates, setTemplates] = useState<SpecTemplate[]>([]);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
-  const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
   const [todos, setTodos] = useState<RoleTodosResponse | null>(null);
   const [loadingTodos, setLoadingTodos] = useState(false);
 
@@ -41,7 +40,7 @@ export function useRoleSession(notify: (msg: string) => void) {
     const [clsList, taskList, todoData] = await Promise.all([
       apiV2.listClasses(),
       apiV2.listTasks(),
-      apiV2.getTodos().catch(() => null),
+      account.role === 'mentor' ? null : apiV2.getTodos().catch(() => null),
     ]);
     setClasses(clsList);
     setTasks(taskList);
@@ -54,13 +53,7 @@ export function useRoleSession(notify: (msg: string) => void) {
     }
 
     setWorkspaces(await apiV2.listWorkspaces());
-    if (account.role === 'mentor') {
-      if (clsList[0]) setSelectedClassId((prev) => prev ?? clsList[0].id);
-      apiV2
-        .listReviewQueue({ status: 'pending' })
-        .then((q) => setPendingReviewsCount(q.counts.pending))
-        .catch(() => {});
-    }
+    if (account.role === 'mentor' && clsList[0]) setSelectedClassId((prev) => prev ?? clsList[0].id);
   }, []);
 
   useEffect(() => {
@@ -80,7 +73,7 @@ export function useRoleSession(notify: (msg: string) => void) {
         const saved = sessionStorage.getItem(VIEW_STORAGE_KEY) as ActiveView | null;
         const allowed: Record<Account['role'], ActiveView[]> = {
           student: ['student-home', 'student-tasks'],
-          mentor: ['mentor-format-check', 'mentor-home', 'mentor-classes', 'mentor-review-queue'],
+          mentor: ['mentor-format-check', 'mentor-classes'],
           secretary: ['secretary-home', 'secretary-tasks', 'secretary-dashboard', 'secretary-specs'],
         };
         const fallback: ActiveView =
@@ -126,7 +119,6 @@ export function useRoleSession(notify: (msg: string) => void) {
     setClassMembers([]);
     setTasks([]);
     setTemplates([]);
-    setPendingReviewsCount(0);
     setTodos(null);
   }, []);
 
@@ -146,8 +138,6 @@ export function useRoleSession(notify: (msg: string) => void) {
     templates,
     workspaces,
     setWorkspaces,
-    pendingReviewsCount,
-    setPendingReviewsCount,
     todos,
     loadingTodos,
     refreshTodos,

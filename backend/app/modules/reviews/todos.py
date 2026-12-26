@@ -12,7 +12,7 @@ from app.db.models import (
 from app.modules.auth.guidance import pending_guidance
 from app.modules.auth.router import Actor, Database
 from app.modules.reviews.consensus import submission_conclusions
-from app.modules.reviews.dashboard import _build_dashboard
+from app.modules.reviews.dashboard import BEIJING, _build_dashboard
 from app.modules.reviews.queue import _queue_entries
 from app.modules.tasks.router import _access_context, _task_visible
 
@@ -26,7 +26,7 @@ def _now() -> datetime:
 def _fmt_deadline(dt: datetime | None) -> str:
     if dt is None:
         return "未设截止"
-    return dt.strftime("%Y-%m-%d %H:%M")
+    return dt.astimezone(BEIJING).strftime("%Y-%m-%d %H:%M")
 
 
 def _student_todos(db, actor: User) -> dict:
@@ -149,7 +149,7 @@ def _student_todos(db, actor: User) -> dict:
                 "context": f"当前版本 v{ws.latest_version_no} · 提交记录将标记「逾期」",
                 "action_label": "前往正式提交",
                 "completion_hint": "在宽限截止前确认版本并正式提交",
-                "outcome_hint": "提交固化后立即进入导师终评队列并同步教秘看板",
+                "outcome_hint": "提交后显示“已提交”，教秘看板同步更新",
                 "task_id": task.id,
                 "workspace_id": ws.id,
                 "submission_id": None,
@@ -209,7 +209,8 @@ def _student_todos(db, actor: User) -> dict:
                 "issue_id": None,
                 "meta": {"manual_open": manual_open, "awaiting_review": awaiting},
             })
-        elif ws.status == "in_progress" and ws.latest_version_no == 0 and task.status == "published":
+        # Not an alternative to the opinions above: the page no longer shows those (ADR-011).
+        if ws.status == "in_progress" and ws.latest_version_no == 0 and task.status == "published":
             items.append({
                 "id": f"upload:{ws.id}",
                 "kind": "upload_draft",
@@ -219,24 +220,27 @@ def _student_todos(db, actor: User) -> dict:
                 "context": "支持 .docx 或 .pdf 格式",
                 "action_label": "进入空间上传",
                 "completion_hint": "上传首稿",
-                "outcome_hint": "生成 v1 供在线阅读，导师可以在原文上提意见",
+                "outcome_hint": "生成 v1，可以在线阅读；Word 稿可以自查格式",
                 "task_id": task.id,
                 "workspace_id": ws.id,
                 "submission_id": None,
                 "issue_id": None,
                 "meta": {},
             })
-        elif ws.status == "in_progress" and ws.latest_valid_version_id is not None and task.status == "published" and ts <= task.submit_deadline:
+        # A paper returned before reviews were retired shows as submitted, so it needs a newer version to be asked for again.
+        elif (submitted := latest_subs.get(ws.id)) and submitted.version_id == ws.latest_valid_version_id:
+            continue
+        elif ws.status in {"in_progress", "revision_requested"} and ws.latest_valid_version_id is not None and task.status == "published" and ts <= task.submit_deadline:
             items.append({
                 "id": f"submit:{ws.id}",
                 "kind": "submit_paper",
                 "priority": "normal",
                 "title": f"正式提交《{task.title}》定稿",
-                "why": f"已上传 v{ws.latest_version_no}，尚未正式交付 · 截止 {_fmt_deadline(task.submit_deadline)}",
+                "why": f"已上传 v{ws.latest_version_no}，{'还没有提交这一版' if submitted else '尚未正式提交'} · 截止 {_fmt_deadline(task.submit_deadline)}",
                 "context": "正式提交固化不可变快照，之后仍可保留后续草稿",
                 "action_label": "核对并正式提交",
-                "completion_hint": "核对版本、规范与未解决意见后提交",
-                "outcome_hint": "交付后自动进入指导老师终评队列",
+                "completion_hint": "选定版本，核对规范后提交",
+                "outcome_hint": "提交后显示“已提交”，导师检查这个版本",
                 "task_id": task.id,
                 "workspace_id": ws.id,
                 "submission_id": None,
@@ -466,7 +470,7 @@ def _secretary_todos(db, actor: User) -> dict:
             "context": "仅指定班级与导师，不开放过程草稿查看权限",
             "action_label": "前往指定归属",
             "completion_hint": "在任务管理页的待分配队列中确认目标班级",
-            "outcome_hint": "确认后对应导师立即获得指导与终评权限",
+            "outcome_hint": "确认后对应导师可以查看和检查论文",
             "task_id": None,
             "workspace_id": None,
             "submission_id": None,
@@ -522,12 +526,11 @@ def _secretary_todos(db, actor: User) -> dict:
             "id": f"sec-task:{task.id}",
             "kind": "task_board",
             "priority": "high" if (is_past and s["not_submitted_count"] > 0) or near_deadline else "normal",
-            "title": f"查看《{task.title}》实时进度与终评汇总",
+            "title": f"查看《{task.title}》的认领与提交进度",
             "why": urgency,
             "context": (
                 f"认领 {s['claimed_count']}/{s['total_students']} · "
-                f"提交 {s['submitted_count']}/{s['total_students']} · "
-                f"已终评 {s['review_progress']['reviewed']}/{s['submitted_count']}"
+                f"提交 {s['submitted_count']}/{s['total_students']}"
             ),
             "action_label": "进入实时看板",
             "completion_hint": "核对缺口名单、处理宽限/升版或一键导出汇总表",

@@ -13,25 +13,10 @@ from sqlalchemy.orm import Session
 
 from app.db.models import FinalReview, FormalSubmission, ReviewAssignment, ReviewRound, User
 
-CONSENSUS_STATUS_LABELS: dict[str, str] = {
-    "not_applicable": "单评委直评",
-    "pending": "多评委评审中",
-    "agreed": "已达共识",
-    "disputed": "分歧待仲裁",
-    "arbitrated": "仲裁已定稿",
-}
-
 VERDICT_LABELS_ZH: dict[str, str] = {
     "approved": "通过",
     "revision_requested": "退回修改",
     "rejected": "不通过",
-}
-
-ROUND_MODE_LABELS_ZH: dict[str, str] = {
-    "mentor_default": "导师直评",
-    "single_blind": "单盲抽签",
-    "double_blind": "双盲抽签",
-    "arbitration": "分歧仲裁",
 }
 
 VERDICT_SEVERITY_ORDER = {"rejected": 0, "revision_requested": 1, "approved": 2}

@@ -191,13 +191,15 @@ def upload_version(workspace_id: UUID, request: Request, actor: Actor, db: Datab
         name = upload_name(file.filename)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    answers = parse_responses(responses, expected_issue_ids)
+    # A page without opinions sends neither field. The opinions then stay as they are (ADR-011).
+    silent = responses is None and expected_issue_ids is None
+    answers = None if silent else parse_responses(responses, expected_issue_ids)
     data = file.file.read(settings.s0_max_upload_bytes + 1)
     return _create_version(workspace_id, request, actor, db, data, name, note, ai_assisted, answers)
 
 
 def _create_version(workspace_id, request, actor, db, data, name, note, ai_assisted, answers=None):
-    """Store a new version. `answers` is None only when the same original is parsed again, which changes nothing."""
+    """Store a new version. `answers` is None when nothing is said about opinions, which leaves them unchanged."""
     if not data or len(data) > settings.s0_max_upload_bytes:
         raise HTTPException(422, "论文文件为空或超出大小限制")
     workspace = _workspace(db, workspace_id, actor, lock=True)

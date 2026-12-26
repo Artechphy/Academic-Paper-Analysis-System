@@ -1,6 +1,7 @@
 """S3 lifecycle tests: P3.1 spec upgrade notice, P3.2 grace/audit/mentor transfer, P3.3 todos & DOCX assistant."""
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+import re
 from uuid import UUID
 
 from docx import Document
@@ -323,6 +324,13 @@ def test_grace_grant_deadline_extension_archive_and_audit(s4_runtime):
     )
     assert sub2["is_overdue"] is False
 
+    # The page no longer asks for the review deadline, so a long extension moves it along.
+    later = new_review_dl + timedelta(days=30)
+    moved = _json(client.patch(f"/api/v2/tasks/{task['id']}", headers=sec, json={"submit_deadline": later.isoformat()}))
+    assert datetime.fromisoformat(moved["review_deadline"]) == later + timedelta(days=7)
+    _json(client.patch(f"/api/v2/tasks/{task['id']}", headers=sec, json={
+        "submit_deadline": later.isoformat(), "review_deadline": new_submit_dl.isoformat()}), 422)
+
     # Secretary archives task -> mutations blocked (409), historical reads & export still work
     archived = _json(
         client.patch(
@@ -584,6 +592,18 @@ def test_role_todos_derived_from_real_records(s4_runtime):
     assert task_card["meta"]["claimed_count"] == 1
     assert task_card["meta"]["submitted_count"] == 1
     assert task_card["meta"]["reviewed_count"] == 1
+
+    # What the pages still show never points at a retired feature (ADR-011).
+    retired = {"resubmit_revision", "fix_issues", "view_result"}
+    kept = [item for item in stu_todos_ret["items"] if item["kind"] not in retired]
+    assert kept == []  # The page shows this paper as submitted, so nothing is asked until there is a newer version.
+    v3 = _upload(client, stu1, ws1, "20220101_todo_v3.docx", _sample_docx("再改一稿。"))
+    _completed(client, stu1, _version_url(ws1, v3))
+    kept = [item for item in _json(client.get("/api/v2/todos", headers=stu1))["items"] if item["kind"] not in retired]
+    assert [item["kind"] for item in kept] == ["submit_paper"] and f"v{v3['version_no']}" in kept[0]["why"]
+    for item in stu_todos_0["items"] + kept + sec_todos["items"]:
+        texts = [item[key] for key in ("title", "why", "context", "action_label", "completion_hint", "outcome_hint")]
+        assert not re.search("终评|评审|意见|盲审|仲裁|提问", "".join(texts)), texts
 
 
 def test_version_annotated_pdf_export_multi_version(s4_runtime, tmp_path, monkeypatch):

@@ -1,5 +1,5 @@
 """Task lifecycle management (deadline extension, archiving), per-student grace grants, and audit logs."""
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
@@ -14,6 +14,7 @@ from app.modules.auth.router import Actor, Database, RequestModel, require_role
 from app.modules.tasks.router import _task_payload, get_task
 
 router = APIRouter(tags=["任务延期与宽限审计"])
+REVIEW_PERIOD = timedelta(days=7)  # The same default as for a new task.
 
 
 def _now() -> datetime:
@@ -98,6 +99,8 @@ def update_task_lifecycle(task_id: UUID, request: TaskLifecyclePatch, actor: Act
     ts = _now()
     new_submit = request.submit_deadline or task.submit_deadline
     new_review = request.review_deadline or task.review_deadline
+    if request.review_deadline is None and new_review is not None and new_review <= new_submit:
+        new_review = new_submit + REVIEW_PERIOD  # The page no longer asks for it, so it must not block an extension.
     if new_review is not None and new_review <= new_submit:
         raise HTTPException(422, "评审截止须晚于提交截止")
 

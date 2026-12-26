@@ -1,12 +1,10 @@
 import { lazy, Suspense } from 'react';
 import { AiMark } from './Declarations';
 import { VersionCheckPanel } from './FormatCheck';
-import { DraftReview } from './DraftReview';
-import { IssuePanel, type DiscussionProps } from './IssuePanel';
 import { SelfCheckList } from './SelfCheckList';
-import { StructuredDocumentCanvas } from './StructuredDocumentCanvas';
 import { SubmissionHistorySection } from './SubmissionPanel';
 import { MaterialButton } from './TaskMaterials';
+import { TextReader } from './TextReader';
 import {
   AlertTriangle,
   CalendarClock,
@@ -18,30 +16,19 @@ import {
   Upload,
 } from 'lucide-react';
 
-const PdfAnnotationCanvas = lazy(() =>
-  import('./PdfAnnotationCanvas').then((mod) => ({ default: mod.PdfAnnotationCanvas })),
-);
+const PdfReader = lazy(() => import('./PdfReader').then((mod) => ({ default: mod.PdfReader })));
 import type {
-  FinalReview,
   FormalSubmission,
-  IssueAnchor,
   PaperTask,
+  ParagraphAnchor,
   RealtimeConnectionState,
   SpecSnapshot,
   VersionDetail,
-  WorkspaceIssue,
   WorkspaceSummary,
 } from '../types/v2';
 
-const CONCLUSION_META = {
-  approved: { tone: 'ok', text: '终评通过' },
-  revision_requested: { tone: 'warn', text: '退回修改（可重新正式提交）' },
-  rejected: { tone: 'danger', text: '终评不通过' },
-} as const;
-
 interface WorkspaceReaderViewProps {
-  issueAnchor: IssueAnchor | null;
-  issues: WorkspaceIssue[];
+  focusAnchor: ParagraphAnchor | null;
   workspace: WorkspaceSummary;
   task: PaperTask | null;
   snapshot: SpecSnapshot | null;
@@ -51,18 +38,14 @@ interface WorkspaceReaderViewProps {
   realtimeState?: RealtimeConnectionState;
   canUpload: boolean;
   submissions: FormalSubmission[];
-  workspaceReviews: FinalReview[];
   onOpenSubmit: () => void;
   onOpenSpecDiff: () => void;
-  onLocate: (anchor: IssueAnchor) => void;
-  onSelectIssue: (issue: WorkspaceIssue) => void;
-  onIssueCreated: (issue: WorkspaceIssue) => void;
+  onLocate: (anchor: ParagraphAnchor) => void;
   onNotify: (msg: string) => void;
   onSelectVersion: (versionId: string) => void;
   onOpenUpload: () => void;
   onReanalyze: (versionId: string) => void;
   reanalyzing: boolean;
-  activeIssueId: string | null;
 }
 
 function formatDeadlineInfo(iso: string | null | undefined): {
@@ -108,28 +91,31 @@ export function WorkspaceReaderView({
   realtimeState = 'connecting',
   canUpload,
   submissions,
-  workspaceReviews,
   onOpenSubmit,
   onOpenSpecDiff,
   onLocate,
-  onSelectIssue,
-  onIssueCreated,
   onNotify,
   onSelectVersion,
   onOpenUpload,
   onReanalyze,
   reanalyzing,
-  activeIssueId,
-  issueAnchor,
-  issues,
+  focusAnchor,
 }: WorkspaceReaderViewProps) {
   const renderSummary = versionDetail?.render_summary ?? null;
+  // Papers reviewed or returned before those features were retired keep the rules they had.
+  const last = submissions[0];
+  const isSubmitted =
+    last?.snapshot.version_id === versionDetail?.id && last?.snapshot.spec_snapshot_id === task?.active_spec_snapshot_id;
+  const canSubmit =
+    !last ||
+    (!isSubmitted &&
+      workspace.status !== 'reviewed' &&
+      (workspace.status === 'revision_requested' || (task?.submission_policy?.allow_resubmit ?? true)));
 
   const usePdfCanvas = Boolean(
     versionDetail &&
       (versionDetail.file_ext === 'pdf' || versionDetail.preview_pdf_ready),
   );
-  const canAnnotateCanvas = versionDetail?.analysis_status === 'completed';
 
   const isProcessing =
     versionDetail?.analysis_status === 'pending' || versionDetail?.analysis_status === 'running';
@@ -196,7 +182,6 @@ export function WorkspaceReaderView({
 
         {task && (() => {
           const deadline = formatDeadlineInfo(task.submit_deadline);
-          const reviewDeadline = formatDeadlineInfo(task.review_deadline);
           const allowedFormats = (task.submission_policy?.formats ?? ['docx', 'pdf'])
             .map((fmt) => fmt.toUpperCase())
             .join(' / ');
@@ -216,9 +201,6 @@ export function WorkspaceReaderView({
                     )}
                   </div>
                 )}
-                {reviewDeadline && (
-                  <span className="task-req-meta mono">评审截止：{reviewDeadline.formatted}</span>
-                )}
               </div>
 
               <div className="task-req-detail">
@@ -228,7 +210,7 @@ export function WorkspaceReaderView({
                 </span>
                 <span className="task-req-chip mono">允许格式：{allowedFormats}</span>
                 <span className="task-req-chip">
-                  {allowResubmit ? '退回后允许重新提交' : '仅支持单次正式提交'}
+                  {allowResubmit ? '截止前可以重新提交' : '只能提交一次'}
                 </span>
                 {task.active_spec_version && (
                   <span className="task-req-chip mono">生效规范 v{task.active_spec_version}</span>
@@ -250,10 +232,9 @@ export function WorkspaceReaderView({
             </span>
             <span className="prop-val">
               {snapshot ? (
-                <>
-                  <span>{snapshot.name}</span>
-                  <span className="mono">v{snapshot.version}</span>
-                </>
+                <span>
+                  {snapshot.name} <span className="mono">v{snapshot.version}</span>
+                </span>
               ) : (
                 '已冻结任务规范'
               )}
@@ -309,44 +290,20 @@ export function WorkspaceReaderView({
           </div>
 
           <div className="prop-row">
-            <span className="prop-key">终评</span>
+            <span className="prop-key">提交</span>
             <span className="prop-val prop-val-inline">
-              {(() => {
-                const latestSub = submissions[0];
-                const conclusion = latestSub?.conclusion;
-                if (conclusion?.state === 'final' && conclusion.verdict) {
-                  const { tone, text } = CONCLUSION_META[conclusion.verdict];
-                  return (
-                    <span className="status-inline" data-tone={tone}>
-                      <span className="status-dot" data-tone={tone} />
-                      {text}
-                      {conclusion.weighted_score !== null ? ` · ${conclusion.weighted_score} 分` : ''}
-                    </span>
-                  );
-                }
-                if (latestSub) {
-                  return (
-                    <span className="status-inline" data-tone="auto">
-                      <span className="status-dot" data-tone="auto" />
-                      已正式提交（#{latestSub.sequence} · {conclusion?.state === 'reviewing' ? '评委评审中' : '待导师终评'}）
-                    </span>
-                  );
-                }
-                return (
-                  <span className="status-inline">
-                    <span className="status-dot" data-tone="muted" />
-                    草稿阶段（未正式提交）
-                  </span>
-                );
-              })()}
-              {canUpload &&
-                versionDetail &&
-                workspace.status !== 'reviewed' && (
-                  <button type="button" className="btn-subtle" onClick={onOpenSubmit}>
-                    <Send size={12} strokeWidth={1.65} />
-                    <span>{submissions.length > 0 ? '重新正式提交' : '正式提交定稿'}</span>
-                  </button>
-                )}
+              <span className="status-inline" data-tone={submissions.length > 0 ? 'ok' : undefined}>
+                <span className="status-dot" data-tone={submissions.length > 0 ? 'ok' : 'muted'} />
+                {submissions.length > 0
+                  ? `已提交 v${submissions[0].snapshot.version_no}（第 ${submissions[0].sequence} 次）`
+                  : '未提交'}
+              </span>
+              {canUpload && versionDetail && canSubmit && (
+                <button type="button" className="btn-subtle" onClick={onOpenSubmit}>
+                  <Send size={12} strokeWidth={1.65} />
+                  <span>{submissions.length > 0 ? `改为提交 v${versionDetail.version_no}` : `正式提交 v${versionDetail.version_no}`}</span>
+                </button>
+              )}
             </span>
           </div>
         </div>
@@ -355,7 +312,6 @@ export function WorkspaceReaderView({
       <SubmissionHistorySection
         workspaceId={workspace.id}
         submissions={submissions}
-        reviews={workspaceReviews}
         onNotify={onNotify}
       />
 
@@ -363,7 +319,7 @@ export function WorkspaceReaderView({
         <div className="info-banner" role="status">
           <span>
             正在解析 <strong className="mono">v{versionDetail?.version_no}</strong>
-            ，完成后页面会自动刷新，届时可以阅读和提意见。{canUpload && '不必等待解析，现在就可以正式提交。'}
+            ，完成后页面会自动刷新，届时可以在线阅读。{canUpload && '不必等待解析，现在就可以正式提交。'}
           </span>
         </div>
       )}
@@ -373,7 +329,7 @@ export function WorkspaceReaderView({
           <div>
             <div className="fault-banner-title">
               <AlertTriangle size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 5 }} />
-              这一版解析失败，无法在线阅读和提意见
+              这一版解析失败，无法在线阅读
             </div>
             <div>{versionDetail?.parse_error || '文件可能损坏或格式不受支持。'}</div>
             {canUpload && <div>可以重新解析或上传新版本。文件本身能打开时，也可以直接正式提交。</div>}
@@ -440,63 +396,16 @@ export function WorkspaceReaderView({
       ) : loadingVersion && !versionDetail ? (
         <div className="empty-state">正在加载论文…</div>
       ) : versionDetail && !isParseFailed && !isProcessing ? (
-          <section className="unified-reader-stage" aria-label="论文阅读与批注画布">
+          <section className="unified-reader-stage" aria-label="论文阅读">
             {usePdfCanvas ? (
-              <Suspense fallback={<div className="empty-state">正在加载 PDF 阅读与批注画布…</div>}>
-                <PdfAnnotationCanvas
-                  workspaceId={workspace.id}
-                  version={versionDetail}
-                  issues={issues}
-                  canAnnotate={canAnnotateCanvas}
-                  actorRole={canUpload ? 'student' : 'mentor'}
-                  activeIssueId={activeIssueId}
-                  focusAnchor={issueAnchor}
-                  onSelectIssue={onSelectIssue}
-                  onIssueCreated={onIssueCreated}
-                  onNotify={onNotify}
-                />
+              <Suspense fallback={<div className="empty-state">正在加载论文…</div>}>
+                <PdfReader workspaceId={workspace.id} version={versionDetail} focusAnchor={focusAnchor} />
               </Suspense>
             ) : (
-              <StructuredDocumentCanvas
-                workspaceId={workspace.id}
-                selectedVersionId={selectedVersionId}
-                versionDetail={versionDetail}
-                actorRole={canUpload ? 'student' : 'mentor'}
-                issues={issues}
-                issueAnchor={issueAnchor}
-                showAnnotationHint
-                onSelectIssue={onSelectIssue}
-                onIssueCreated={onIssueCreated}
-                onNotify={onNotify}
-              />
+              <TextReader versionDetail={versionDetail} focusAnchor={focusAnchor} />
             )}
           </section>
       ) : null}
-    </div>
-  );
-}
-
-interface WorkspaceInspectorProps {
-  discussion: DiscussionProps;
-  versionDetail: VersionDetail | null;
-  onDraftsChanged: () => void;
-}
-
-export function WorkspaceInspector({ versionDetail, discussion, onDraftsChanged }: WorkspaceInspectorProps) {
-  return (
-    <div className="inspector-scroll scroller">
-      {versionDetail && discussion.mentor && (
-        <DraftReview
-          workspaceId={discussion.workspace.id}
-          version={versionDetail}
-          onLocate={discussion.onLocate}
-          onApproved={() => discussion.onIssuesRefresh?.()}
-          onChanged={onDraftsChanged}
-        />
-      )}
-      {versionDetail
-        ? <IssuePanel {...discussion} version={versionDetail} />
-        : <div className="empty-state">上传论文版本后，此处显示导师批注与提问。</div>}
     </div>
   );
 }

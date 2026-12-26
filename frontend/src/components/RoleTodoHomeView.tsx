@@ -1,23 +1,26 @@
 import { ArrowRight, CheckCircle2, RefreshCw } from 'lucide-react';
-import type { RoleTodoItem, RoleTodosResponse, UserRole } from '../types/v2';
+import type { RoleTodoItem, RoleTodosResponse } from '../types/v2';
 
-const ROLE_HEADER: Record<UserRole, { eyebrow: string; title: string; subtitle: string; empty: string }> = {
+type HomeRole = 'student' | 'secretary';
+
+/** The service still reports these for papers with old opinions or reviews. The pages no longer have a place for them. */
+const RETIRED_KINDS = new Set(['resubmit_revision', 'fix_issues', 'view_result']);
+
+export function shownTodos(todos: RoleTodosResponse | null): RoleTodoItem[] {
+  return (todos?.items ?? []).filter((item) => !RETIRED_KINDS.has(item.kind));
+}
+
+const ROLE_HEADER: Record<HomeRole, { eyebrow: string; title: string; subtitle: string; empty: string }> = {
   student: {
     eyebrow: '学生待办首页',
     title: '今日待办事项',
-    subtitle: '基于当前任务、版本分析、导师反馈与截止状态实时生成，点击即可直达对应作业面。',
+    subtitle: '按当前任务、版本和截止时间实时生成，点击即可前往办理。',
     empty: '当前暂无紧急待办。可前往「任务与班级」查看适用任务或历史记录。',
-  },
-  mentor: {
-    eyebrow: '导师待办首页',
-    title: '指导与终评事项',
-    subtitle: '按真实终评队列与学生复核申请实时汇总，无需翻找多个列表即可连续处理。',
-    empty: '当前暂无待复核问题或待终评论文。可在「班级与学生进度」管理指导班级。',
   },
   secretary: {
     eyebrow: '教秘概览首页',
     title: '任务运行与待办概览',
-    subtitle: '由认领、正式交付与导师终评记录实时计算，零人工二次汇总。',
+    subtitle: '按认领和提交记录实时计算，不用人工汇总。',
     empty: '当前暂无进行中论文任务。点击右上角「新建论文任务」即可开始配置。',
   },
 };
@@ -25,11 +28,11 @@ const ROLE_HEADER: Record<UserRole, { eyebrow: string; title: string; subtitle: 
 const PRIORITY_LABEL: Record<RoleTodoItem['priority'], { text: string; tone: 'warn' | 'auto' | 'ok' }> = {
   high: { text: '优先处理', tone: 'warn' },
   normal: { text: '进行中', tone: 'auto' },
-  low: { text: '已完成回执', tone: 'ok' },
+  low: { text: '仅供查阅', tone: 'ok' },
 };
 
 interface RoleTodoHomeViewProps {
-  role: UserRole;
+  role: HomeRole;
   todos: RoleTodosResponse | null;
   loading: boolean;
   busyTaskId: string | null;
@@ -46,30 +49,22 @@ export function RoleTodoHomeView({
   onAct,
 }: RoleTodoHomeViewProps) {
   const header = ROLE_HEADER[role];
-  const items = todos?.items ?? [];
+  const items = shownTodos(todos);
   const summary = todos?.summary ?? {};
 
   const metrics: { label: string; value: number }[] =
     role === 'student'
       ? [
-          { label: '待办事项', value: summary.total_todos ?? 0 },
-          { label: '优先处理', value: summary.high_priority ?? 0 },
+          { label: '待办事项', value: items.length },
+          { label: '优先处理', value: items.filter((item) => item.priority === 'high').length },
           { label: '个人论文空间', value: summary.workspace_count ?? 0 },
           { label: '待认领新任务', value: summary.unclaimed_tasks ?? 0 },
         ]
-      : role === 'mentor'
-        ? [
-            { label: '待终评论文', value: summary.pending_reviews ?? 0 },
-            { label: '评审中草稿', value: summary.draft_reviews ?? 0 },
-            { label: '待复核问题', value: summary.awaiting_issues ?? 0 },
-            { label: '活跃指导班级', value: summary.active_classes ?? 0 },
-          ]
-        : [
-            { label: '进行中任务', value: summary.active_tasks ?? 0 },
-            { label: '待分配归属', value: summary.unassigned_guidance ?? 0 },
-            { label: '已正式交付', value: summary.total_submitted ?? 0 },
-            { label: '已完成终评', value: summary.total_reviewed ?? 0 },
-          ];
+      : [
+          { label: '进行中任务', value: summary.active_tasks ?? 0 },
+          { label: '待分配归属', value: summary.unassigned_guidance ?? 0 },
+          { label: '已提交论文', value: summary.total_submitted ?? 0 },
+        ];
 
   return (
     <div className="board-page">

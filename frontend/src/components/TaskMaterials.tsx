@@ -1,28 +1,11 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Download, Files } from 'lucide-react';
 import { apiV2, ApiError } from '../api/v2';
-import type { ClassGroup, TaskMaterial, TaskMaterials, UserRole } from '../types/v2';
+import type { TaskMaterial, TaskMaterials, UserRole } from '../types/v2';
 import { ModalDialog } from './ModalDialog';
 
 function timestamp(value: string) {
   return new Date(value).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-function AdviceImage({ taskId, id }: { taskId: string; id: string }) {
-  const [url, setUrl] = useState('');
-  useEffect(() => {
-    let disposed = false;
-    let link = '';
-    apiV2.materialFile(taskId, id).then((file) => {
-      if (!disposed) {
-        link = URL.createObjectURL(file);
-        setUrl(link);
-      }
-    }).catch(() => { if (!disposed) setUrl('error'); });
-    return () => { disposed = true; if (link) URL.revokeObjectURL(link); };
-  }, [taskId, id]);
-  if (url === 'error') return <p>配图读取失败，请刷新重试</p>;
-  return url ? <img src={url} alt="选题建议配图" /> : null;
 }
 
 function Countdown({ deadline }: { deadline: string }) {
@@ -35,9 +18,9 @@ function Countdown({ deadline }: { deadline: string }) {
   return <strong>{remaining <= 0 ? '提交已截止' : `距提交截止 ${Math.floor(remaining / 1440)} 天 ${Math.floor(remaining / 60) % 24} 小时 ${remaining % 60} 分`}</strong>;
 }
 
-type Props = { taskId: string; role: UserRole; groups?: ClassGroup[] };
+type Props = { taskId: string; role: UserRole };
 
-function MaterialContent({ taskId, role, groups = [] }: Props) {
+function MaterialContent({ taskId, role }: Props) {
   const [data, setData] = useState<TaskMaterials | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,12 +40,10 @@ function MaterialContent({ taskId, role, groups = [] }: Props) {
     event.preventDefault();
     const form = event.currentTarget;
     const payload = new FormData(form);
-    const image = payload.get('image');
-    if (image instanceof File && !image.size) payload.delete('image');
     setBusy(true);
     setError('');
     try {
-      await apiV2.publishMaterial(taskId, role === 'secretary' ? 'templates' : 'advice', payload);
+      await apiV2.publishTemplate(taskId, payload);
       form.reset();
       setReload((n) => n + 1);
     } catch (err) {
@@ -87,18 +68,7 @@ function MaterialContent({ taskId, role, groups = [] }: Props) {
 
   const refresh = <button className="btn-subtle" onClick={() => setReload((n) => n + 1)}>刷新资料</button>;
   if (!data) return error ? <div role="alert">{error} {refresh}</div> : <p>正在加载任务资料…</p>;
-  const { task, snapshot, templates, advice } = data;
-  const classes = groups.filter((c) => c.status === 'active' && (!task.target_class_ids.length || task.target_class_ids.includes(c.id)));
-  const canEdit = role === 'mentor' && task.status === 'published' && classes.length > 0;
-  const latest = advice.filter((a, index) => advice.findIndex((b) => b.class_id === a.class_id) === index);
-  const prior = advice.filter((a) => !latest.includes(a));
-  const note = (item: TaskMaterial) => (
-    <article key={item.id}>
-      <div className="action-row-meta">{item.class_name} · {item.author} · {timestamp(item.created_at)}</div>
-      <p>{item.body}</p>
-      {item.file_name && <AdviceImage taskId={taskId} id={item.id} />}
-    </article>
-  );
+  const { task, snapshot, templates } = data;
 
   return (
     <div className="task-materials">
@@ -107,9 +77,7 @@ function MaterialContent({ taskId, role, groups = [] }: Props) {
         {task.description && <p>{task.description}</p>}
         <Countdown deadline={task.submit_deadline} />
         <p>提交截止　{timestamp(task.submit_deadline)}</p>
-        <p>评审截止　{task.review_deadline ? timestamp(task.review_deadline) : '尚未设置'}</p>
-        <p>交付格式　{task.submission_policy.formats.join(' / ').toUpperCase()} · {task.submission_policy.allow_resubmit ? '允许重交' : '不允许自主重交'}</p>
-        <p>提交时须确认未关闭的意见，终评由老师完成。</p>
+        <p>交付格式　{task.submission_policy.formats.join(' / ').toUpperCase()} · {task.submission_policy.allow_resubmit ? '截止前可以重新提交' : '只能提交一次'}</p>
       </header>
       {error && <div className="inline-error" role="alert">{error}</div>}
       <section>
@@ -136,26 +104,6 @@ function MaterialContent({ taskId, role, groups = [] }: Props) {
             <button className="btn-subtle" disabled={busy}>上传模板</button>
           </form>
         )}
-      </section>
-      <section>
-        <h3>导师选题建议{prior.length > 0 && ' · 已更新'}</h3>
-        {!advice.length && <p>当前没有可查看的建议。</p>}
-        {latest.map(note)}
-        {prior.length > 0 && <details><summary>建议历史（{prior.length}）</summary>{prior.map(note)}</details>}
-        {canEdit && (
-          <form onSubmit={publish}>
-            <select name="class_id" className="form-input" aria-label="建议适用班级" required>
-              {classes.map((c) => <option value={c.id} key={c.id}>{c.name}</option>)}
-            </select>
-            <textarea name="body" aria-label="选题建议正文" className="form-input" rows={3} maxLength={5000} required placeholder="向所选班级发布选题方向和研究建议"/>
-            <label>配图（可选，PNG 或 JPEG，最多 5 MB）<input name="image" type="file" accept="image/png,image/jpeg" /></label>
-            <button className="cta-primary" disabled={busy}>发布选题建议</button>
-          </form>
-        )}
-      </section>
-      <section>
-        <h3>终评标准</h3>
-        {task.rubric_config.map((row) => <div key={row.id} className="material-actions"><span>{row.label}</span><strong>{row.weight}%</strong></div>)}
       </section>
     </div>
   );

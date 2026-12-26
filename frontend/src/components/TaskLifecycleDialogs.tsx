@@ -24,7 +24,11 @@ const GRANT_STATUS_LABEL: Record<GraceGrant['status'], string> = {
 
 function toDateInput(iso: string | null): string {
   if (!iso) return '';
-  return iso.slice(0, 10);
+  return new Date(iso).toLocaleDateString('sv-SE'); // YYYY-MM-DD in local time, the way it is saved
+}
+
+function localInput(time: number): string {
+  return new Date(time).toLocaleString('sv-SE').slice(0, 16).replace(' ', 'T');
 }
 
 interface TaskManageDialogProps {
@@ -43,7 +47,6 @@ export function TaskManageDialog({
   onNotify,
 }: TaskManageDialogProps) {
   const [submitDate, setSubmitDate] = useState('');
-  const [reviewDate, setReviewDate] = useState('');
   const [status, setStatus] = useState<'published' | 'closed' | 'completed' | 'archived'>('published');
   const [reason, setReason] = useState('');
   const [logs, setLogs] = useState<TaskAuditLog[]>([]);
@@ -53,7 +56,6 @@ export function TaskManageDialog({
   useEffect(() => {
     if (!open || !task) return;
     setSubmitDate(toDateInput(task.submit_deadline));
-    setReviewDate(toDateInput(task.review_deadline));
     setStatus(task.status === 'draft' ? 'published' : task.status);
     setReason('');
     setError(null);
@@ -71,7 +73,6 @@ export function TaskManageDialog({
     try {
       const updated = await apiV2.updateTaskLifecycle(task.id, {
         submit_deadline: submitDate ? new Date(`${submitDate}T23:59:59`).toISOString() : undefined,
-        review_deadline: reviewDate ? new Date(`${reviewDate}T23:59:59`).toISOString() : undefined,
         status,
         reason: reason.trim() || undefined,
       });
@@ -100,29 +101,16 @@ export function TaskManageDialog({
 
         {!isArchived ? (
           <form onSubmit={handleSave} className="dialog-stack">
-            <div className="form-inline-pair">
-              <div className="form-field">
-                <label htmlFor="manage-submit-date">提交截止日期</label>
-                <input
-                  id="manage-submit-date"
-                  type="date"
-                  className="form-input"
-                  value={submitDate}
-                  onChange={(e) => setSubmitDate(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="form-field">
-                <label htmlFor="manage-review-date">评审截止日期</label>
-                <input
-                  id="manage-review-date"
-                  type="date"
-                  className="form-input"
-                  value={reviewDate}
-                  onChange={(e) => setReviewDate(e.target.value)}
-                  required
-                />
-              </div>
+            <div className="form-field">
+              <label htmlFor="manage-submit-date">提交截止日期</label>
+              <input
+                id="manage-submit-date"
+                type="date"
+                className="form-input"
+                value={submitDate}
+                onChange={(e) => setSubmitDate(e.target.value)}
+                required
+              />
             </div>
 
             <div className="form-field">
@@ -163,7 +151,7 @@ export function TaskManageDialog({
           </form>
         ) : (
           <div className="info-banner">
-            <span>该任务已归档，禁止新认领、上传、提交、升版与宽限授权；全部历史交付、评审与导出仍可只读查阅。</span>
+            <span>该任务已归档，禁止新认领、上传、提交、升版与宽限授权；历史提交记录和导出仍可查阅。</span>
           </div>
         )}
 
@@ -212,7 +200,7 @@ export function GraceGrantDialog({
   onChanged,
   onNotify,
 }: GraceGrantDialogProps) {
-  const defaultExpiry = new Date(Date.now() + 48 * 3600 * 1000).toISOString().slice(0, 16);
+  const defaultExpiry = localInput(Date.now() + 48 * 3600 * 1000);
   const [expiresAt, setExpiresAt] = useState(defaultExpiry);
   const [reason, setReason] = useState('');
   const [grants, setGrants] = useState<GraceGrant[]>([]);
@@ -221,7 +209,7 @@ export function GraceGrantDialog({
 
   useEffect(() => {
     if (!open || !taskId) return;
-    setExpiresAt(new Date(Date.now() + 48 * 3600 * 1000).toISOString().slice(0, 16));
+    setExpiresAt(localInput(Date.now() + 48 * 3600 * 1000));
     setReason('');
     setError(null);
     apiV2

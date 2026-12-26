@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react';
 import { ApiError, apiV2 } from '../api/v2';
-import { BlindRoundsDialog } from './BlindRoundsDialog';
 import { ModalDialog } from './ModalDialog';
 import { CreateTaskForm, SnapshotInspectBody } from './RoleViews';
 import { SpecDiffDialog, SpecUpgradeDialog } from './SpecUpgradeDialog';
@@ -53,11 +52,6 @@ interface AppDialogsProps {
   manageTask: PaperTask | null;
   onCloseManageTask: () => void;
   onTaskUpdated: (updated: PaperTask) => void;
-  blindRoundsTask: PaperTask | null;
-  blindRoundsMode: 'double_blind' | 'single_blind' | 'arbitration' | 'mentor_default';
-  blindRoundsTargets: string[];
-  onCloseBlindRounds: () => void;
-  onDashboardRefresh: () => void;
 
   onLoadRoleData: (account: Account) => Promise<void>;
   onRefreshTodos: () => void;
@@ -103,11 +97,6 @@ export function AppDialogs({
   manageTask,
   onCloseManageTask,
   onTaskUpdated,
-  blindRoundsTask,
-  blindRoundsMode,
-  blindRoundsTargets,
-  onCloseBlindRounds,
-  onDashboardRefresh,
   onLoadRoleData,
   onRefreshTodos,
   onNotify,
@@ -355,20 +344,10 @@ export function AppDialogs({
       {activeWorkspace && (
         <UploadVersionDialog
           open={uploadOpen}
-          workspaceId={activeWorkspace.id}
           onClose={onCloseUpload}
           onUpload={onUploadVersion}
         />
       )}
-
-      <BlindRoundsDialog
-        task={blindRoundsTask}
-        initialMode={blindRoundsMode}
-        initialTargetSubmissionIds={blindRoundsTargets}
-        onChanged={onDashboardRefresh}
-        onClose={onCloseBlindRounds}
-        onNotify={onNotify}
-      />
 
       {activeWorkspace && (
         <FormalSubmitDialog
@@ -378,7 +357,7 @@ export function AppDialogs({
           onClose={onCloseSubmit}
           onNotify={onNotify}
           onSubmitted={async (created) => {
-            onNotify(`已完成第 #${created.sequence} 次正式交付，已进入导师终评队列`);
+            onNotify(`已提交 v${created.snapshot.version_no}（第 ${created.sequence} 次）`);
             onLoadWorkspaceDelivery(activeWorkspace.id);
             onRefreshTodos();
             try {

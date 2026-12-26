@@ -30,7 +30,7 @@ export function ConstraintsFields({ id, text, confirmed, onText, onConfirmed }: 
   return (
     <>
       <div className="form-field">
-        <label htmlFor={id}>给 Agent 的约束说明（每行一条，学生可见，并随任务发给学生的 Agent）</label>
+        <label htmlFor={id}>给 Agent 的约束说明（每行一条，学生在任务资料里可以看到）</label>
         <textarea
           id={id}
           className="form-input"

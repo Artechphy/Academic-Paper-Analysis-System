@@ -1,6 +1,6 @@
 """Secretary realtime task dashboard and unified CSV/Excel export."""
 import csv
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO, StringIO
 from typing import Literal
 from urllib.parse import quote
@@ -16,11 +16,7 @@ from app.db.models import (
     SubmissionGraceGrant, User,
 )
 from app.modules.auth.router import Actor, Database, require_role
-from app.modules.reviews.consensus import (
-    CONSENSUS_STATUS_LABELS,
-    ROUND_MODE_LABELS_ZH,
-    evaluate_task_consensus,
-)
+from app.modules.reviews.consensus import evaluate_task_consensus
 from app.modules.tasks.router import get_task
 
 router = APIRouter(tags=["教秘汇总"])
@@ -40,48 +36,22 @@ StageFilter = Literal[
     "rejected",
 ]
 
+BEIJING = timezone(timedelta(hours=8))
 SUBMISSION_LABELS = {
     "unclaimed": "未认领",
     "not_submitted": "已认领未提交",
-    "submitted": "已正式提交",
+    "submitted": "已提交",
 }
-REVIEW_STATUS_LABELS = {
-    "not_ready": "未进入终评",
-    "pending": "待终评",
-    "draft": "评审中(草稿)",
-    "disputed": "分歧待仲裁",
-    "reviewed": "已终评",
-}
-VERDICT_LABELS = {
-    "approved": "通过",
-    "revision_requested": "退回修改",
-    "rejected": "不通过",
-}
-
 EXPORT_COLUMNS = [
     ("student_no", "学号"),
     ("student_name", "学生姓名"),
     ("class_name", "所属班级"),
     ("mentor_name", "指导老师"),
-    ("reviewer_name", "终评老师"),
     ("submission_status_label", "交付状态"),
     ("submission_sequence", "交付序号"),
     ("submitted_at_str", "正式提交时间"),
     ("overdue_label", "是否逾期"),
     ("spec_version", "规范快照版本"),
-    ("manual_open", "未关闭人工Issue数"),
-    ("review_status_label", "终评进度"),
-    ("review_verdict_label", "终评结论"),
-    ("weighted_score_str", "终评加权分"),
-    ("review_comment", "终评评语"),
-    ("reviewed_at_str", "终评提交时间"),
-    ("round_no_str", "评审轮次"),
-    ("round_mode_label", "评审模式"),
-    ("effective_reviewer_count_str", "有效评委数"),
-    ("submitted_review_count_str", "已提交评委数"),
-    ("consensus_status_label", "聚合状态"),
-    ("arbitration_label", "仲裁标记"),
-    ("reviewer_summary", "评委意见摘要"),
 ]
 
 
@@ -489,7 +459,7 @@ def _build_dashboard(
     if class_id is not None:
         filtered = [r for r in filtered if r["class_id"] == class_id]
     if mentor_id is not None:
-        filtered = [r for r in filtered if r["mentor_id"] == mentor_id or r["reviewer_id"] == mentor_id]
+        filtered = [r for r in filtered if r["mentor_id"] == mentor_id]
     if stage == "unclaimed":
         filtered = [r for r in filtered if r["submission_status"] == "unclaimed"]
     elif stage == "not_submitted":
@@ -514,7 +484,7 @@ def _build_dashboard(
             r for r in filtered
             if any(
                 needle in (str(r[k] or "").lower())
-                for k in ("student_name", "student_no", "class_name", "mentor_name", "reviewer_name")
+                for k in ("student_name", "student_no", "class_name", "mentor_name")
             )
         ]
 
@@ -526,8 +496,8 @@ def _build_dashboard(
         ),
         "mentors": sorted(
             [
-                {"id": m["reviewer_id"], "name": m["reviewer_name"]}
-                for m in summary["mentor_progress"]
+                {"id": key, "name": name}
+                for key, name in {r["mentor_id"]: r["mentor_name"] for r in all_rows if r["mentor_id"]}.items()
             ],
             key=lambda x: x["name"],
         ),
@@ -550,53 +520,17 @@ def _build_dashboard(
 
 
 def _format_export_row(row: dict) -> dict:
-    def fmt_dt(dt):
-        return dt.strftime("%Y-%m-%d %H:%M:%S") if dt else ""
-
+    submitted_at = row["submitted_at"]
     return {
         "student_no": row["student_no"] or "",
         "student_name": row["student_name"] or "",
         "class_name": row["class_name"] or "",
         "mentor_name": row["mentor_name"] or "",
-        "reviewer_name": row["reviewer_name"] or "",
-        "submission_status_label": SUBMISSION_LABELS.get(row["submission_status"], row["submission_status"]),
+        "submission_status_label": SUBMISSION_LABELS[row["submission_status"]],
         "submission_sequence": row["submission_sequence"] if row["submission_sequence"] is not None else "",
-        "submitted_at_str": fmt_dt(row["submitted_at"]),
+        "submitted_at_str": submitted_at.astimezone(BEIJING).strftime("%Y-%m-%d %H:%M:%S") if submitted_at else "",
         "overdue_label": "逾期" if row["is_overdue"] else ("正常" if row["submission_status"] == "submitted" else ""),
         "spec_version": row["spec_version"] or "",
-        "manual_open": row["manual_open"] if row["manual_open"] is not None else "",
-        "review_status_label": REVIEW_STATUS_LABELS.get(row["review_status"], row["review_status"]),
-        "review_verdict_label": VERDICT_LABELS.get(row["review_verdict"], "") if row["review_verdict"] else "",
-        "weighted_score_str": (
-            f"{row['weighted_score']:g}" if row["weighted_score"] is not None else ""
-        ),
-        "review_comment": row["review_comment"] or "",
-        "reviewed_at_str": fmt_dt(row["reviewed_at"]),
-        "round_no_str": f"第 {row['round_no']} 轮" if row["round_no"] is not None else "",
-        "round_mode_label": ROUND_MODE_LABELS_ZH.get(row["round_mode"], "") if row["round_mode"] else "",
-        "effective_reviewer_count_str": (
-            row["effective_reviewer_count"] if row["effective_reviewer_count"] else ""
-        ),
-        "submitted_review_count_str": (
-            row["submitted_review_count"] if row["effective_reviewer_count"] else ""
-        ),
-        "consensus_status_label": (
-            CONSENSUS_STATUS_LABELS.get(row["consensus_status"], row["consensus_status"])
-            if row["submission_status"] == "submitted"
-            else ""
-        ),
-        "arbitration_label": (
-            f"已仲裁(第{row['arbitration_round_no']}轮)"
-            if row["consensus_status"] == "arbitrated" and row["arbitration_round_no"]
-            else (
-                f"仲裁中(第{row['arbitration_round_no']}轮)"
-                if row["arbitration_triggered"] and row["arbitration_round_no"]
-                else ("待仲裁" if row["consensus_status"] == "disputed" else "否")
-            )
-        )
-        if row["submission_status"] == "submitted"
-        else "",
-        "reviewer_summary": row["reviewer_summary"] or "",
     }
 
 
@@ -650,15 +584,8 @@ def export_task_dashboard(
             },
         )
 
-    xlsx_rows = [
-        [
-            row["weighted_score"] if key == "weighted_score_str" and row["weighted_score"] is not None
-            else (formatted_row[key] if formatted_row[key] != "" else "")
-            for key, _ in EXPORT_COLUMNS
-        ]
-        for row, formatted_row in zip(data["rows"], formatted)
-    ]
-    payload = _build_xlsx(headers, xlsx_rows, sheet_name="终评汇总")
+    xlsx_rows = [[row[key] for key, _ in EXPORT_COLUMNS] for row in formatted]
+    payload = _build_xlsx(headers, xlsx_rows, sheet_name="提交进度")
     return Response(
         payload,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

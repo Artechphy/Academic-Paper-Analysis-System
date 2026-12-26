@@ -6,7 +6,6 @@ import {
   ArrowRight,
   CalendarClock,
   Copy,
-  FileCheck2,
   FolderPlus,
   KeyRound,
   Lock,
@@ -19,19 +18,11 @@ import type {
   ClassGroup,
   DegreeLevel,
   PaperTask,
-  RubricDimension,
   SubmissionPolicy,
   SpecSnapshot,
   SpecTemplate,
   WorkspaceSummary,
 } from '../types/v2';
-
-const DEFAULT_RUBRIC_DIMENSIONS: RubricDimension[] = [
-  { id: 'topic', label: '选题价值与综述', weight: 25 },
-  { id: 'method', label: '研究方法与深度', weight: 30 },
-  { id: 'experiment', label: '实验与数据分析', weight: 30 },
-  { id: 'writing', label: '学术规范与写作', weight: 15 },
-];
 
 const DEGREE_LABEL: Record<string, string> = {
   bachelor: '本科毕业论文',
@@ -251,16 +242,16 @@ export function MentorClassesView({
           <span>·</span>
           <span className="mono">{classes.length} 个班级</span>
         </div>
-        <h1 className="doc-title">指导班级与学生论文进度</h1>
+        <h1 className="doc-title">学生与班级</h1>
         <p className="page-subtitle">
-          独立创建指导班级、管理邀请码与成员名单，并查看所带学生的版本上传与论文进度。
+          建班、管理邀请码和成员名单，打开学生的论文在线阅读，查看提交记录。
         </p>
       </header>
 
       {tasks.length > 0 && <section>
-        <div className="section-head"><h2 className="section-title">任务与选题建议</h2></div>
+        <div className="section-head"><h2 className="section-title">论文任务</h2></div>
         {tasks.map((task) => <div className="material-actions" key={task.id}>
-          <span>{task.title}</span><MaterialButton taskId={task.id} role="mentor" groups={classes} />
+          <span>{task.title}</span><MaterialButton taskId={task.id} role="mentor" />
         </div>)}
       </section>}
       <div className="section-head">
@@ -375,6 +366,7 @@ export function MentorClassesView({
                 <th>论文任务</th>
                 <th>最新版本</th>
                 <th>解析状态</th>
+                <th>提交</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -404,13 +396,14 @@ export function MentorClassesView({
                         </span>
                       )}
                     </td>
+                    <td data-label="提交">{ws.status === 'in_progress' ? '未提交' : '已提交'}</td>
                     <td data-label="操作">
                       <button
                         type="button"
                         className="btn-subtle"
                         onClick={() => onOpenWorkspace(ws.id)}
                       >
-                        查阅论文与意见
+                        打开论文
                       </button>
                     </td>
                   </tr>
@@ -431,7 +424,6 @@ interface SecretaryTasksViewProps {
   onOpenDashboard: (taskId: string) => void;
   onOpenSpecUpgrade: (task: PaperTask) => void;
   onOpenTaskManage: (task: PaperTask) => void;
-  onOpenBlindRounds: (task: PaperTask) => void;
 }
 
 export function SecretaryTasksView({
@@ -441,7 +433,6 @@ export function SecretaryTasksView({
   onOpenDashboard,
   onOpenSpecUpgrade,
   onOpenTaskManage,
-  onOpenBlindRounds,
 }: SecretaryTasksViewProps) {
   return (
     <div className="board-page">
@@ -512,56 +503,45 @@ export function SecretaryTasksView({
                     )}
                   </td>
                   <td data-label="操作">
-                    <MaterialButton taskId={task.id} role="secretary" />
-                    {task.status === 'draft' ? (
-                      <button
-                        type="button"
-                        className="cta-primary"
-                        onClick={() => onPublishTask(task)}
-                      >
-                        <Send size={12} strokeWidth={1.65} />
-                        <span>发布任务…</span>
-                      </button>
-                    ) : (
-                      <>
-                        <span className="status-inline" data-tone={task.status === 'published' ? 'ok' : undefined}>
-                          <FileCheck2 size={13} strokeWidth={1.65} />
-                          {TASK_STATUS_LABEL[task.status] || '已生效'}
-                        </span>
+                    <div className="action-row-ops">
+                      <MaterialButton taskId={task.id} role="secretary" />
+                      {task.status === 'draft' ? (
                         <button
                           type="button"
-                          className="btn-subtle"
-                          onClick={() => onOpenDashboard(task.id)}
+                          className="cta-primary"
+                          onClick={() => onPublishTask(task)}
                         >
-                          实时看板
+                          <Send size={12} strokeWidth={1.65} />
+                          <span>发布任务…</span>
                         </button>
-                        {task.status === 'published' && (
+                      ) : (
+                        <>
                           <button
                             type="button"
                             className="btn-subtle"
-                            onClick={() => onOpenSpecUpgrade(task)}
+                            onClick={() => onOpenDashboard(task.id)}
                           >
-                            规范升版
+                            进度看板
                           </button>
-                        )}
-                        {(task.status === 'published' || task.status === 'closed') && (
+                          {task.status === 'published' && (
+                            <button
+                              type="button"
+                              className="btn-subtle"
+                              onClick={() => onOpenSpecUpgrade(task)}
+                            >
+                              规范升版
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="btn-subtle"
-                            onClick={() => onOpenBlindRounds(task)}
+                            onClick={() => onOpenTaskManage(task)}
                           >
-                            盲审抽签
+                            延期/归档
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn-subtle"
-                          onClick={() => onOpenTaskManage(task)}
-                        >
-                          延期/归档
-                        </button>
-                      </>
-                    )}
+                        </>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -659,10 +639,8 @@ interface CreateTaskFormProps {
     source_rule_set_id: string;
     target_class_ids: string[];
     submit_deadline: string;
-    review_deadline: string;
     description: string;
     submission_policy: SubmissionPolicy;
-    rubric_config: RubricDimension[];
   }) => Promise<void>;
   onCancel: () => void;
 }
@@ -674,30 +652,16 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
   const [selectedClasses, setSelectedClasses] = useState<string[]>([]);
   const [deadline, setDeadline] = useState('2027-05-20');
-  const [review, setReview] = useState('');
   const [description, setDescription] = useState('');
   const [format, setFormat] = useState('both');
   const [resubmit, setResubmit] = useState(true);
-  const [rubric, setRubric] = useState<RubricDimension[]>(() => DEFAULT_RUBRIC_DIMENSIONS.map((d) => ({ ...d })));
-  const [rubricError, setRubricError] = useState<string | null>(null);
-  const reviewDate = review || (deadline ? new Date(Date.parse(deadline) + 7 * 86400000).toISOString().slice(0, 10) : '');
   const [submitting, setSubmitting] = useState(false);
 
   const effectiveTemplateId = templateId || templates[0]?.id || '';
-  const rubricTotal = Math.round(rubric.reduce((acc, dim) => acc + (Number(dim.weight) || 0), 0) * 100) / 100;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!title.trim() || !effectiveTemplateId) return;
-    if (reviewDate <= deadline) return;
-    const hasInvalidDim = rubric.some(
-      (dim) => !dim.label.trim() || !Number.isFinite(dim.weight) || dim.weight <= 0 || dim.weight > 100,
-    );
-    if (hasInvalidDim || Math.abs(rubricTotal - 100) > 1e-4) {
-      setRubricError(`评分维度权重须均为正数且总和等于 100%（当前为 ${rubricTotal}%）`);
-      return;
-    }
-    setRubricError(null);
     setSubmitting(true);
     try {
       await onSubmit({
@@ -708,13 +672,7 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
         target_class_ids: selectedClasses,
         description: description.trim(),
         submit_deadline: new Date(`${deadline}T23:59:59`).toISOString(),
-        review_deadline: new Date(`${reviewDate}T23:59:59`).toISOString(),
         submission_policy: { mode: 'soft', formats: format === 'both' ? ['docx', 'pdf'] : [format === 'pdf' ? 'pdf' : 'docx'], allow_resubmit: resubmit },
-        rubric_config: rubric.map((dim) => ({
-          id: dim.id,
-          label: dim.label.trim(),
-          weight: Number(dim.weight),
-        })),
       });
     } finally {
       setSubmitting(false);
@@ -785,10 +743,6 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
           required
         />
       </div>
-      <label className="form-field">评审截止日期（本地时间）
-        <input id="review-deadline" type="date" className="form-input" required value={reviewDate} onChange={(e) => setReview(e.target.value)} />
-      </label>
-      {reviewDate <= deadline && <p role="alert" className="inline-error">评审截止须晚于提交截止</p>}
       <label className="form-field">任务说明与交付要求
         <textarea id="task-description" className="form-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
       </label>
@@ -797,72 +751,8 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
           <option value="both">DOCX 或 PDF</option><option value="docx">仅 DOCX</option><option value="pdf">仅 PDF</option>
         </select>
       </label>
-      <label><input type="checkbox" aria-label="允许自主重交" checked={resubmit} onChange={(e) => setResubmit(e.target.checked)} /> 允许学生在截止前自主重交</label>
-      <div className="form-field" role="group" aria-label="自定义终评评分维度与权重" data-rubric-editor="true">
-        <div className="rubric-editor-head">
-          <span className="form-label">终评评分维度权重（总和须为 100%）</span>
-          <div className="rubric-editor-meta">
-            <span
-              className="status-inline mono"
-              data-tone={Math.abs(rubricTotal - 100) <= 1e-4 ? 'ok' : 'danger'}
-              aria-live="polite"
-            >
-              合计 {rubricTotal}%
-            </span>
-            <button
-              type="button"
-              className="btn-subtle"
-              onClick={() => {
-                setRubric(DEFAULT_RUBRIC_DIMENSIONS.map((d) => ({ ...d })));
-                setRubricError(null);
-              }}
-            >
-              恢复默认
-            </button>
-          </div>
-        </div>
-        <div className="rubric-editor-list">
-          {rubric.map((dim, idx) => (
-            <div key={dim.id} className="rubric-editor-row">
-              <input
-                type="text"
-                aria-label={`评分维度 ${idx + 1} 名称`}
-                className="form-input"
-                value={dim.label}
-                maxLength={40}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setRubric((prev) => prev.map((item, i) => (i === idx ? { ...item, label: val } : item)));
-                  if (rubricError) setRubricError(null);
-                }}
-              />
-              <input
-                type="number"
-                aria-label={`${dim.label || `评分维度 ${idx + 1}`} 权重`}
-                className="form-input mono rubric-weight-input"
-                min={1}
-                max={100}
-                step="1"
-                value={dim.weight}
-                aria-invalid={rubricError ? 'true' : undefined}
-                onChange={(e) => {
-                  const num = Number(e.target.value);
-                  setRubric((prev) =>
-                    prev.map((item, i) => (i === idx ? { ...item, weight: Number.isFinite(num) ? num : 0 } : item)),
-                  );
-                  if (rubricError) setRubricError(null);
-                }}
-              />
-            </div>
-          ))}
-        </div>
-        {rubricError && (
-          <p role="alert" className="inline-error">
-            {rubricError}
-          </p>
-        )}
-      </div>
-      <p className="cell-sub">学生提交时须确认未关闭的意见。保存后可在任务资料中上传模板。</p>
+      <label><input type="checkbox" aria-label="允许重新提交" checked={resubmit} onChange={(e) => setResubmit(e.target.checked)} /> 允许学生在截止前重新提交</label>
+      <p className="cell-sub">保存后可在任务资料中上传模板。</p>
       {classes.length > 0 && (
         <div className="form-field">
           <label>适用班级（不勾选表示面向全部学生公开）</label>
@@ -890,7 +780,7 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
         <button type="button" className="btn-subtle" onClick={onCancel}>
           取消
         </button>
-        <button type="submit" className="cta-primary" disabled={submitting || reviewDate <= deadline}>
+        <button type="submit" className="cta-primary" disabled={submitting}>
           <Plus size={13} strokeWidth={1.65} />
           <span>{submitting ? '创建中…' : '创建任务草稿'}</span>
         </button>

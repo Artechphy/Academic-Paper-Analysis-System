@@ -563,6 +563,10 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
     _json(client.get(f"{API}/tasks/{task['id']}/dashboard", headers=mentor), 403)
     _json(client.get(f"{API}/tasks/{task['id']}/dashboard/export", headers=stu1), 403)
 
+    # A name can start a formula too, and every exported text goes through the same guard.
+    with db_sessions.begin() as db:
+        db.scalar(select(User).where(User.username == "stu_zhang")).display_name = "=CMD()"
+
     # Check dashboard API summary & rows
     board = _json(client.get(f"{API}/tasks/{task['id']}/dashboard", headers=sec))
     assert board["summary"]["review_progress"]["disputed"] == 1
@@ -602,10 +606,6 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
     assert len(xlsx_rows) == len(board["rows"]) + 1
 
     # Verify CSV formula neutralization & 1:1 row/column parity between CSV and XLSX
-    comment_idx = expected_headers.index("终评评语")
-    consensus_idx = expected_headers.index("聚合状态")
-    arb_idx = expected_headers.index("仲裁标记")
-    summary_idx = expected_headers.index("评委意见摘要")
 
     for r_i, (c_row, x_row) in enumerate(zip(csv_rows[1:], xlsx_rows[1:], strict=True)):
         for col_i, (c_val, x_val) in enumerate(zip(c_row, x_row, strict=True)):
@@ -614,17 +614,14 @@ def test_multiround_dashboard_and_export_parity(s4_runtime, tmp_path):
                 continue
             assert c_val == x_val, f"Row {r_i} col {expected_headers[col_i]} mismatch: csv={c_val!r} xlsx={x_val!r}"
 
-    # Verify multi-round values and formula injection protection specifically
-    by_student_csv = {row[1]: row for row in csv_rows[1:]}
-    s1_name = next(r["student_name"] for r in board["rows"] if r["submission_id"] == sub1["id"])
-    s2_name = next(r["student_name"] for r in board["rows"] if r["submission_id"] == sub2["id"])
-    assert by_student_csv[s1_name][consensus_idx] == "分歧待仲裁"
-    assert by_student_csv[s1_name][arb_idx] == "待仲裁"
-    assert "看板盲审甲:通过(95)" in by_student_csv[s1_name][summary_idx]
-    assert "=CMD" in by_student_csv[s1_name][comment_idx]
-    assert by_student_csv[s2_name][consensus_idx] == "仲裁已定稿"
-    assert "已仲裁" in by_student_csv[s2_name][arb_idx]
-    assert "仲裁·看板仲裁丙:退回修改" in by_student_csv[s2_name][summary_idx]
+    # The multi-round values stay in the dashboard rows. The export shows only progress.
+    assert {row[1] for row in csv_rows[1:]} >= {"'=CMD()"}
+    s1 = next(r for r in board["rows"] if r["submission_id"] == sub1["id"])
+    s2 = next(r for r in board["rows"] if r["submission_id"] == sub2["id"])
+    assert (s1["consensus_status"], s1["arbitration_triggered"]) == ("disputed", False)
+    assert "看板盲审甲:通过(95)" in s1["reviewer_summary"] and "=CMD" in s1["review_comment"]
+    assert (s2["consensus_status"], s2["arbitration_round_no"]) == ("arbitrated", 2)
+    assert "仲裁·看板仲裁丙:退回修改" in s2["reviewer_summary"]
 
 
 def test_pdf_parser_echarts_and_edge_cases():

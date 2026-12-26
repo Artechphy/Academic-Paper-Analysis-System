@@ -6,7 +6,6 @@ import { AppSidebar } from './components/AppSidebar';
 import { AppTopbar } from './components/AppTopbar';
 import { FormatBatchView } from './components/FormatCheck';
 import { LoginView } from './components/LoginView';
-import { ReviewQueueView } from './components/ReviewQueueView';
 import { RoleTodoHomeView } from './components/RoleTodoHomeView';
 import {
   MentorClassesView,
@@ -15,18 +14,16 @@ import {
   StudentTasksView,
 } from './components/RoleViews';
 import { SecretaryDashboardView } from './components/SecretaryDashboardView';
-import { WorkspaceInspector, WorkspaceReaderView } from './components/WorkspaceReaderView';
+import { WorkspaceReaderView } from './components/WorkspaceReaderView';
 import { useRoleSession } from './hooks/useRoleSession';
 import { useWorkspaceData } from './hooks/useWorkspaceData';
 import { useWorkspaceRealtime } from './hooks/useWorkspaceRealtime';
 import type {
   VersionUpload,
   Account,
-  IssueAnchor,
   PaperTask,
   RoleTodoItem,
   SpecSnapshot,
-  WorkspaceIssue,
   WorkspaceSummary,
 } from './types/v2';
 
@@ -38,7 +35,6 @@ const ROLE_LABEL: Record<Account['role'], string> = {
 
 export default function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
   const [dashboardTaskId, setDashboardTaskId] = useState<string | null>(null);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -58,12 +54,6 @@ export default function App() {
   const [publishTask, setPublishTask] = useState<PaperTask | null>(null);
   const [upgradeTask, setUpgradeTask] = useState<PaperTask | null>(null);
   const [manageTask, setManageTask] = useState<PaperTask | null>(null);
-  const [blindRoundsTask, setBlindRoundsTask] = useState<PaperTask | null>(null);
-  const [blindRoundsMode, setBlindRoundsMode] = useState<
-    'double_blind' | 'single_blind' | 'arbitration' | 'mentor_default'
-  >('double_blind');
-  const [blindRoundsTargets, setBlindRoundsTargets] = useState<string[]>([]);
-  const [dashboardRefreshTick, setDashboardRefreshTick] = useState(0);
 
   const drawerRef = useRef<HTMLDialogElement>(null);
   const notify = useCallback((message: string) => setToast(message), []);
@@ -95,7 +85,6 @@ export default function App() {
     onSelectVersion: ws.selectVersion,
     onWorkspaceUpdated: handleWorkspaceUpdated,
     onVersionDetailUpdated: ws.setVersionDetail,
-    onIssuesUpdated: ws.setWorkspaceIssues,
     onLoadDelivery: ws.loadWorkspaceDelivery,
   });
 
@@ -104,41 +93,6 @@ export default function App() {
     const timer = window.setTimeout(() => setToast(null), 2600);
     return () => window.clearTimeout(timer);
   }, [toast]);
-
-  function draftAt(index: number | null) {
-    ws.setDraftIndex(index);
-    setInspectorCollapsed(false);
-    ws.setIssueAnchor(
-      index !== null && ws.versionDetail
-        ? { version_id: ws.versionDetail.id, paragraph_index: index }
-        : null,
-    );
-  }
-
-  function locateIssue(anchor: IssueAnchor, issueId?: string) {
-    if (anchor.version_id !== ws.selectedVersionId) {
-      ws.setSelectedVersionId(anchor.version_id);
-    }
-    ws.setActiveIssueId(issueId ?? null);
-    ws.setIssueAnchor({ ...anchor });
-    if (window.matchMedia('(max-width: 759px)').matches) setInspectorCollapsed(true);
-  }
-
-  function handleSelectCanvasIssue(issue: WorkspaceIssue) {
-    ws.setActiveIssueId(issue.id);
-    ws.setIssueSelectTick((n) => n + 1);
-    ws.setIssueAnchor({ ...issue.anchor });
-    setInspectorCollapsed(false);
-  }
-
-  function handleCanvasIssueCreated(created: WorkspaceIssue) {
-    ws.setWorkspaceIssues((prev) => [created, ...prev.filter((i) => i.id !== created.id)]);
-    ws.setActiveIssueId(created.id);
-    ws.setIssueSelectTick((n) => n + 1);
-    ws.setIssueAnchor({ ...created.anchor });
-    setInspectorCollapsed(false);
-    ws.setIssuesRefresh((n) => n + 1);
-  }
 
   function openWorkspace(workspaceId: string, versionId?: string) {
     const existing = session.workspaces.find((w) => w.id === workspaceId);
@@ -166,7 +120,6 @@ export default function App() {
     setDashboardTaskId(null);
     setUpgradeTask(null);
     setManageTask(null);
-    setBlindRoundsTask(null);
     setSpecDiffOpen(false);
   }
 
@@ -199,22 +152,17 @@ export default function App() {
 
   function handleTodoAction(item: RoleTodoItem) {
     if (item.kind === 'claim_task' && item.task_id) return void handleClaimTask(item.task_id);
-    if (item.kind === 'review_queue') return setView('mentor-review-queue');
     if (item.kind === 'assign_guidance' || item.kind === 'publish_task') return setView('secretary-tasks');
     if (item.kind === 'task_board' && item.task_id) {
       setDashboardTaskId(item.task_id);
       return setView('secretary-dashboard');
-    }
-    if (item.kind === 'review_drafts' && item.workspace_id) {
-      setInspectorCollapsed(false);
-      return openWorkspace(item.workspace_id, String(item.meta.version_id));
     }
     if (item.workspace_id) {
       openWorkspace(item.workspace_id);
       if (item.kind === 'spec_changed') setSpecDiffOpen(true);
       return;
     }
-    setView(user?.role === 'student' ? 'student-tasks' : user?.role === 'mentor' ? 'mentor-classes' : 'secretary-tasks');
+    setView(user?.role === 'student' ? 'student-tasks' : 'secretary-tasks');
   }
 
   async function showAcceptedVersion(accepted: { version_id: string; version_no: number }, workspaceId: string) {
@@ -257,7 +205,6 @@ export default function App() {
   }
   if (!user) return <LoginView onAuthenticated={session.handleAuthenticated} />;
 
-  const hasInspector = view === 'workspace-reader' && ws.activeWorkspace !== null;
   const sidebarNode = (
     <AppSidebar
       user={user}
@@ -267,16 +214,13 @@ export default function App() {
       classes={session.classes}
       templates={session.templates}
       workspaces={session.workspaces}
-      pendingReviewsCount={session.pendingReviewsCount}
       activeWorkspaceId={ws.activeWorkspaceId}
       activeWorkspace={ws.activeWorkspace}
       selectedVersionId={ws.selectedVersionId}
-      downloadingAnnotatedVersionId={ws.downloadingAnnotatedVersionId}
       onSelectView={setView}
       onRefreshTodos={session.refreshTodos}
       onOpenWorkspace={openWorkspace}
       onSelectVersion={ws.setSelectedVersionId}
-      onDownloadAnnotatedPdf={ws.handleDownloadAnnotatedPdf}
       onCloseDrawer={() => drawerRef.current?.close()}
     />
   );
@@ -284,9 +228,7 @@ export default function App() {
   return (
     <div
       className="ws-shell"
-      data-has-inspector={hasInspector ? 'true' : 'false'}
       data-sidebar-collapsed={sidebarCollapsed ? 'true' : 'false'}
-      data-inspector-collapsed={inspectorCollapsed ? 'true' : 'false'}
     >
       <aside className="ws-sidebar" aria-label="侧栏导航">
         <div className="sidebar-head">
@@ -318,30 +260,19 @@ export default function App() {
           user={user}
           view={view}
           sidebarCollapsed={sidebarCollapsed}
-          inspectorCollapsed={inspectorCollapsed}
-          hasInspector={hasInspector}
           activeWorkspace={ws.activeWorkspace}
           versionDetail={ws.versionDetail}
-          openIssueCount={ws.workspaceIssues.filter((i) => i.status !== 'closed').length}
-          pendingReviewsCount={session.pendingReviewsCount}
-          annotatedPageMode={ws.annotatedPageMode}
-          downloadingAnnotatedVersionId={ws.downloadingAnnotatedVersionId}
           onOpenMobileDrawer={() => drawerRef.current?.showModal()}
           onExpandSidebar={() => setSidebarCollapsed(false)}
-          onToggleInspector={() => setInspectorCollapsed((v) => !v)}
-          onChangeAnnotatedPageMode={ws.setAnnotatedPageMode}
-          onDownloadAnnotatedPdf={ws.handleDownloadAnnotatedPdf}
           onOpenJoin={() => setJoinOpen(true)}
           onOpenUpload={() => setUploadOpen(true)}
           onOpenCreateClass={() => setCreateClassOpen(true)}
           onOpenCreateTask={() => setCreateTaskOpen(true)}
           onOpenCloneSpec={() => setCloneSpecOpen(true)}
-          onOpenReviewQueue={() => setView('mentor-review-queue')}
-          onNotify={notify}
         />
 
         <div className="doc-scroller scroller">
-          {(view === 'student-home' || view === 'mentor-home' || view === 'secretary-home') && (
+          {user.role !== 'mentor' && (view === 'student-home' || view === 'secretary-home') && (
             <RoleTodoHomeView role={user.role} todos={session.todos} loading={session.loadingTodos} busyTaskId={busyTaskId} onRefresh={session.refreshTodos} onAct={handleTodoAction} />
           )}
           {view === 'student-tasks' && (
@@ -356,22 +287,17 @@ export default function App() {
               versionDetail={ws.versionDetail}
               loadingVersion={ws.loadingVersion}
               realtimeState={realtimeState}
-              issueAnchor={ws.issueAnchor}
-              issues={ws.workspaceIssues}
+              focusAnchor={ws.focusAnchor}
               canUpload={user.role === 'student'}
               submissions={ws.submissions}
-              workspaceReviews={ws.workspaceReviews}
               onOpenSubmit={() => setSubmitOpen(true)}
               onOpenSpecDiff={() => setSpecDiffOpen(true)}
-              onSelectIssue={handleSelectCanvasIssue}
-              onIssueCreated={handleCanvasIssueCreated}
               onNotify={notify}
               onSelectVersion={ws.setSelectedVersionId}
               onOpenUpload={() => setUploadOpen(true)}
               onReanalyze={(id) => void handleReanalyze(id)}
               reanalyzing={uploading}
-              activeIssueId={ws.activeIssueId}
-              onLocate={locateIssue}
+              onLocate={ws.setFocusAnchor}
             />
           )}
           {view === 'mentor-format-check' && (
@@ -407,9 +333,6 @@ export default function App() {
               onOpenWorkspace={openWorkspace}
             />
           )}
-          {view === 'mentor-review-queue' && (
-            <ReviewQueueView onOpenWorkspace={openWorkspace} onNotify={notify} onQueueCountChange={session.setPendingReviewsCount} />
-          )}
           {view === 'secretary-tasks' && (
             <SecretaryTasksView
               tasks={session.tasks}
@@ -417,7 +340,6 @@ export default function App() {
               onOpenDashboard={(tid) => { setDashboardTaskId(tid); setView('secretary-dashboard'); }}
               onOpenSpecUpgrade={setUpgradeTask}
               onOpenTaskManage={setManageTask}
-              onOpenBlindRounds={(t) => { setBlindRoundsMode('double_blind'); setBlindRoundsTargets([]); setBlindRoundsTask(t); }}
               onInspectSnapshot={async (snapshotId) => {
                 setInspectSnapshot(null);
                 setSnapshotOpen(true);
@@ -430,15 +352,9 @@ export default function App() {
             <SecretaryDashboardView
               tasks={session.tasks}
               selectedTaskId={dashboardTaskId}
-              refreshSignal={dashboardRefreshTick}
               onSelectTask={setDashboardTaskId}
               onOpenSpecUpgrade={setUpgradeTask}
               onOpenTaskManage={setManageTask}
-              onOpenBlindRounds={(t, opts) => {
-                setBlindRoundsMode(opts?.mode ?? 'double_blind');
-                setBlindRoundsTargets(opts?.targetSubmissionIds ?? []);
-                setBlindRoundsTask(t);
-              }}
               onNotify={notify}
             />
           )}
@@ -447,33 +363,6 @@ export default function App() {
           )}
         </div>
       </main>
-
-      {hasInspector && ws.activeWorkspace && (
-        <aside className="ws-inspector" aria-label="意见与讨论">
-          <div className="inspector-head">
-            <span className="inspector-title"><span className="status-dot" data-tone="manual" />意见与讨论</span>
-            <button type="button" className="icon-btn" aria-label="收起意见栏" onClick={() => setInspectorCollapsed(true)}>
-              <X size={14} strokeWidth={1.65} />
-            </button>
-          </div>
-          <WorkspaceInspector
-            key={ws.activeWorkspace.id}
-            discussion={{
-              workspace: ws.activeWorkspace,
-              mentor: user.role === 'mentor',
-              draftIndex: ws.draftIndex,
-              onDraft: draftAt,
-              onLocate: locateIssue,
-              issues: ws.workspaceIssues,
-              activeIssueId: ws.activeIssueId,
-              issueSelectTick: ws.issueSelectTick,
-              onIssuesRefresh: () => ws.setIssuesRefresh((n) => n + 1),
-            }}
-            onDraftsChanged={session.refreshTodos}
-            versionDetail={ws.versionDetail}
-          />
-        </aside>
-      )}
 
       <dialog ref={drawerRef} className="ws-drawer" aria-label="移动端导航" {...({ closedby: 'any' } as Record<string, string>)}>
         <div className="ws-drawer-head">
@@ -518,11 +407,6 @@ export default function App() {
         manageTask={manageTask}
         onCloseManageTask={() => setManageTask(null)}
         onTaskUpdated={(updated) => { session.setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t))); setManageTask(updated); }}
-        blindRoundsTask={blindRoundsTask}
-        blindRoundsMode={blindRoundsMode}
-        blindRoundsTargets={blindRoundsTargets}
-        onCloseBlindRounds={() => setBlindRoundsTask(null)}
-        onDashboardRefresh={() => setDashboardRefreshTick((n) => n + 1)}
         onLoadRoleData={session.loadRoleData}
         onRefreshTodos={session.refreshTodos}
         onNotify={notify}

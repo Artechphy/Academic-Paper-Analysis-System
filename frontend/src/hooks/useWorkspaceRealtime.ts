@@ -5,7 +5,6 @@ import type {
   Account,
   RealtimeConnectionState,
   VersionDetail,
-  WorkspaceIssue,
   WorkspaceSummary,
 } from '../types/v2';
 
@@ -17,7 +16,6 @@ interface UseWorkspaceRealtimeOptions {
   onSelectVersion: (id: string | null) => void;
   onWorkspaceUpdated: (updated: WorkspaceSummary) => void;
   onVersionDetailUpdated: (detail: VersionDetail) => void;
-  onIssuesUpdated: (issues: WorkspaceIssue[]) => void;
   onLoadDelivery: (workspaceId: string) => void;
 }
 
@@ -29,7 +27,6 @@ export function useWorkspaceRealtime({
   onSelectVersion,
   onWorkspaceUpdated,
   onVersionDetailUpdated,
-  onIssuesUpdated,
   onLoadDelivery,
 }: UseWorkspaceRealtimeOptions): RealtimeConnectionState {
   const [realtimeState, setRealtimeState] = useState<RealtimeConnectionState>('connecting');
@@ -39,29 +36,8 @@ export function useWorkspaceRealtime({
       return;
     }
     let disposed = false;
-    let issuesBusy = false;
-    let issuesQueued = false;
     let workspaceBusy = false;
     let workspaceQueued = false;
-
-    const refreshIssues = async () => {
-      if (issuesBusy) {
-        issuesQueued = true;
-        return;
-      }
-      issuesBusy = true;
-      try {
-        do {
-          issuesQueued = false;
-          const rows = await apiV2.listIssues(workspaceId);
-          if (!disposed) onIssuesUpdated(rows);
-        } while (issuesQueued && !disposed);
-      } catch {
-        // Keep current issue state on transient failure; next event or resync will recover.
-      } finally {
-        issuesBusy = false;
-      }
-    };
 
     const refreshWorkspaceSnapshot = async (targetVersionId: string | null) => {
       if (workspaceBusy) {
@@ -91,7 +67,6 @@ export function useWorkspaceRealtime({
     };
 
     const fullResync = () => {
-      void refreshIssues();
       void refreshWorkspaceSnapshot(null);
       onLoadDelivery(workspaceId);
     };
@@ -101,18 +76,9 @@ export function useWorkspaceRealtime({
         if (!disposed) setRealtimeState(state);
       },
       onEvent: (event) => {
-        if (disposed) return;
-        if (event.kind === 'issue_created' || event.kind === 'issue_event') {
-          void refreshIssues();
-          return;
-        }
-        if (event.kind === 'review_finalized') {
-          void refreshWorkspaceSnapshot(null);
-          onLoadDelivery(workspaceId);
-          return;
-        }
+        // Events about opinions change nothing that the page shows.
+        if (disposed || event.kind === 'issue_created' || event.kind === 'issue_event') return;
         void refreshWorkspaceSnapshot(event.version_id);
-        void refreshIssues();
       },
       onResync: () => {
         if (!disposed) fullResync();
@@ -131,7 +97,6 @@ export function useWorkspaceRealtime({
     onSelectVersion,
     onWorkspaceUpdated,
     onVersionDetailUpdated,
-    onIssuesUpdated,
     onLoadDelivery,
   ]);
 

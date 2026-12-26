@@ -7,8 +7,8 @@ import type {
   FormatCheckMode,
   FormatCheckResult,
   FormatCheckRow,
-  IssueAnchor,
   PaperTask,
+  ParagraphAnchor,
   VersionDetail,
 } from '../types/v2';
 
@@ -160,7 +160,7 @@ interface VersionCheckPanelProps {
   workspaceId: string;
   version: VersionDetail;
   student: boolean;
-  onLocate: (anchor: IssueAnchor) => void;
+  onLocate: (anchor: ParagraphAnchor) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -346,7 +346,7 @@ function BatchReport({ taskId, onOpenWorkspace, onNotify }: { taskId: string } &
           {batch
             ? batch.running
               ? `正在检查 ${batch.done}/${batch.total} 篇`
-              : `${new Date(batch.created_at).toLocaleString('zh-CN')} 检查 · 共 ${rows.length} 名学生，${submitted} 名已正式提交`
+              : `${new Date(batch.created_at).toLocaleString('zh-CN')} 检查 · 共 ${rows.length} 名学生，${submitted} 名已提交`
             : loading ? '正在加载…' : '这个任务还没有检查过。'}
         </p>
         <div className="check-actions">
@@ -396,7 +396,7 @@ function BatchReport({ taskId, onOpenWorkspace, onNotify }: { taskId: string } &
                         </td>
                         <td data-label="班级">{row.class_name}</td>
                         <td data-label="检查的版本">
-                          {row.version_no === null ? '—' : `v${row.version_no} · ${row.submitted ? '已正式提交' : '草稿'}`}
+                          {row.version_no === null ? '—' : `v${row.version_no} · ${row.submitted ? '已提交' : '草稿'}`}
                           {row.stale && <span className="status-inline" data-tone="warn"> 已有更新</span>}
                         </td>
                         {row.outcome === 'checked' ? (

@@ -1,9 +1,10 @@
 """Formal delivery, review queue and dashboard via production routes and isolated DBs."""
 from concurrent.futures import ThreadPoolExecutor
 import csv
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from io import BytesIO, StringIO
 from pathlib import Path
+import re
 from uuid import UUID
 from xml.etree import ElementTree
 from zipfile import ZipFile
@@ -303,16 +304,25 @@ def test_secretary_realtime_export(s4_runtime, tmp_path):
     assert "text/csv" in csv_resp.headers["content-type"]
     csv_rows = list(csv.DictReader(StringIO(csv_resp.content.decode("utf-8-sig"))))
     assert len(csv_rows) == len(after["rows"]) == 3
-    assert len(csv_rows[0]) == 23 and not [name for name in csv_rows[0] if "检测" in name or "Error" in name]
+    assert list(csv_rows[0]) == [
+        "学号", "学生姓名", "所属班级", "指导老师", "交付状态", "交付序号", "正式提交时间", "是否逾期", "规范快照版本"]
     csv_by_name = {r["学生姓名"]: r for r in csv_rows}
-    assert csv_by_name["张明"]["终评结论"] == "通过"
-    assert csv_by_name["张明"]["终评加权分"] == "88.3"
+    shown = datetime.fromisoformat(by_name["张明"]["submitted_at"]).astimezone(timezone(timedelta(hours=8)))
+    assert list(csv_by_name["张明"].values())[4:] == [
+        "已提交", "1", shown.strftime("%Y-%m-%d %H:%M:%S"), "正常", by_name["张明"]["spec_version"]]
+    assert not re.search("同意通过|88.3|终评", csv_resp.content.decode("utf-8-sig"))
     assert csv_by_name["李华"]["交付状态"] == "已认领未提交"
     assert csv_by_name["王五"]["交付状态"] == "未认领"
 
     # Filtered CSV export matches filtered rows.
-    filtered_csv = c.get(export_url, headers=sec, params={"format": "csv", "stage": "reviewed"})
+    filtered_csv = c.get(export_url, headers=sec, params={"format": "csv", "stage": "submitted"})
     assert len(list(csv.DictReader(StringIO(filtered_csv.content.decode("utf-8-sig"))))) == 1
+
+    # The mentor filter follows the mentor of the class, the name shown in the table.
+    choice, = _json(c.get(board_url, headers=sec))["filters"]["mentors"]
+    assert choice["name"] == by_name["张明"]["mentor_name"]
+    for mentor_id, count in ((choice["id"], len(by_name)), (UUID(int=0), 0)):
+        assert len(_json(c.get(board_url, headers=sec, params={"mentor_id": str(mentor_id)}))["rows"]) == count
 
     # Excel (.xlsx) export is a valid OOXML workbook matching dashboard rows.
     xlsx_resp = c.get(export_url, headers=sec, params={"format": "xlsx"})
@@ -333,6 +343,5 @@ def test_secretary_realtime_export(s4_runtime, tmp_path):
     headers = xml_rows[0]
     assert headers == list(csv_rows[0])
     xlsx_by_name = {dict(zip(headers, r))["学生姓名"]: dict(zip(headers, r)) for r in xml_rows[1:]}
-    assert xlsx_by_name["张明"]["终评结论"] == "通过"
-    assert xlsx_by_name["张明"]["终评加权分"] == "88.3"
+    assert xlsx_by_name["张明"] == csv_by_name["张明"]
     assert xlsx_by_name["王五"]["交付状态"] == "未认领"
