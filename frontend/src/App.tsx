@@ -4,6 +4,7 @@ import { ApiError, apiV2 } from './api/v2';
 import { AppDialogs } from './components/AppDialogs';
 import { AppSidebar } from './components/AppSidebar';
 import { AppTopbar } from './components/AppTopbar';
+import { FormatBatchView } from './components/FormatCheck';
 import { LoginView } from './components/LoginView';
 import { ReviewQueueView } from './components/ReviewQueueView';
 import { RoleTodoHomeView } from './components/RoleTodoHomeView';
@@ -370,7 +371,11 @@ export default function App() {
               onReanalyze={(id) => void handleReanalyze(id)}
               reanalyzing={uploading}
               activeIssueId={ws.activeIssueId}
+              onLocate={locateIssue}
             />
+          )}
+          {view === 'mentor-format-check' && (
+            <FormatBatchView tasks={session.tasks} onOpenWorkspace={openWorkspace} onNotify={notify} />
           )}
           {view === 'mentor-classes' && (
             <MentorClassesView

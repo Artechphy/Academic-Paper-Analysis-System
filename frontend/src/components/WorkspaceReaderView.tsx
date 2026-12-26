@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { AiMark } from './Declarations';
+import { VersionCheckPanel } from './FormatCheck';
 import { DraftReview } from './DraftReview';
 import { IssuePanel, type DiscussionProps } from './IssuePanel';
 import { SelfCheckList } from './SelfCheckList';
@@ -53,6 +54,7 @@ interface WorkspaceReaderViewProps {
   workspaceReviews: FinalReview[];
   onOpenSubmit: () => void;
   onOpenSpecDiff: () => void;
+  onLocate: (anchor: IssueAnchor) => void;
   onSelectIssue: (issue: WorkspaceIssue) => void;
   onIssueCreated: (issue: WorkspaceIssue) => void;
   onNotify: (msg: string) => void;
@@ -109,6 +111,7 @@ export function WorkspaceReaderView({
   workspaceReviews,
   onOpenSubmit,
   onOpenSpecDiff,
+  onLocate,
   onSelectIssue,
   onIssueCreated,
   onNotify,
@@ -411,6 +414,17 @@ export function WorkspaceReaderView({
 
       {canUpload && versionDetail && snapshot && snapshot.manual_checklist.length > 0 && (
         <SelfCheckList key={versionDetail.id} versionId={versionDetail.id} items={snapshot.manual_checklist} />
+      )}
+
+      {versionDetail && versionDetail.id === selectedVersionId && (
+        <VersionCheckPanel
+          key={`check-${versionDetail.id}`}
+          workspaceId={workspace.id}
+          version={versionDetail}
+          student={canUpload}
+          onLocate={onLocate}
+          onNotify={onNotify}
+        />
       )}
 
       {workspace.versions.length === 0 ? (

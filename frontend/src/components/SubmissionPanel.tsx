@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Download, FileCheck2, Send, ShieldCheck } from 'lucide-react';
 import { ApiError, apiV2 } from '../api/v2';
 import { AiMark, FixedNotice } from './Declarations';
+import { triggerBlobDownload } from './FormatCheck';
 import { ISSUE_STATUS_LABEL } from './IssuePanel';
 import { ModalDialog } from './ModalDialog';
 import { DiffSummaryBlock } from './SpecUpgradeDialog';
@@ -12,17 +13,6 @@ const VERDICT_META: Record<string, { label: string; tone: 'ok' | 'warn' | 'dange
   revision_requested: { label: '退回修改', tone: 'warn' },
   rejected: { label: '终评不通过', tone: 'danger' },
 };
-
-function triggerBlobDownload(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 interface FormalSubmitDialogProps {
   open: boolean;
@@ -132,6 +122,18 @@ export function FormalSubmitDialog({
                   >
                     {preview.manual_open} 项
                   </span>
+                </span>
+              </div>
+              <div className="prop-row">
+                <span className="prop-key">格式自查</span>
+                <span className="prop-val">
+                  {preview.format_check === null
+                    ? '这一版还没有检查过，仍可提交'
+                    : preview.format_check.status === 'running'
+                      ? '正在检查，仍可提交'
+                      : preview.format_check.status === 'failed'
+                        ? `没有查成：${preview.format_check.error}`
+                        : `按定稿还有 ${preview.format_check.remaining} 条问题，${preview.format_check.checked} 项里 ${preview.format_check.passed} 项没有问题`}
                 </span>
               </div>
               {preview.is_overdue && (

@@ -21,6 +21,7 @@ const ROLE_LABEL: Record<Account['role'], string> = {
 
 const VIEW_TITLES: Record<Exclude<ActiveView, 'workspace-reader'>, string> = {
   'student-home': '今日待办',
+  'mentor-format-check': '格式检测',
   'mentor-home': '今日待办',
   'secretary-home': '任务概览',
   'student-tasks': '任务与班级',

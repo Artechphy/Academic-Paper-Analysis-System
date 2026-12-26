@@ -477,6 +477,14 @@ export interface SubmissionPreview {
   } | null;
   blind_review_mode?: 'single_blind' | 'double_blind' | 'arbitration' | null;
   blind_self_checklist?: string[];
+  /** The self-check of this version as a final paper. Null when it was not checked. It never blocks submitting. */
+  format_check: {
+    status: 'running' | 'completed' | 'failed';
+    error: string | null;
+    remaining: number | null;
+    passed: number | null;
+    checked: number | null;
+  } | null;
   next_sequence: number;
   confirmation: string;
   snapshot: SubmissionSnapshot;
@@ -1011,4 +1019,75 @@ export interface TaskConsensusResponse {
     arbitrated: number;
   };
   items: SubmissionConsensusItem[];
+}
+
+export type FormatCheckMode = 'draft' | 'final';
+
+export interface FormatCheckIssue {
+  message: string;
+  evidence: string[];
+  section: string | null;
+  paragraph_index: number | null;
+}
+
+export interface FormatCheckItem {
+  check: string;
+  title: string;
+  status: 'passed' | 'issues' | 'unreadable' | 'not_applicable';
+  reason: string | null;
+  issues: FormatCheckIssue[];
+}
+
+export interface FormatCheckCounts {
+  remaining: number | null;
+  passed: number | null;
+  checked: number | null;
+  percent: number | null;
+}
+
+export interface FormatCheckResult extends FormatCheckCounts {
+  status: 'running' | 'completed' | 'failed';
+  error: string | null;
+  mode: FormatCheckMode;
+  checker_version: string;
+  finished_at: string | null;
+  scope: string;
+  items: FormatCheckItem[];
+  not_checked: { check: string; title: string; reason: string }[];
+}
+
+export interface FormatCheckRow extends FormatCheckCounts {
+  student: { id: string; name: string; student_no: string | null };
+  class_name: string;
+  submitted: boolean;
+  workspace_id: string | null;
+  version_id: string | null;
+  version_no: number | null;
+  file_name: string | null;
+  mode: FormatCheckMode | null;
+  outcome: 'pending' | 'checked' | 'uncheckable' | 'no_paper';
+  reason: string | null;
+  not_checked: { check: string; title: string; reason: string }[];
+  stale: boolean;
+}
+
+export interface FormatCheckBatch {
+  id: string;
+  task_id: string;
+  created_at: string;
+  running: boolean;
+  total: number;
+  done: number;
+  rows: FormatCheckRow[];
+  added_students: string[];
+  scope: string;
+}
+
+export interface FileJob {
+  job_id: string;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  error: string | null;
+  export_name: string;
+  done: number;
+  total: number;
 }

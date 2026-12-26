@@ -11,7 +11,11 @@ import type {
   DrawPreviewResponse,
   FinalReview,
   FinalVerdict,
+  FileJob,
   FormalSubmission,
+  FormatCheckBatch,
+  FormatCheckMode,
+  FormatCheckResult,
   GraceGrant,
   IssueAction,
   ReviewDrawAuditLog,
@@ -111,7 +115,54 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** Ask for a file. It comes back at once if it was made before, otherwise after its job is done. */
+async function makeFile(path: string, body: object | null, signal: AbortSignal, onProgress?: (job: FileJob) => void) {
+  const get = (target: string, init?: RequestInit) =>
+    fetch(`/api/v2${target}`, {
+      ...init, signal, headers: { Authorization: `Bearer ${getStoredToken()}`, 'Content-Type': 'application/json' },
+    });
+  const check = async (response: Response) => {
+    if (response.ok) return response;
+    const problem = await response.json().catch(() => null);
+    throw new ApiError(response.status, typeof problem?.detail === 'string' ? problem.detail : `生成失败 (${response.status})`);
+  };
+  let response = await check(await get(path, { method: 'POST', body: body && JSON.stringify(body) }));
+  if (response.status === 202) {
+    let job = (await response.json()) as FileJob;
+    while (job.status === 'queued' || job.status === 'running') {
+      onProgress?.(job);
+      await new Promise((resolve) => window.setTimeout(resolve, 1000));
+      job = (await (await check(await get(`${path}/jobs/${job.job_id}`))).json()) as FileJob;
+    }
+    if (job.status === 'failed') throw new ApiError(503, job.error ?? '生成失败，请重试');
+    response = await check(await get(`${path}/jobs/${job.job_id}/download`));
+  }
+  const encoded = response.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  return { blob: await response.blob(), filename: encoded ? decodeURIComponent(encoded) : '下载文件' };
+}
+
+const formatCheckPath = (workspaceId: string, versionId: string) =>
+  `/workspaces/${workspaceId}/versions/${versionId}/format-check`;
+
 export const apiV2 = {
+  startFormatCheck(workspaceId: string, versionId: string, mode: FormatCheckMode) {
+    return request<FormatCheckResult>(`${formatCheckPath(workspaceId, versionId)}?mode=${mode}`, { method: 'POST' });
+  },
+  getFormatCheck(workspaceId: string, versionId: string, mode: FormatCheckMode) {
+    return request<FormatCheckResult>(`${formatCheckPath(workspaceId, versionId)}?mode=${mode}`);
+  },
+  makeFormatCheckPdf(workspaceId: string, versionId: string, mode: FormatCheckMode, signal: AbortSignal) {
+    return makeFile(`${formatCheckPath(workspaceId, versionId)}/pdf`, { mode }, signal);
+  },
+  startFormatCheckBatch(taskId: string) {
+    return request<FormatCheckBatch>(`/tasks/${taskId}/format-check-batches`, { method: 'POST' });
+  },
+  latestFormatCheckBatch(taskId: string) {
+    return request<FormatCheckBatch>(`/tasks/${taskId}/format-check-batches/latest`);
+  },
+  makeFormatCheckPackage(batchId: string, signal: AbortSignal, onProgress: (job: FileJob) => void) {
+    return makeFile(`/format-check-batches/${batchId}/package`, null, signal, onProgress);
+  },
   issueSetup(data: {
     action: 'create' | 'reset'; role: 'student' | 'mentor'; username: string;
     student_no: string | null; display_name: string;

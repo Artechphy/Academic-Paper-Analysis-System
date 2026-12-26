@@ -3,6 +3,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Download,
+  FileCheck2,
   FileText,
   Home,
   Loader2,
@@ -22,6 +23,7 @@ export type ActiveView =
   | 'student-home'
   | 'student-tasks'
   | 'workspace-reader'
+  | 'mentor-format-check'
   | 'mentor-home'
   | 'mentor-classes'
   | 'mentor-review-queue'
@@ -112,6 +114,15 @@ export function AppSidebar({
           )}
           {user.role === 'mentor' && (
             <>
+              <button
+                type="button"
+                className="nav-item"
+                aria-current={view === 'mentor-format-check' ? 'page' : undefined}
+                onClick={() => navTo('mentor-format-check')}
+              >
+                <FileCheck2 size={15} strokeWidth={1.65} />
+                <span className="nav-item-text">格式检测</span>
+              </button>
               <button
                 type="button"
                 className="nav-item"

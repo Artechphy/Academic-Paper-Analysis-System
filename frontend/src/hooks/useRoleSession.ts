@@ -80,11 +80,11 @@ export function useRoleSession(notify: (msg: string) => void) {
         const saved = sessionStorage.getItem(VIEW_STORAGE_KEY) as ActiveView | null;
         const allowed: Record<Account['role'], ActiveView[]> = {
           student: ['student-home', 'student-tasks'],
-          mentor: ['mentor-home', 'mentor-classes', 'mentor-review-queue'],
+          mentor: ['mentor-format-check', 'mentor-home', 'mentor-classes', 'mentor-review-queue'],
           secretary: ['secretary-home', 'secretary-tasks', 'secretary-dashboard', 'secretary-specs'],
         };
         const fallback: ActiveView =
-          account.role === 'secretary' ? 'secretary-home' : account.role === 'mentor' ? 'mentor-home' : 'student-home';
+          account.role === 'secretary' ? 'secretary-home' : account.role === 'mentor' ? 'mentor-format-check' : 'student-home';
         setView(saved && allowed[account.role].includes(saved) ? saved : fallback);
         return loadRoleData(account);
       })
@@ -106,7 +106,7 @@ export function useRoleSession(notify: (msg: string) => void) {
   const handleAuthenticated = useCallback(
     async (account: Account) => {
       setUser(account);
-      setView(account.role === 'secretary' ? 'secretary-home' : account.role === 'mentor' ? 'mentor-home' : 'student-home');
+      setView(account.role === 'secretary' ? 'secretary-home' : account.role === 'mentor' ? 'mentor-format-check' : 'student-home');
       try {
         await loadRoleData(account);
       } catch (err) {

@@ -1,4 +1,4 @@
-"""Opinions drawn in the margin of the annotated PDF, and the export request."""
+"""Opinions and format problems drawn in the margin of the annotated PDF, and the export request."""
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat
@@ -14,7 +14,8 @@ class AnchorLocation(BaseModel):
 
 
 class MarginNote(BaseModel):
-    author: Literal["mentor", "student"]
+    author: Literal["mentor", "student", "check"]
+    label: str = ""  # Heads the card of a format check. Opinions are headed by who wrote them.
     status: Literal["open", "awaiting_review", "closed"]
     title: str
     text: str

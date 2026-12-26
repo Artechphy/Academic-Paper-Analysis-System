@@ -14,6 +14,7 @@ import unicodedata
 import pymupdf
 
 from app.config import settings
+from app.parsers.base import pdf_lock
 from app.parsers.utils import mm_to_pt, pt_to_mm
 
 _PAPER_MM = 297
@@ -226,7 +227,9 @@ def _page_overlay(notes, layout):
         upper = _PAPER_MM - 14 - (count - 1 - i) * gap
         center = min(upper, max(last + gap, y))
         last = center
-        if item.author == "student":
+        if item.author == "check":
+            label, color = latex_escape(item.label), "orange!75!black"
+        elif item.author == "student":
             label, color = ("已解答", "green!55!black") if item.status == "closed" else ("学生提问", "violet!80!black")
         else:
             label, color = ("已处理", "green!55!black") if item.status == "closed" else ("导师批注", "teal!80!black")
@@ -234,7 +237,7 @@ def _page_overlay(notes, layout):
             rf"\node[anchor=west,align=left,text width=71mm,minimum height={min_h}mm,inner sep={inner_sep},"
             rf"rounded corners=1.8mm,draw={color},fill=white,text=black,font={font_cmd}] "
             rf"at ({_CARD_LEFT},{center:.2f}) {{\textcolor{{{color}}}{{\textbf{{{label}}}}} "
-            + latex_escape(item.title[:title_limit]) + r"\\ " + latex_escape(item.text[:note_limit]) + "};"
+            + latex_escape(item.title[:title_limit]) + r"\\{} " + latex_escape(item.text[:note_limit]) + "};"
         )
         leaders.append(
             rf"\draw[-{{Stealth[length=1.8mm]}},semithick,{color}] "
@@ -245,11 +248,21 @@ def _page_overlay(notes, layout):
             + "\n".join(leaders + cards) + r"\end{scope}\end{tikzpicture}")
 
 
-def _tex(pdf, notes, selected, file_name, page_mode):
-    by_page = defaultdict(list)
-    for item in selected:
-        by_page[item.anchor.page].append(item)
-    source_pages = sorted(by_page) if page_mode == "issues_only" else range(1, pdf.page_count + 1)
+def preamble(geometry, packages):
+    """The start of every generated document, up to the first page."""
+    return [
+        r"\documentclass[11pt]{article}",
+        rf"\usepackage[{geometry}]{{geometry}}",
+        rf"\usepackage{{fontspec,xeCJK,{packages}}}",
+        r"\IfFontExistsTF{Songti SC}{\setCJKmainfont{Songti SC}}{"
+        r"\IfFontExistsTF{Noto Serif CJK SC}{\setCJKmainfont{Noto Serif CJK SC}}{"
+        r"\IfFontExistsTF{FandolSong}{\setCJKmainfont{FandolSong}}{\setCJKmainfont{STSong}}}}",
+        r"\pagestyle{empty}\parindent=0pt",
+        r"\begin{document}",
+    ]
+
+
+def _opinion_cover(pdf, notes, selected, source_pages, file_name):
     mentor_notes = [note for note in notes if note.author == "mentor"]
     student_notes = [note for note in notes if note.author == "student"]
     summary_line = (
@@ -257,15 +270,6 @@ def _tex(pdf, notes, selected, file_name, page_mode):
         f"导师批注 {len(mentor_notes)} 条，学生提问 {len(student_notes)} 条。"
     )
     text = [
-        r"\documentclass[11pt]{article}",
-        r"\usepackage[paperwidth=297mm,paperheight=297mm,margin=18mm]{geometry}",
-        r"\usepackage{fontspec,xeCJK,pdfpages,tikz}",
-        r"\usetikzlibrary{arrows.meta}",
-        r"\IfFontExistsTF{Songti SC}{\setCJKmainfont{Songti SC}}{"
-        r"\IfFontExistsTF{Noto Serif CJK SC}{\setCJKmainfont{Noto Serif CJK SC}}{"
-        r"\IfFontExistsTF{FandolSong}{\setCJKmainfont{FandolSong}}{\setCJKmainfont{STSong}}}}",
-        r"\pagestyle{empty}\parindent=0pt",
-        r"\begin{document}",
         r"{\Huge 论文修订批注}\par\vspace{8mm}",
         r"{\Large " + latex_escape(file_name[:190]) + r"}\par\vspace{4mm}",
         summary_line + r"\par\vspace{6mm}",
@@ -283,6 +287,17 @@ def _tex(pdf, notes, selected, file_name, page_mode):
         text.append(r"\vspace{4mm}")
     else:
         text.append(r"当前版本没有批注或提问。\par")
+    return text
+
+
+def _tex(pdf, notes, selected, file_name, page_mode, cover=None):
+    by_page = defaultdict(list)
+    for item in selected:
+        by_page[item.anchor.page].append(item)
+    source_pages = sorted(by_page) if page_mode == "issues_only" else range(1, pdf.page_count + 1)
+    text = preamble("paperwidth=297mm,paperheight=297mm,margin=18mm", "pdfpages,tikz")
+    text.insert(-1, r"\usetikzlibrary{arrows.meta}")
+    text += cover(notes, selected) if cover else _opinion_cover(pdf, notes, selected, source_pages, file_name)
     text.append(r"\clearpage")
     for page in source_pages:
         rect = pdf[page - 1].rect
@@ -290,6 +305,8 @@ def _tex(pdf, notes, selected, file_name, page_mode):
         scale, left, _, width, _ = layout
         horizontal_offset = left + width / 2 - _PAPER_MM / 2
         overlay = _page_overlay(by_page[page], layout)
+        if overlay:
+            overlay = rf"\label{{source-{page}}}" + overlay  # Lets the cover say where this page ended up.
         text.append(
             rf"\includepdf[pages={{{page}}},noautoscale,scale={scale:.7f},"
             rf"offset={{{horizontal_offset:.4f}mm 0mm}},pagecommand={{{overlay}}}]{{source.pdf}}"
@@ -298,7 +315,19 @@ def _tex(pdf, notes, selected, file_name, page_mode):
     return "\n".join(text), len(source_pages) + 1
 
 
-def compile_annotated_pdf(source_pdf, output_path, notes, *, file_name, page_mode="issues_only", paragraphs=()):
+def run_xelatex(template, working, passes):
+    """Typeset one document in a directory of its own and return the PDF."""
+    (working / "annotation.tex").write_text(template, encoding="utf-8")
+    command = [settings.xelatex_bin, "-interaction=nonstopmode", "-halt-on-error",
+               "-no-shell-escape", "annotation.tex"]
+    for _ in range(passes):
+        _execute(command, working, "XeLaTeX", 120)
+    return working / "annotation.pdf"
+
+
+def compile_annotated_pdf(source_pdf, output_path, notes, *, file_name="", page_mode="issues_only", paragraphs=(),
+                          cover=None):
+    """`cover(notes, selected)` returns the lines of a cover of any length. Without it, the cover sums up the opinions."""
     if page_mode not in {"issues_only", "full"}:
         raise ValueError("不支持的 PDF 导出模式。")
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -306,7 +335,7 @@ def compile_annotated_pdf(source_pdf, output_path, notes, *, file_name, page_mod
         working = Path(temporary).resolve()
         source = working / "source.pdf"
         shutil.copyfile(source_pdf, source)
-        with pymupdf.open(source, filetype="pdf") as pdf:
+        with pdf_lock, pymupdf.open(source, filetype="pdf") as pdf:
             # xdvipdfmx requires a content stream even on a genuinely blank included page.
             blank = [page.number for page in pdf if not page.get_contents()]
             for page_index in blank:
@@ -315,17 +344,11 @@ def compile_annotated_pdf(source_pdf, output_path, notes, *, file_name, page_mod
                 pdf.saveIncr()
             located = _locate(notes, pdf, paragraphs)
             selected = select_notes(located)
-            template, expected = _tex(pdf, located, selected, file_name, page_mode)
-        (working / "annotation.tex").write_text(template, encoding="utf-8")
-        command = [settings.xelatex_bin, "-interaction=nonstopmode", "-halt-on-error",
-                   "-no-shell-escape", "annotation.tex"]
-        _execute(command, working, "XeLaTeX", 120)
-        if selected:
-            # TikZ resolves remembered page coordinates from the previous pass.
-            _execute(command, working, "XeLaTeX", 120)
-        compiled = working / "annotation.pdf"
+            template, expected = _tex(pdf, located, selected, file_name, page_mode, cover)
+        # TikZ resolves remembered page coordinates from the previous pass.
+        compiled = run_xelatex(template, working, 2 if selected else 1)
         count = _pdf_page_count(compiled)
-        if count != expected:
+        if count < expected if cover else count != expected:
             raise ExportError(f"批注 PDF 页数不符（预期 {expected}，实际 {count}）。")
         compiled.replace(output_path)
     return count

@@ -789,3 +789,39 @@
   list-style: none;
 }
 .position-picker li button { text-align: left; }
+
+/* Format checks */
+.check-panel {
+  margin-block: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-inspector);
+}
+
+.check-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+.check-bar > :first-child { min-width: 0; }
+.check-bar h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.check-bar select {
+  max-width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-canvas);
+  color: var(--text-primary);
+}
+.check-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.check-actions [aria-pressed="true"] { border-color: var(--accent-primary); background: var(--accent-soft); color: var(--accent-text); }
+.check-note { margin: 8px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-muted); }
+.check-total { margin: 12px 0 0; font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.check-list { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.6; }
+.check-list li { min-width: 0; padding-left: 10px; border-left: 2px solid var(--status-warn); overflow-wrap: anywhere; }
+.check-list strong { font-weight: 600; color: var(--text-primary); }
+.check-list q, .check-list .cell-sub { display: block; color: var(--text-muted); quotes: none; }
+.check-link { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.check-detail td { padding: 0 10px 16px; background: var(--surface-inspector); }
+.check-detail td > div { width: 100%; min-width: 0; }
+.check-detail td::before { display: none; }
+.check-pdf { display: block; width: 100%; height: min(78vh, 900px); margin-top: 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.check-table .cell-num { white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -17,6 +17,7 @@ from app.db.models import (
     ReviewAssignment, ReviewRound, SpecSnapshot, SubmissionGraceGrant, TaskSpecUpgrade, User,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, require_role
+from app.modules.format_check.service import find_result, summarize
 from app.modules.reviews.blind import BLIND_SELF_CHECKLIST, active_blind_round_mode
 from app.modules.reviews.consensus import submission_conclusions
 from app.modules.tasks.router import FIXED_RUBRIC, SubmissionPolicy
@@ -223,6 +224,16 @@ def _build_preview(
     }
 
 
+def _self_check(db, version: PaperVersion) -> dict | None:
+    """What the student is told before submitting. Not part of the confirmation, and never a reason to refuse."""
+    result = find_result(db, version.id)
+    if result is None:
+        return None
+    summary = summarize(result.items, "final") if result.status == "completed" else {}
+    return {"status": result.status, "error": result.error} | {
+        key: summary.get(key) for key in ("remaining", "passed", "checked")}
+
+
 @router.get("/workspaces/{workspace_id}/submissions/preview")
 def preview_submission(workspace_id: UUID, actor: Actor, db: Database, version_id: UUID = Query()):
     require_role(actor, "student")
@@ -231,7 +242,8 @@ def preview_submission(workspace_id: UUID, actor: Actor, db: Database, version_i
     version, paper = _version_for_actor(workspace_id, version_id, actor, db)
     policy, is_overdue, grace_grant = _ensure_submittable(db, workspace, task, version, paper)
     _read_original(db, paper)
-    return _build_preview(db, workspace, task, version, paper, policy, is_overdue=is_overdue, grace_grant=grace_grant)
+    return _build_preview(db, workspace, task, version, paper, policy, is_overdue=is_overdue, grace_grant=grace_grant
+                          ) | {"format_check": _self_check(db, version)}
 
 
 def _already_delivered(db, workspace, data: ConfirmSubmission) -> FormalSubmission | None:

@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.modules.auth.accounts import router as accounts_router
 from app.modules.auth.router import router as auth_router
+from app.modules.format_check.router import router as format_check_router
 from app.modules.issues.imports import router as comment_imports_router
 from app.modules.issues.router import router as issues_router
 from app.modules.packages.router import router as packages_router
@@ -34,3 +35,4 @@ router.include_router(blind_reviews_router)
 router.include_router(dashboard_router)
 router.include_router(todos_router)
 router.include_router(packages_router)
+router.include_router(format_check_router)

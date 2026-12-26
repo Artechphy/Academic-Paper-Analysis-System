@@ -708,3 +708,60 @@ class TaskAuditLog(Base):
     reason: Mapped[str] = mapped_column(Text, server_default="")
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FormatCheckResult(Base):
+    """What the format checks found in one version. One row for each version of the checks."""
+    __tablename__ = "format_check_results"
+    __table_args__ = (
+        UniqueConstraint("version_id", "checker_version", name="uq_format_check_results_version_checker"),
+        CheckConstraint("status IN ('running','completed','failed')", name="ck_format_check_results_status"),
+        CheckConstraint("(status = 'completed') = (items IS NOT NULL)", name="ck_format_check_results_items"),
+        CheckConstraint("(status = 'failed') = (error IS NOT NULL)", name="ck_format_check_results_error"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    version_id: Mapped[UUID] = mapped_column(ForeignKey("paper_versions.id"))
+    file_sha256: Mapped[str] = mapped_column(CHAR(64))
+    checker_version: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(16))
+    error: Mapped[str | None] = mapped_column(Text)
+    items: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB(none_as_null=True))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class FormatCheckBatch(Base):
+    __tablename__ = "format_check_batches"
+    __table_args__ = (Index("ix_format_check_batches_task_mentor", "task_id", "mentor_id", "created_at"),)
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    task_id: Mapped[UUID] = mapped_column(ForeignKey("paper_tasks.id"))
+    mentor_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    checker_version: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FormatCheckBatchItem(Base):
+    """One student in a batch, and the version that was to be checked when the mentor started it."""
+    __tablename__ = "format_check_batch_items"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "student_id", name="uq_format_check_batch_items_student"),
+        CheckConstraint("mode IS NULL OR mode IN ('draft','final')", name="ck_format_check_batch_items_mode"),
+        CheckConstraint("outcome IN ('pending','checked','uncheckable','no_paper')",
+                        name="ck_format_check_batch_items_outcome"),
+        CheckConstraint("coalesce(mode = 'final', false) = (submission_id IS NOT NULL)",
+                        name="ck_format_check_batch_items_final"),
+        CheckConstraint("(outcome = 'checked') = (result_id IS NOT NULL)", name="ck_format_check_batch_items_result"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    batch_id: Mapped[UUID] = mapped_column(ForeignKey("format_check_batches.id"))
+    student_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    workspace_id: Mapped[UUID | None] = mapped_column(ForeignKey("paper_workspaces.id"))
+    version_id: Mapped[UUID | None] = mapped_column(ForeignKey("paper_versions.id"), index=True)
+    submission_id: Mapped[UUID | None] = mapped_column(ForeignKey("formal_submissions.id"))
+    mode: Mapped[str | None] = mapped_column(String(8))
+    outcome: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str | None] = mapped_column(Text)
+    result_id: Mapped[UUID | None] = mapped_column(ForeignKey("format_check_results.id"))
