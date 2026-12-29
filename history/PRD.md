@@ -1,12 +1,14 @@
 # 校园论文分析与协作平台 · 产品需求文档（PRD v3.1）
 
+> **已归档（2026-12-28），不作为依据。** 这是产品需求 v3.1，写着“平台不判定合格”，已被推翻。现行需求见[需求总览](../docs/requirements.md)，旧编号见[对照表](../docs/requirements/old-numbers.md)。文中的“现行”“冻结”都指当时。
+
 | 文档属性 | 内容 |
 | :--- | :--- |
 | **产品名称** | 校园论文分析与协作平台（原「论文格式合规性分析系统」产品级重构） |
 | **文档版本** | `v3.1`（与 docs 同步，第 17.1 节记录已确认决策） |
 | **更新日期** | 2026-12-24 |
 | **适用范围** | 面向学生、指导老师、盲审评委、教学秘书的校园论文交付与协作全流程 |
-| **替代关系与历史追溯** | 本文档自生效起替代根目录 [SPEC.md](./history/SPEC.md) 与 [PHASE5_SPEC.md](./history/PHASE5_SPEC.md) 作为当前项目的**顶层产品定义**。两份规格保留 v1 技术历史。条款级需求以 [REQUIREMENT](docs/REQUIREMENT.md) 冻结稿为准，本文与之冲突时以冻结稿为准。[2026-12-06 交接快照](history/HANDOFF-2026-12-06.md)的第 6 节记录 v1 复用证据，第 2–4 节记录 v2 原型及蓝图。 |
+| **替代关系与历史追溯** | 本文档自生效起替代根目录 [SPEC.md](SPEC.md) 与 [PHASE5_SPEC.md](PHASE5_SPEC.md) 作为当前项目的**顶层产品定义**。两份规格保留 v1 技术历史。条款级需求以 [REQUIREMENT](REQUIREMENT.md) 冻结稿为准，本文与之冲突时以冻结稿为准。[2026-12-06 交接快照](HANDOFF-2026-12-06.md)的第 6 节记录 v1 复用证据，第 2–4 节记录 v2 原型及蓝图。 |
 | **工程治理对接** | 本文档仅定义产品模型、业务流程、能力需求、旧系统资产映射与验收口径，不替代软件架构设计（Software Design）、数据库表设计或 API 契约；[第 18 章](#engineering-entry)链接现行标准和切片。 |
 
 ### v3.1 变化摘要
@@ -26,10 +28,10 @@ flowchart LR
 
 | 变化 | 内容 | 依据 |
 | :--- | :--- | :--- |
-| 格式检测放回平台 | 重新做 13 项能从原文证明的检查，不恢复旧代码；学生和导师发起时才查 | [REQ-017@v1](docs/REQUIREMENT.md#req-017-v1)、[ADR-010@v1](docs/DESIGN.md#adr-010-v1) |
-| 整批报告、批注版 PDF 和给教秘的包 | 导师点一次检查全部学生，结果一次打包 | [REQ-018@v1](docs/REQUIREMENT.md#req-018-v1)、[REQ-019@v1](docs/REQUIREMENT.md#req-019-v1)、[REQ-020@v1](docs/REQUIREMENT.md#req-020-v1) |
-| 学生自查 | 学生自己检查、改稿，截止前选定一个版本提交 | [REQ-021@v1](docs/REQUIREMENT.md#req-021-v1) |
-| 停用无关功能 | 意见、提问、处理说明、下载包、审稿包、终评、盲审、仲裁和选题建议没有页面入口；后端和数据保留 | [ADR-011@v1](docs/DESIGN.md#adr-011-v1) |
+| 格式检测放回平台 | 重新做 13 项能从原文证明的检查，不恢复旧代码；学生和导师发起时才查 | [REQ-017@v1](REQUIREMENT.md#req-017-v1)、[ADR-010@v1](platform-v3.1/DESIGN.md#adr-010-v1) |
+| 整批报告、批注版 PDF 和给教秘的包 | 导师点一次检查全部学生，结果一次打包 | [REQ-018@v1](REQUIREMENT.md#req-018-v1)、[REQ-019@v1](REQUIREMENT.md#req-019-v1)、[REQ-020@v1](REQUIREMENT.md#req-020-v1) |
+| 学生自查 | 学生自己检查、改稿，截止前选定一个版本提交 | [REQ-021@v1](REQUIREMENT.md#req-021-v1) |
+| 停用无关功能 | 意见、提问、处理说明、下载包、审稿包、终评、盲审、仲裁和选题建议没有页面入口；后端和数据保留 | [ADR-011@v1](platform-v3.1/DESIGN.md#adr-011-v1) |
 
 **怎么读本文**：标“停用”的内容是 v3.0 的设计，保留原文，恢复时再用，现在页面上没有。需求和设计已由用户确认。实现进度见 14.4 节。
 
@@ -37,10 +39,10 @@ flowchart LR
 
 | 变化 | 内容 | 依据 |
 | :--- | :--- | :--- |
-| 规则检测退出平台 | 上传只解析，不检测、不打格式分；提交、评审、看板不再依赖检测；检测代码一次删除，数据留在库中 | [ADR-008@v1](docs/DESIGN.md#adr-008-v1)、[规则检测反例](report/detection-audit/规则检测反例.md) |
-| 平台成为师生 Agent 的中介 | 学生和导师在本地用 Agent 改稿、审稿；平台提供下载包和审稿包，只接收本人确认的内容 | [ADR-009@v1](docs/DESIGN.md#adr-009-v1) |
-| 意见只来自人 | 问题单只放导师意见和学生提问；导入的 Agent 意见经导师逐条审核才发出 | [REQ-006@v2](docs/REQUIREMENT.md#req-006-v2)、[REQ-015@v1](docs/REQUIREMENT.md#req-015-v1) |
-| 处理说明与 AI 辅助标记 | 新版本逐条回应未关闭的导师意见；意见、处理说明和终评都标明是否 AI 辅助 | [REQ-016@v1](docs/REQUIREMENT.md#req-016-v1)、[BR-003@v1](docs/REQUIREMENT.md#br-003-v1) |
+| 规则检测退出平台 | 上传只解析，不检测、不打格式分；提交、评审、看板不再依赖检测；检测代码一次删除，数据留在库中 | [ADR-008@v1](platform-v3.1/DESIGN.md#adr-008-v1)、[规则检测反例](../report/detection-audit/规则检测反例.md) |
+| 平台成为师生 Agent 的中介 | 学生和导师在本地用 Agent 改稿、审稿；平台提供下载包和审稿包，只接收本人确认的内容 | [ADR-009@v1](platform-v3.1/DESIGN.md#adr-009-v1) |
+| 意见只来自人 | 问题单只放导师意见和学生提问；导入的 Agent 意见经导师逐条审核才发出 | [REQ-006@v2](REQUIREMENT.md#req-006-v2)、[REQ-015@v1](REQUIREMENT.md#req-015-v1) |
+| 处理说明与 AI 辅助标记 | 新版本逐条回应未关闭的导师意见；意见、处理说明和终评都标明是否 AI 辅助 | [REQ-016@v1](REQUIREMENT.md#req-016-v1)、[BR-003@v1](REQUIREMENT.md#br-003-v1) |
 
 ---
 
@@ -88,7 +90,7 @@ v3.1 按指导老师的意见再调整：导师要的是少花时间，不是更
 
 ### 2.1 产品定义
 
-> 平台用固定规则检查格式，不判定论文是否合格，也不调用模型分析论文，见 [BR-001@v3](docs/REQUIREMENT.md#br-001-v3)。早期的[研究优先级规划](history/ANALYSIS-PLAN.md)已停止，分析同类论文与研究方向归[个人论文工作区](paper-workspace/docs/requirements.md)。
+> 平台用固定规则检查格式，不判定论文是否合格，也不调用模型分析论文，见 [BR-001@v3](REQUIREMENT.md#br-001-v3)。早期的[研究优先级规划](ANALYSIS-PLAN.md)已停止，分析同类论文与研究方向归[个人论文工作区](../paper-workspace/docs/requirements.md)。
 
 **帮导师省下核对时间的论文交付平台：学生自查后提交，导师一次检查全部学生，结果打包交给教秘。**
 
@@ -104,8 +106,8 @@ v3.1 按指导老师的意见再调整：导师要的是少花时间，不是更
 - **协作载体**：统一业务数据流；与本地 Agent 之间只靠人下载和上传文件。
 - **专业能力**：解析子系统负责阅读与定位；格式检测只报能从原文证明的问题。
 - **最终交付物**：正式提交的论文、整批报告和批注版 PDF，打成一个包。
-- **核心设计思想**：**让数据承担协作的复杂性，让用户只承担与自身职责有关的决策**；不靠把复杂度转给人换取能力（[BR-002@v1](docs/REQUIREMENT.md#br-002-v1)）。
-- **Agent 不是许愿机**：Agent 的产出进入平台前由本人逐项确认并标明 AI 辅助，终评由人作出（[BR-003@v1](docs/REQUIREMENT.md#br-003-v1)）。
+- **核心设计思想**：**让数据承担协作的复杂性，让用户只承担与自身职责有关的决策**；不靠把复杂度转给人换取能力（[BR-002@v1](REQUIREMENT.md#br-002-v1)）。
+- **Agent 不是许愿机**：Agent 的产出进入平台前由本人逐项确认并标明 AI 辅助，终评由人作出（[BR-003@v1](REQUIREMENT.md#br-003-v1)）。
 
 ### 2.3 产品目标
 
@@ -161,7 +163,7 @@ v2 把检测引擎当作“论文格式在线评测”，以自助检测支撑�
 
 | 原借鉴 | 放弃原因 |
 | :--- | :--- |
-| 自助检测（Run） | 真实论文上误报多，学生要逐条判断真假，复杂度转回给人，见[规则检测反例](report/detection-audit/规则检测反例.md) |
+| 自助检测（Run） | 真实论文上误报多，学生要逐条判断真假，复杂度转回给人，见[规则检测反例](../report/detection-audit/规则检测反例.md) |
 | 免重传重判（Rejudge） | 没有检测就无需重判；规范升版改为提示哪些要求变了 |
 | 格式分与通过判定 | 平台不评价论文（BR-001）。v3.1 的格式正确率只说明查过的项里有几项没问题，不表示合格 |
 
@@ -204,7 +206,7 @@ v3.1 重新提供自查，但不是恢复这一借鉴：只查 13 项能从原�
 | **学生** | 明确要求、交稿前自己查出格式问题、按时提交定稿 | 认领记录、论文版本、自查、正式提交 | 规范、约束说明、模板、自查结果与批注版 PDF | 本地高频改稿 + 自查 + 阶段性交付 |
 | **盲审评委**（停用） | 在不知学生身份的前提下完成终评 | 终评结论与评语、回避申请 | 脱敏审稿包、评审标准 | 集中批量 |
 
-> **角色边界说明**（评审部分停用）：指导老师默认承担其指导学生的最终评审职责；平台在业务语义上将「指导关系（班级归属）」与「最终评审责任人（评审分配）」分离（决策 `D-04`），盲审评委由教秘按轮次抽签指派（[REQ-012@v2](docs/REQUIREMENT.md#req-012-v2)）。
+> **角色边界说明**（评审部分停用）：指导老师默认承担其指导学生的最终评审职责；平台在业务语义上将「指导关系（班级归属）」与「最终评审责任人（评审分配）」分离（决策 `D-04`），盲审评委由教秘按轮次抽签指派（[REQ-012@v2](REQUIREMENT.md#req-012-v2)）。
 
 ---
 
@@ -338,7 +340,7 @@ v3.0 的意见往返（下载包、处理说明、审稿包、意见导入与复
 | **关闭条件** | 仅导师确认关闭，学生随新版本标「已改」后转为待复核 | 导师确认关闭 | — |
 | **AI 辅助** | 导入后通过的自动标明；手写的由导师声明 | 学生声明 | 导入即视为 AI 辅助 |
 
-v2 的自动纠错问题不再生成；既有记录留在库中，不再展示，也不计入任何数量（[API-013@v1](docs/DESIGN.md#api-013-v1)）。
+v2 的自动纠错问题不再生成；既有记录留在库中，不再展示，也不计入任何数量（[API-013@v1](platform-v3.1/DESIGN.md#api-013-v1)）。
 
 ### 7.3 论文工作空间与正式交付状态流转
 
@@ -461,7 +463,7 @@ flowchart TD
 | **FR-12** | **批注版 PDF 与给教秘的包** | 每篇一份批注版 PDF，问题写在页边，首页列全；导师一次下载报告、已提交论文的原稿和批注版 PDF，自己交给教秘。 | 导师 | 只写问题和证据，不写改法；未正式提交的稿子和结果不进包；结果过期时先提示重查；教秘端没有下载入口。 |
 | **FR-13** | **学生自查** | 学生对自己的任一 Word 版本发起检查，看问题、下载批注版 PDF，改稿后再查。 | 学生 | 与导师检测用同一套检查项，结果相同；不向导师和教秘显示自查次数和过程；不影响提交。 |
 
-条款级定义见 [REQUIREMENT](docs/REQUIREMENT.md)：FR-01 对应 REQ-001，FR-02 对应 REQ-002，FR-03 对应 REQ-003，FR-04 对应 REQ-004，FR-05 对应 REQ-005 与 REQ-016，FR-06 对应 REQ-006，FR-07 对应 REQ-007、REQ-012 与 REQ-013，FR-08 对应 REQ-008，FR-09 对应 REQ-014，FR-10 对应 REQ-015，FR-11 对应 REQ-017 与 REQ-018，FR-12 对应 REQ-019 与 REQ-020，FR-13 对应 REQ-021。
+条款级定义见 [REQUIREMENT](REQUIREMENT.md)：FR-01 对应 REQ-001，FR-02 对应 REQ-002，FR-03 对应 REQ-003，FR-04 对应 REQ-004，FR-05 对应 REQ-005 与 REQ-016，FR-06 对应 REQ-006，FR-07 对应 REQ-007、REQ-012 与 REQ-013，FR-08 对应 REQ-008，FR-09 对应 REQ-014，FR-10 对应 REQ-015，FR-11 对应 REQ-017 与 REQ-018，FR-12 对应 REQ-019 与 REQ-020，FR-13 对应 REQ-021。
 
 ---
 
@@ -481,12 +483,12 @@ flowchart TD
 | **检查结果与批注版 PDF** | 仅可查看本人论文的结果 | 仅可查看自己检查过的所带学生的结果 | 平台上不可见，只能从导师转交的包里看到 |
 | **正式交付** | 提交本人选定的版本，查看提交记录 | 查看所带学生的提交记录 | 查看任务下全部提交状态并导出 |
 
-意见与讨论、意见草稿两行停用。盲审评委停用；恢复后只能看到受派提交的脱敏原件、评审标准和脱敏审稿包，看不到工作空间的版本链、过程意见与实时事件（[REQ-012@v2](docs/REQUIREMENT.md#req-012-v2)）。
+意见与讨论、意见草稿两行停用。盲审评委停用；恢复后只能看到受派提交的脱敏原件、评审标准和脱敏审稿包，看不到工作空间的版本链、过程意见与实时事件（[REQ-012@v2](REQUIREMENT.md#req-012-v2)）。
 
 ### 11.2 关键业务规则
 
 1. **防篡改快照规则**：任务发布固化规范与约束说明快照；学生正式提交固化论文版本；任何上游变更均采用「新增版本」而非覆盖历史。
-2. **Agent 产出须经人确认**（停用功能恢复后适用）：意见草稿、处理说明和终评都由本人确认后才生效；每个确认页和每份指引开头显示固定提示「Agent 不是许愿机，确认即由本人负责」，不可关闭（[BR-003@v1](docs/REQUIREMENT.md#br-003-v1)）。
+2. **Agent 产出须经人确认**（停用功能恢复后适用）：意见草稿、处理说明和终评都由本人确认后才生效；每个确认页和每份指引开头显示固定提示「Agent 不是许愿机，确认即由本人负责」，不可关闭（[BR-003@v1](REQUIREMENT.md#br-003-v1)）。
 3. **AI 辅助如实标明**：导入后通过的意见自动标明；手写意见、处理说明和终评由本人声明；平台只知道本人声明的情况。
 4. **定位不猜测**：检查结果在批注版 PDF 里找不到原文位置时，只列在首页并注明。以下为停用的意见定位规则：意见定位到段落或预览页框选；导入草稿的摘录在原文中找不到即标「未定位」；旧版本的意见在新版本中对不上原文时，只列在清单里，跨版本不伪造位置对应。
 5. **逾期与准入可配置规则**：是否允许截止前重交、逾期宽限权限，均作为任务级可配置策略，不写死为不可调整的硬编码限制。
@@ -525,7 +527,7 @@ flowchart TD
 
 <a id="legacy-analysis"></a>
 
-> **v3 状态**：本章记录 2026-12-06 立项时的评估。规则引擎、规则书聚合、自动问题与在线修订已按 [ADR-008@v1](docs/DESIGN.md#adr-008-v1) 退役，下表第 3、4、8、16 行以该方案为准；检测误报的实测见[规则检测反例](report/detection-audit/规则检测反例.md)。解析、存储、权限与协作部分仍然有效。
+> **v3 状态**：本章记录 2026-12-06 立项时的评估。规则引擎、规则书聚合、自动问题与在线修订已按 [ADR-008@v1](platform-v3.1/DESIGN.md#adr-008-v1) 退役，下表第 3、4、8、16 行以该方案为准；检测误报的实测见[规则检测反例](../report/detection-audit/规则检测反例.md)。解析、存储、权限与协作部分仍然有效。
 
 代码路径和行号对应 v1 提交 `dd09a67`。本节严格区分**原有文档声明**、**实际代码实现**与**本次实测验证的运行能力**（2026-12-06 本地只读运行 `backend/.venv/bin/pytest -q`，实测 **204 passed, 0 failed**，覆盖解析器、规则引擎、API、修订会话与真实 PDF 回归测试）。
 
@@ -542,7 +544,7 @@ flowchart TD
      - `rule_sets.degree_level` 数据库约束写死为 `('master', 'doctor', 'general')`（`models.py:36`），缺少本科（`bachelor`）/课程论文（`course`）等校园高频类型；
      - `backend/app/revisions/docx_fixer.py:105-110` 修复偶数页页眉时硬编码了原校本偶数页页眉模板（现已去硬编码支持 `even_template` / `even_pattern`）；
      - `backend/app/schemas/rules.py:36` 与 `backend/app/services/revision_service.py:18,345` 直接引用 `PKU_RULES_BY_CODE`；
-     - `backend/app/engine/utils.py:25-45` 与 `backend/app/parsers/base.py:43-58` 的章节/封面识别主要覆盖中文学位论文，且据[原交接 §6.1](history/HANDOFF-2026-12-06.md#legacy-assets)的样本记录暂不支持全英文论文正文。
+     - `backend/app/engine/utils.py:25-45` 与 `backend/app/parsers/base.py:43-58` 的章节/封面识别主要覆盖中文学位论文，且据[原交接 §6.1](HANDOFF-2026-12-06.md#legacy-assets)的样本记录暂不支持全英文论文正文。
 
 #### 问题二：旧分析结果是否具备稳定的错误分类、规则标识与定位信息，能否支撑跨版本 Issue 关联与解决验证？
 
@@ -562,17 +564,17 @@ flowchart TD
 - **中度耦合、需解耦扩展区**：`backend/app/db/models.py` 与 `check_service.py` 强绑定旧「单人批次（`check_batches`）」模型，且 `create_batch` 在单个 HTTP 请求内同步串行解析与检测（大文件或多学生并发时易阻塞 1–2 个 Uvicorn Worker）；`v_batch_summary` / `v_rule_violation_stats` 视图面向全局单租户聚合，无任务/权限隔离。
 - **重度耦合、须重构或降级隔离区**：
   - `frontend/src/App.tsx`（582 行单文件 SPA，无路由、无登录态、写死 3 个旧 Tab）必须按新信息架构重构，但内部展示组件（如 `ViolationDrawer` 的按页/按规则视图、`RuleTemplatesView`、`VerdictBadge`、`RulebookPanel`）可抽取适配；
-  - `RevisionSession` 在线 DOCX 修订工作台（Phase 5）重度耦合单人 `CheckRun`，且旧工作台存在[原交接 §6.2](history/HANDOFF-2026-12-06.md#legacy-backlog)记录的 2 项遗留短板（PDF 无原生阅读器、ECharts 图片识别异常），新平台非目标建设在线编辑器，故不应将其绑定进 MVP 核心协作闭环。
+  - `RevisionSession` 在线 DOCX 修订工作台（Phase 5）重度耦合单人 `CheckRun`，且旧工作台存在[原交接 §6.2](HANDOFF-2026-12-06.md#legacy-backlog)记录的 2 项遗留短板（PDF 无原生阅读器、ECharts 图片识别异常），新平台非目标建设在线编辑器，故不应将其绑定进 MVP 核心协作闭环。
 
 ### 13.2 完整能力资产映射表
 
 | # | 新产品能力 | 对应新需求 | 服务业务场景 | 原系统实现位置及核验证据 | 当前真实可用程度 | 处置判断 | 主要依赖及限制 | 改造成本与风险 | 对产品范围的影响 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | 1 | **论文文件上传与存储** | `FR-05` | 学生上传草稿版本与定稿 | `backend/app/services/paper_service.py`（`upload_name`、SHA-256 原子硬链落盘）；`nginx.conf`（150MB 上限）；`test_api.py` 通过 | **高（已验证运行）** | **复用 + 扩展** | 仅支持 `.docx`/`.pdf`；无权限鉴权、无工作空间/版本号归属；当前走批次上传入口 | **低**（增加单篇版本上传入口与归属元数据，保留底层存储） | 无负面影响，可支撑 MVP |
-| 2 | **DOCX / PDF 文档解析** | `FR-05` | 提取统一格式快照 `DocumentIR` | `backend/app/parsers/{base,docx_parser,pdf_parser}.py`、`schemas/ir.py`；204 项 pytest 含 7 篇真实知网 PDF 回归通过 | **高（中文论文已实测；存在已知边界）** | **复用** | 暂不支持全英文论文正文；[历史图表样本](history/HANDOFF-2026-12-06.md#legacy-backlog)记录 ECharts 导出图存在漏检/渲染异常；同步解析大 PDF 耗 CPU | **低–中**（封装为异步/隔离调用，解析逻辑本身零推倒重来） | MVP 明确限定中文论文为主，解析异常走 `EX-01` 容错 |
+| 2 | **DOCX / PDF 文档解析** | `FR-05` | 提取统一格式快照 `DocumentIR` | `backend/app/parsers/{base,docx_parser,pdf_parser}.py`、`schemas/ir.py`；204 项 pytest 含 7 篇真实知网 PDF 回归通过 | **高（中文论文已实测；存在已知边界）** | **复用** | 暂不支持全英文论文正文；[历史图表样本](HANDOFF-2026-12-06.md#legacy-backlog)记录 ECharts 导出图存在漏检/渲染异常；同步解析大 PDF 耗 CPU | **低–中**（封装为异步/隔离调用，解析逻辑本身零推倒重来） | MVP 明确限定中文论文为主，解析异常走 `EX-01` 容错 |
 | 3 | **格式规范检测引擎** | `FR-02`, `FR-05` | 自动规范检测与换规则免重传重判 | `backend/app/engine/{evaluator,rules_catalog,utils}.py`；完全解耦 DB，`test_engine.py` 通过 | **高（已验证运行）** | **退役（ADR-008）** | 固定 21 条规则代码；PDF 对页眉双横线/目录排版等仅部分支持（通过 `applies_to` 诚实跳过） | **低**（外包一层任务规范快照加载适配器） | MVP 不支持无代码编写新规则代码，采用参数化配置 |
 | 4 | **修改建议与规则书聚合** | `FR-06` | 将数百条原始违规收敛为可读指引与自动 Issue | `backend/app/revisions/consolidator.py`（`global`/`cluster`/`point` 聚类）；`llm_advisor.py`（DeepSeek 建议 + 确定性降级）；`test_revisions.py` 通过 | **高（已验证运行）** | **退役（ADR-008）** | `consolidator` 目前嵌入在 `revision_service` 内部；LLM 调用有外部 API 费用与 25s 超时风险 | **低–中**（将 `consolidator` 抽离为分析子系统独立能力；LLM 保持可选降级） | **关键降本点**：用规则书聚合直接支撑自动 Issue，避免刷屏 |
-| 5 | **违规结果与原文定位展示** | `FR-05`, `FR-06` | 学生/导师查看检测依据与定位摘录 | `frontend/src/components/{ViolationDrawer,RulebookPanel,VerdictBadge}.tsx`（按页/按规则双视图、高亮异常片段） | **中–高（UI 已构建；PDF 无原生预览）** | **场景适配** | 当前 `.pdf` 无内嵌原生阅读器（仅文本摘录，见[历史 P0-1](history/HANDOFF-2026-12-06.md#legacy-backlog)），图表无法直接预览 | **中**（拆解组件嵌入新工作空间与 Issue 详情；原生 PDF 预览可列为 v2.1 或按需补齐） | MVP 以「页码/章节/原文摘录 + 下载原件」保底，不阻塞闭环 |
+| 5 | **违规结果与原文定位展示** | `FR-05`, `FR-06` | 学生/导师查看检测依据与定位摘录 | `frontend/src/components/{ViolationDrawer,RulebookPanel,VerdictBadge}.tsx`（按页/按规则双视图、高亮异常片段） | **中–高（UI 已构建；PDF 无原生预览）** | **场景适配** | 当前 `.pdf` 无内嵌原生阅读器（仅文本摘录，见[历史 P0-1](HANDOFF-2026-12-06.md#legacy-backlog)），图表无法直接预览 | **中**（拆解组件嵌入新工作空间与 Issue 详情；原生 PDF 预览可列为 v2.1 或按需补齐） | MVP 以「页码/章节/原文摘录 + 下载原件」保底，不阻塞闭环 |
 | 6 | **任务专属分析环境（规范库）** | `FR-02` | 教秘为不同论文任务配置并冻结规范 | `models.py`（`RuleSet`/`RuleItem`）、`api/v1/rule_sets.py`、`schemas/rules.py`、`frontend/.../RuleTemplatesView.tsx` | **中（支持模板克隆与调参，但缺快照冻结）** | **扩展** | `PATCH /rule-items` 原地修改破坏 `UX-07`；`degree_level` 枚举缺本科/课程；校验引用 `PKU_RULES_BY_CODE` | **中**（新增规范快照冻结机制、扩展学位/任务类型标签、解除校本校验耦合） | MVP 支持选择内置模板或克隆调参并冻结快照，不支持自由写代码规则 |
 | 7 | **论文版本管理** | `FR-05`, `FR-07` | 工作空间内连续版本演进与正式快照 | `models.py`（`Paper` + `CheckRun` 独立记录，无版本链） | **低（仅有单文件存储与重检，无版本链）** | **扩展** | 旧 `Paper` 按文件名分行，缺少 `workspace_id`、`version_no`、`is_archived` 与正式交付快照模型 | **中**（在既有 `Paper` 之上引入版本链与交付快照关联） | 核心主干能力，MVP 必做 |
 | 8 | **自动纠错 Issue 与复检闭环** | `FR-06` | 自动发现问题、复检消错、防重复建单 | 无原生 Issue 模型；可组合 `evaluator.py` + `consolidator.py` 产出 | **无现成业务模型（有强算法底座）** | **已建成后退役（ADR-008）** | 外部编辑重传后 `paragraph_index`/`bbox` 会漂移，无法保证单点精确匹配 | **中**（建设统一 Issue 领域模型 + 规则级跨版本对账器） | MVP 采规则级匹配 + 不确定提示（不伪造精确段落匹配） |
@@ -609,8 +611,8 @@ flowchart TD
 
 > 已交付原生 PDF 阅读批注、解析增强、自定义评分权重与盲审仲裁；辅助修订工具按 D-03 不再接入。
 
-- **内嵌原生 PDF 阅读器与坐标高亮定位**（承接[历史 P0-1](history/HANDOFF-2026-12-06.md#legacy-backlog)，让导师和学生在页内直接看图/表并点选 `bbox` 发起 Issue）。
-- **解析专项增强**：修复 ECharts 图表识别及 3 处[历史盲测边角](history/HANDOFF-2026-12-06.md#legacy-backlog)；新增外语专业全英文论文模板。
+- **内嵌原生 PDF 阅读器与坐标高亮定位**（承接[历史 P0-1](HANDOFF-2026-12-06.md#legacy-backlog)，让导师和学生在页内直接看图/表并点选 `bbox` 发起 Issue）。
+- **解析专项增强**：修复 ECharts 图表识别及 3 处[历史盲测边角](HANDOFF-2026-12-06.md#legacy-backlog)；新增外语专业全英文论文模板。
 - **精细化评审扩展**：支持教秘自定义评分维度权重、盲审/交叉评审指派（利用 MVP 预留的 `reviewer_id` 语义）。
 - **辅助修订工具融合**：按试点反馈决定是否解耦校本硬编码后，将 DOCX 一键样式修复与批注 PDF 导出深度接入工作空间。
 
@@ -618,16 +620,16 @@ flowchart TD
 
 | 顺序 | 内容 | 依据 |
 | :--- | :--- | :--- |
-| 1 | 删除外围：旧版 v1 接口、在线修订、AI 修订建议；共用代码移入解析子系统 | [ADR-008@v1](docs/DESIGN.md#adr-008-v1) 步骤 1 |
+| 1 | 删除外围：旧版 v1 接口、在线修订、AI 修订建议；共用代码移入解析子系统 | [ADR-008@v1](platform-v3.1/DESIGN.md#adr-008-v1) 步骤 1 |
 | 2 | 删除检测主体：上传后只解析，没有检测记录也能提意见、提交和评审，界面、看板、盲审和导出不再出现检测内容 | ADR-008 步骤 2 |
-| 3 | 学生下载包：Word 批注版、意见、规范、约束说明、模板、指引 | [REQ-014@v1](docs/REQUIREMENT.md#req-014-v1)、[API-014@v1](docs/DESIGN.md#api-014-v1) |
-| 4 | 约束说明、处理说明与 AI 辅助标记 | [REQ-016@v1](docs/REQUIREMENT.md#req-016-v1)、[API-016@v1](docs/DESIGN.md#api-016-v1) |
-| 5 | 审稿包与意见导入审核 | [REQ-015@v1](docs/REQUIREMENT.md#req-015-v1)、[API-015@v1](docs/DESIGN.md#api-015-v1) |
+| 3 | 学生下载包：Word 批注版、意见、规范、约束说明、模板、指引 | [REQ-014@v1](REQUIREMENT.md#req-014-v1)、[API-014@v1](platform-v3.1/DESIGN.md#api-014-v1) |
+| 4 | 约束说明、处理说明与 AI 辅助标记 | [REQ-016@v1](REQUIREMENT.md#req-016-v1)、[API-016@v1](platform-v3.1/DESIGN.md#api-016-v1) |
+| 5 | 审稿包与意见导入审核 | [REQ-015@v1](REQUIREMENT.md#req-015-v1)、[API-015@v1](platform-v3.1/DESIGN.md#api-015-v1) |
 | 6 | 用新建数据走通全流程，由用户验收 | [PRD 第 16 章](#product-acceptance) |
 
-第 1 至 5 项已完成并测试。第 6 项已于 2026-12-23 由用户确认验收，已知问题和没有验证的内容见[验收报告](report/v3/acceptance/README.md)。任务拆分、完成定义与实施约束见 [v3 任务拆分](report/v3-plan.md)。
+第 1 至 5 项已完成并测试。第 6 项已于 2026-12-23 由用户确认验收，已知问题和没有验证的内容见[验收报告](../report/v3/acceptance/README.md)。任务拆分、完成定义与实施约束见 [v3 任务拆分](../report/v3-plan.md)。
 
-个人论文工作区是另一个项目，首版只支持 Word，需求见[个人论文工作区需求](paper-workspace/docs/requirements.md)。
+个人论文工作区是另一个项目，首版只支持 Word，需求见[个人论文工作区需求](../paper-workspace/docs/requirements.md)。
 
 ### 14.4 v3.1（格式检测与停用）
 
@@ -748,14 +750,14 @@ flowchart TD
 | **D-04** | **指导老师与最终评审老师关系** | **方案 A（已确认·MVP 导师兼任终评 + 预留独立 `reviewer`）**：首期默认由学生所属班级指导老师完成最终评审，数据模型预留独立评审人字段支撑 v2.1 盲审/交叉评审。 | 方案 B（MVP 强制教秘手动分配独立评委，已否决）。 |
 | **D-05** | **规范发布后变更策略** | **方案 A′（2026-12-20 修订·不可变快照 + 升版提示）**：任务发布固化规范与约束说明快照；教秘修订生成新版本号，历史提交保留原依据；未提交学生看到哪些要求和约束变了，自行处理，平台不重判。 | 原方案 A 升版免重传重判（随检测退役废止）；方案 B 发布后彻底禁止改规范（已否决）。 |
 | **D-06** | **首期认证与师生入驻方式** | **方案 A（已确认·本地账号 + 邀请码/名单导入）**：采用平台本地账号体系与班级邀请码/CSV 名单导入，不依赖校园统一身份认证（CAS/OAuth）与教务系统 API。 | 方案 B（首期对接校园 CAS 与教务系统，已否决）。 |
-| **D-07** | **前端视觉题材与风格方向** | **现代 SaaS 工作台（已确认）**：面向三角色教学事务，采用此前选定的 `saas-editorial-workspace` 桌面三栏设计。详细约束见 [PR-UI-01@v3](docs/DESIGN.md#pr-ui-01-v3)。 | 沿用旧版 v1 主题或学习 WPS 审阅台定位（已排除）。 |
-| **D-12** | **规则检测去留** | **一次删除（2026-12-20 确认退役，2026-12-21 改为一次删除）**：按 [ADR-008@v1](docs/DESIGN.md#adr-008-v1) 分两步删除，没有停用期，不兼容旧交付；检测数据留在库中，不再展示；格式与前后一致的核对归个人论文工作区。 | 提高规则准确率后保留（已否决：误报使复杂度转回给人）。 |
-| **D-13** | **平台与 Agent 的关系** | **平台作为中介（2026-12-20 确认）**：平台不运行 Agent、不发凭据，用下载包和导入文件交换；导师意见导入后逐条审核才发出；意见、处理说明和终评标明 AI 辅助；盲审评委也可用 Agent，终评由本人填写（[ADR-009@v1](docs/DESIGN.md#adr-009-v1)）。 | 给 Agent 发令牌直接写入平台（已否决：绕过人的确认）；平台核对处理说明（已否决：违反 BR-001）。 |
-| **D-14** | **格式检测放回平台** | **重新做 13 项（2026-12-24 确认）**：依据指导老师的意见。只报能从原文证明的问题，显示格式正确率但不判定合格；不恢复旧代码，不写进意见列表。取代 D-12 中“格式核对归个人论文工作区”的部分（[ADR-010@v1](docs/DESIGN.md#adr-010-v1)）。 | 恢复旧检测（已否决：误报多）；单独做一个工具，不接入平台（已改）。 |
+| **D-07** | **前端视觉题材与风格方向** | **现代 SaaS 工作台（已确认）**：面向三角色教学事务，采用此前选定的 `saas-editorial-workspace` 桌面三栏设计。详细约束见 [PR-UI-01@v3](platform-v3.1/DESIGN.md#pr-ui-01-v3)。 | 沿用旧版 v1 主题或学习 WPS 审阅台定位（已排除）。 |
+| **D-12** | **规则检测去留** | **一次删除（2026-12-20 确认退役，2026-12-21 改为一次删除）**：按 [ADR-008@v1](platform-v3.1/DESIGN.md#adr-008-v1) 分两步删除，没有停用期，不兼容旧交付；检测数据留在库中，不再展示；格式与前后一致的核对归个人论文工作区。 | 提高规则准确率后保留（已否决：误报使复杂度转回给人）。 |
+| **D-13** | **平台与 Agent 的关系** | **平台作为中介（2026-12-20 确认）**：平台不运行 Agent、不发凭据，用下载包和导入文件交换；导师意见导入后逐条审核才发出；意见、处理说明和终评标明 AI 辅助；盲审评委也可用 Agent，终评由本人填写（[ADR-009@v1](platform-v3.1/DESIGN.md#adr-009-v1)）。 | 给 Agent 发令牌直接写入平台（已否决：绕过人的确认）；平台核对处理说明（已否决：违反 BR-001）。 |
+| **D-14** | **格式检测放回平台** | **重新做 13 项（2026-12-24 确认）**：依据指导老师的意见。只报能从原文证明的问题，显示格式正确率但不判定合格；不恢复旧代码，不写进意见列表。取代 D-12 中“格式核对归个人论文工作区”的部分（[ADR-010@v1](platform-v3.1/DESIGN.md#adr-010-v1)）。 | 恢复旧检测（已否决：误报多）；单独做一个工具，不接入平台（已改）。 |
 | **D-15** | **停用与检测无关的功能** | **拿掉页面入口，后端和数据保留（2026-12-24 确认）**：导师不批注、不回答提问、不在平台上终评。D-01、D-02、D-04、D-13 中涉及意见、终评和盲审的部分随之停用。 | 只从演示中略过（已改）；连后端一起删除（已否决：以后可能恢复）。 |
-| **D-16** | **学生自查** | **学生自己检查并选定版本提交（2026-12-24 确认）**：结果不用导师转告；细则见 [REQ-021@v1](docs/REQUIREMENT.md#req-021-v1)。 | 演示阶段学生看不到结果（已改）。 |
+| **D-16** | **学生自查** | **学生自己检查并选定版本提交（2026-12-24 确认）**：结果不用导师转告；细则见 [REQ-021@v1](REQUIREMENT.md#req-021-v1)。 | 演示阶段学生看不到结果（已改）。 |
 
-D-08 至 D-11 在 [v2.1 规划](report/v2.1-plan.md)第 4 节确认，涉及实时同步、双盲脱敏、分歧仲裁等，本表不重复。
+D-08 至 D-11 在 [v2.1 规划](../report/v2.1-plan.md)第 4 节确认，涉及实时同步、双盲脱敏、分歧仲裁等，本表不重复。
 
 ### 17.2 当前推进所采用的非关键设计假设
 
@@ -773,8 +775,8 @@ D-08 至 D-11 在 [v2.1 规划](report/v2.1-plan.md)第 4 节确认，涉及实�
 
 <a id="engineering-entry"></a>
 
-- 条款级需求与设计见 `docs/` 目录：[REQUIREMENT.md](docs/REQUIREMENT.md)、[ARCHITECTURE.md](docs/ARCHITECTURE.md)、[FLOW.md](docs/FLOW.md)、[DESIGN.md](docs/DESIGN.md)、[CRITERIA.md](docs/CRITERIA.md)。
-- 本地启动、测试与当前实现概览见 [HANDOFF.md](HANDOFF.md)。
-- 解析子系统边界见 [ADR-001@v2](docs/DESIGN.md#adr-001-v2)；检测退役见 [ADR-008@v1](docs/DESIGN.md#adr-008-v1)；平台作为 Agent 中介见 [ADR-009@v1](docs/DESIGN.md#adr-009-v1)（停用）；格式检测见 [ADR-010@v1](docs/DESIGN.md#adr-010-v1)；停用功能见 [ADR-011@v1](docs/DESIGN.md#adr-011-v1)。
-- 快照不可变见 [PR-01@v2](docs/DESIGN.md#pr-01-v2) 和 [DB-001@v1](docs/DESIGN.md#db-001-v1)，意见定位见 [PR-03@v2](docs/DESIGN.md#pr-03-v2)，单篇解析容错与鉴权见 [PR-05@v2](docs/DESIGN.md#pr-05-v2) 和 [PR-02@v1](docs/DESIGN.md#pr-02-v1)，Agent 产出须经人确认见 [PR-12@v1](docs/DESIGN.md#pr-12-v1)。
-- 个人论文工作区需求见 [paper-workspace/docs/requirements.md](paper-workspace/docs/requirements.md)。
+- 条款级需求与设计见 `docs/` 目录：[REQUIREMENT.md](REQUIREMENT.md)、[ARCHITECTURE.md](platform-v3.1/ARCHITECTURE.md)、[FLOW.md](platform-v3.1/FLOW.md)、[DESIGN.md](platform-v3.1/DESIGN.md)、[CRITERIA.md](CRITERIA.md)。
+- 本地启动、测试与当前实现概览见 [HANDOFF.md](../HANDOFF.md)。
+- 解析子系统边界见 [ADR-001@v2](platform-v3.1/DESIGN.md#adr-001-v2)；检测退役见 [ADR-008@v1](platform-v3.1/DESIGN.md#adr-008-v1)；平台作为 Agent 中介见 [ADR-009@v1](platform-v3.1/DESIGN.md#adr-009-v1)（停用）；格式检测见 [ADR-010@v1](platform-v3.1/DESIGN.md#adr-010-v1)；停用功能见 [ADR-011@v1](platform-v3.1/DESIGN.md#adr-011-v1)。
+- 快照不可变见 [PR-01@v2](platform-v3.1/DESIGN.md#pr-01-v2) 和 [DB-001@v1](platform-v3.1/DESIGN.md#db-001-v1)，意见定位见 [PR-03@v2](platform-v3.1/DESIGN.md#pr-03-v2)，单篇解析容错与鉴权见 [PR-05@v2](platform-v3.1/DESIGN.md#pr-05-v2) 和 [PR-02@v1](platform-v3.1/DESIGN.md#pr-02-v1)，Agent 产出须经人确认见 [PR-12@v1](platform-v3.1/DESIGN.md#pr-12-v1)。
+- 个人论文工作区需求见 [paper-workspace/docs/requirements.md](../paper-workspace/docs/requirements.md)。

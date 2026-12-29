@@ -7,23 +7,25 @@ updated_at: "2026-12-24"
 
 # CRITERIA — 校园论文分析与协作平台 验收口径与固定分母
 
+> **已归档（2026-12-28），不作为依据。** 这是验收口径 v3.1，写着“平台不判定合格”，已被推翻。现行需求见[需求总览](../docs/requirements.md)，旧编号见[对照表](../docs/requirements/old-numbers.md)。文中的“现行”“冻结”都指当时。
+
 > 在行动前确立**不可私自删减的固定分母**与独立观察读口。分母涵盖 PRD 第 16 章的业务目标及工程回归。每个 `(范围, 条款, case)` 唯一，按切片增量冻结。
 >
 > 2026-12-20 按 v3 冻结稿同步：行不删除。与检测相关的 case 标为已退役或部分退役，写明由哪一行取代；v3 新增 17 行。退役的 case 不再计入通过率分母，部分退役的 case 只验收仍有效的判据。
 >
-> 2026-12-21 随 [ADR-008@v1](DESIGN.md#adr-008-v1) 改为一次删除，调整 v3-no-detection-dependency、detection-optional-migration、v3-ui-no-detection、v3-parse-only 四行判据，去掉旧交付兼容；polyglot-worm-and-nul-lossless 去掉检测产物集合，因为不再产生检测产物。行数不变。
+> 2026-12-21 随 [ADR-008@v1](platform-v3.1/DESIGN.md#adr-008-v1) 改为一次删除，调整 v3-no-detection-dependency、detection-optional-migration、v3-ui-no-detection、v3-parse-only 四行判据，去掉旧交付兼容；polyglot-worm-and-nul-lossless 去掉检测产物集合，因为不再产生检测产物。行数不变。
 >
 > 2026-12-21 用户同意 pdf-parser-echarts-and-edge-cases、polyglot-worm-and-nul-lossless 改用合成样本，因为旧样本已归档，现有北大论文没有对应内容。这两行不再是真实论文的证据；原 9 份旧样本的回归要求一并去掉，真实论文由 golden matrix 测试覆盖，该项目前仍失败。
 
-> 2026-12-23 随 [ADR-009@v1](DESIGN.md#adr-009-v1) 的格式修订，调整 student-package-word-comments、student-package-isolation、import-version-and-locate、agent-exchange-migration 四行判据，新增 import-reply-to-issue、mentor-return-to-student 两行；ai-assisted-and-fixed-notice 补上手写意见的声明。
+> 2026-12-23 随 [ADR-009@v1](platform-v3.1/DESIGN.md#adr-009-v1) 的格式修订，调整 student-package-word-comments、student-package-isolation、import-version-and-locate、agent-exchange-migration 四行判据，新增 import-reply-to-issue、mentor-return-to-student 两行；ai-assisted-and-fixed-notice 补上手写意见的声明。
 >
-> 2026-12-23 随 [ADR-009@v1](DESIGN.md#adr-009-v1) 放宽摘录定位，调整 student-package-word-comments、import-version-and-locate 两行判据，已随 T-6 实现。
+> 2026-12-23 随 [ADR-009@v1](platform-v3.1/DESIGN.md#adr-009-v1) 放宽摘录定位，调整 student-package-word-comments、import-version-and-locate 两行判据，已随 T-6 实现。
 
-> 2026-12-23 随 [ADR-007@v1](DESIGN.md#adr-007-v1) 补充定稿规则，新增 round-owns-final-review、student-sees-final-conclusion 两行。原来的 consensus-dispute-and-arbitration 没有测导师这条路，验收时漏过了。
+> 2026-12-23 随 [ADR-007@v1](platform-v3.1/DESIGN.md#adr-007-v1) 补充定稿规则，新增 round-owns-final-review、student-sees-final-conclusion 两行。原来的 consensus-dispute-and-arbitration 没有测导师这条路，验收时漏过了。
 
 > 2026-12-23 T-7 的核对结果见[验收报告](../report/v3/acceptance/README.md)。本文只写判据，不记通过与否。
 
-> 2026-12-24 随 [ADR-010@v1](DESIGN.md#adr-010-v1) 和 [ADR-011@v1](DESIGN.md#adr-011-v1) 新增 15 行，行不删除。标「入口停用」的 case 不计入本轮验收分母，后端回归测试照跑，恢复功能时再验收；标「部分停用」的只验收仍有入口的部分。新增行随设计一起待用户确认。
+> 2026-12-24 随 [ADR-010@v1](platform-v3.1/DESIGN.md#adr-010-v1) 和 [ADR-011@v1](platform-v3.1/DESIGN.md#adr-011-v1) 新增 15 行，行不删除。标「入口停用」的 case 不计入本轮验收分母，后端回归测试照跑，恢复功能时再验收；标「部分停用」的只验收仍有入口的部分。新增行随设计一起待用户确认。
 
 ## 固定分母
 
