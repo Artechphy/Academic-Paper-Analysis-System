@@ -19,3 +19,7 @@
 | test_real_pdf_golden_evaluation_matrix | 仍失败。使用含 12 份 PDF 的样本目录，遇到目录文字被当作公式时中止，无法证明整组通过。与[既有记录](checker-baseline.md)一致。本次没有改动解析器或放宽断言。 |
 
 验证只覆盖本次运行条件。线上持续集成没有私有 PDF，不能替代上述真实文档测试。
+
+## 首次推送后的 Linux 复测
+
+合并提交 `245e10a` 的 GitHub 后端测试有 716 项通过、19 项跳过、1 项失败。断网 Linux 容器复现了 `test_circled_numbers_are_printed` 的失败。PDF 提取出的圈号是 ➀➁➂，原文为 ①②③。后续仅在 XeTeX 公共导言中启用原文保留，未改测试断言。原用例在 macOS 和本地 Linux 容器均复测通过。此修正不涉及源论文 PDF 的解析。

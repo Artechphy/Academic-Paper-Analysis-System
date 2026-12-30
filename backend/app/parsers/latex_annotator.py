@@ -262,6 +262,7 @@ def preamble(geometry, packages):
         r"\IfFontExistsTF{Noto Serif CJK SC}{\setCJKmainfont{Noto Serif CJK SC}}{"
         r"\IfFontExistsTF{FandolSong}{\setCJKmainfont{FandolSong}}{\setCJKmainfont{STSong}}}}",
         r'\xeCJKDeclareCharClass{CJK}{"2460->"2473}',  # ① to ⑳. The Latin font does not have them.
+        r"\XeTeXgenerateactualtext=1",  # Preserve Unicode when the font shares glyphs, e.g. ① and ➀.
         r"\pagestyle{empty}\parindent=0pt",
         r"\begin{document}",
     ]
