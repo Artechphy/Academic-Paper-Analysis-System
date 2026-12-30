@@ -56,28 +56,34 @@ nano /opt/paper-analyzer/.env
 
 ## 4. 发布与验收
 
-1. **手动触发**：推送代码不会部署。在 GitHub 仓库 **Actions → Build and Deploy to Ubuntu** 点击 **Run workflow**，标签留空，`.github/workflows/deploy.yml` 会从所选分支的当前提交执行：
+1. **手动触发**：此流程说明适用于 `claude/v3-impl-7e13fd` 的[工作流](../.github/workflows/deploy.yml)。该分支仅手动触发，本地 main 的工作流仍监听推送，且含脱敏前历史，禁止推送。运行前先完成下方升级检查。在 GitHub 仓库 **Actions → Build and Deploy to Ubuntu** 点击 **Run workflow**，标签留空，`.github/workflows/deploy.yml` 会从所选分支的当前提交执行：
    - 前端构建校验（`pnpm build`）
    - 后端镜像构建，在容器内连接 `postgres:18-alpine` 与 `mongo:7.0` 执行迁移检查和 `pytest`（真实论文不进 CI，依赖它们的用例跳过）
    - 推送 `backend:sha-<7位>` / `web:sha-<7位>` 与 `latest` 到 GHCR
    - SSH 上传 `docker-compose.prod.yml` 与 `deploy.sh` 到 `/opt/paper-analyzer/`，执行 `alembic upgrade head`、`python -m app.db.seed` 并重启容器
 2. **指定版本回滚**：
    - 同一入口输入历史标签（如 `sha-abc1234`）可以重放部署。
-   - 只有两个版本的数据库结构相同时才能直接回滚，原因见下面的「升级到 v3」。
+   - 只有两个版本的数据库结构相同时才能直接回滚，原因见下面的「数据库升级与回滚」。
 3. **验收检查**：
    - 浏览器访问 `http://<服务器IP>/` 能打开工作台；
    - 访问 `http://<服务器IP>/api/v1/health` 返回 `{"status":"ok","database":"connected","mongodb":"connected"}`；
-   - 上传一篇 `.docx` 或 `.pdf` 论文，解析完成后能在线阅读；由导师提一条意见，再导出批注版 PDF，验证中文批注正常显示；
-   - 学生下载「下载包」，能解压，批注版 Word 里能看到这条意见。
+   - 在隔离演示环境使用获准的本地测试材料。教秘发布任务，导师建班，学生认领并上传允许的 Word，确认可预览、自查且没有教师评价入口。
+   - 选版提交，导师批量检查并下载交付包。核对原稿、报告与批注来自同一次提交，草稿与其结果不进包。教秘看板只能看到进度。
+   - 区分[部署版本已有能力](../../../../report/verification/checker-baseline.md)与[新版验收标准](../docs/requirements.md#验收标准)。尚未启用判定的版本不能显示合格结论。运行冒烟检查不等于完成产品验收。
 
-### 升级到 v3（迁移 `0016`、`0017`）
+### 数据库升级与回滚
 
-| 事项 | 做法 |
-| :--- | :--- |
-| 先查正式提交 | 在服务器的部署目录执行下面的命令。结果不为 0 时 `0016` 会拒绝升级，先停下，设计旧交付怎样读取 |
-| 先备份 | 备份 PostgreSQL、MongoDB 和 `paper_storage` 三个数据卷。部署脚本不会自动备份 |
-| 前后端一起更新 | `0017` 之后上传、发布、升版、提意见和终评都多了必填项，旧前端不能配新后端 |
-| 不能直接退回旧镜像 | 旧镜像不认识新的迁移编号，部署脚本执行迁移时会报错。要退回，先用备份恢复数据 |
+**升级任何数据库前先查正式提交行数。** 非零立即停止。查不到表、无法连接或不能确定目标环境时也不能当作零行。先确认当前迁移版本和数据保留方案，再决定如何处理。手动重放历史标签也要检查。
+
+| 迁移 | 影响 |
+|---|---|
+| `0016_detection_optional` | 正式提交解除旧检测依赖，非零提交会阻止这一迁移 |
+| `0017_agent_exchange` | 上传、发布和升版等请求有新增字段，前后端必须配套 |
+| [0018_format_check](../backend/alembic/versions/0018_format_check.py) | 新增单篇结果、导师批次和学生明细及保护触发器。此版本不代表排版检查与合格判定已经开发完成 |
+
+先备份 PostgreSQL、MongoDB 和 `paper_storage` 三个数据卷。[部署脚本](deploy.sh)会执行升级与初始化，不自动备份。只有数据库结构兼容时才能重放旧镜像。结构不兼容须先制定备份恢复方案，不能直接降级。
+
+在服务器部署目录检查正式提交数。
 
 ```bash
 docker compose -f docker-compose.prod.yml exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM formal_submissions"'

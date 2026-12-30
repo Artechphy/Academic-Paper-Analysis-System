@@ -32,6 +32,12 @@ material/
 /report/detection-audit/*.csv
 /report/detection-audit/*.png
 /report/v2.1-s1/screenshots/
+/history/**/*.docx
+/history/**/*.pdf
+!/history/**/模板/*.docx
+/history/4-agent-exchange/detection-audit/*.csv
+/history/4-agent-exchange/detection-audit/*.png
+/history/2-campus-platform/v2.1-s1/screenshots/
 *.log
 
 # OS
