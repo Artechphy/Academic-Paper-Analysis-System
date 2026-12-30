@@ -776,7 +776,7 @@ D-08 至 D-11 在 [v2.1 规划](../2-campus-platform/v2.1-plan.md)第 4 节确�
 <a id="engineering-entry"></a>
 
 - 条款级需求与设计见 `docs/` 目录：[REQUIREMENT.md](REQUIREMENT.md)、[ARCHITECTURE.md](platform-v3.1/ARCHITECTURE.md)、[FLOW.md](platform-v3.1/FLOW.md)、[DESIGN.md](platform-v3.1/DESIGN.md)、[CRITERIA.md](CRITERIA.md)。
-- 本地启动、测试与当前实现概览见 [工程计划](../../../../../PLAN.md)。
+- 本地启动、测试与当前实现概览见 [工程计划](../../PLAN.md)。
 - 解析子系统边界见 [ADR-001@v2](platform-v3.1/DESIGN.md#adr-001-v2)；检测退役见 [ADR-008@v1](platform-v3.1/DESIGN.md#adr-008-v1)；平台作为 Agent 中介见 [ADR-009@v1](platform-v3.1/DESIGN.md#adr-009-v1)（停用）；格式检测见 [ADR-010@v1](platform-v3.1/DESIGN.md#adr-010-v1)；停用功能见 [ADR-011@v1](platform-v3.1/DESIGN.md#adr-011-v1)。
 - 快照不可变见 [PR-01@v2](platform-v3.1/DESIGN.md#pr-01-v2) 和 [DB-001@v1](platform-v3.1/DESIGN.md#db-001-v1)，意见定位见 [PR-03@v2](platform-v3.1/DESIGN.md#pr-03-v2)，单篇解析容错与鉴权见 [PR-05@v2](platform-v3.1/DESIGN.md#pr-05-v2) 和 [PR-02@v1](platform-v3.1/DESIGN.md#pr-02-v1)，Agent 产出须经人确认见 [PR-12@v1](platform-v3.1/DESIGN.md#pr-12-v1)。
 - 个人论文工作区需求见 [paper-workspace/docs/requirements.md](../../paper-workspace/docs/requirements.md)。

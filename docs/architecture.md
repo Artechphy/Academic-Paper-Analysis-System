@@ -1,6 +1,6 @@
 # 系统架构
 
-[全局流程](workflow.md) · [数据模型](data-model.md) · [实现差距](../../../../PLAN.md)
+[全局流程](workflow.md) · [数据模型](data-model.md) · [实现差距](../PLAN.md)
 
 ## 系统上下文
 
@@ -84,7 +84,7 @@ flowchart LR
 
 ## 决策记录
 
-产品决策见[需求总览](requirements.md#已定决策)，单篇处理见[检测设计](design/06-format-check.md#局部决策)。
+产品决策见[需求总览](requirements.md#已定决策)，单篇处理见[检测设计](design/06-format-check.md#局部决策)，逐项规则见[检测规则](format-rules.md#决策索引)。
 
 | 编号 | 决策 | 原因 | 放弃的方案和代价 | 日期 |
 |---|---|---|---|---|

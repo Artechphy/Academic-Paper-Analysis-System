@@ -28,13 +28,11 @@ material/
 /poc/
 /report/**/*.docx
 /report/**/*.pdf
-!/report/**/模板/*.docx
 /report/detection-audit/*.csv
 /report/detection-audit/*.png
 /report/v2.1-s1/screenshots/
 /history/**/*.docx
 /history/**/*.pdf
-!/history/**/模板/*.docx
 /history/4-agent-exchange/detection-audit/*.csv
 /history/4-agent-exchange/detection-audit/*.png
 /history/2-campus-platform/v2.1-s1/screenshots/
@@ -43,3 +41,22 @@ material/
 # OS
 .DS_Store
 Thumbs.db
+
+# 本地工作区和试跑材料。公开验证记录逐项加入版本控制。
+/.agents/01-presentation.md
+/.agents/02-design.md
+/.agents/03-execution.md
+/.claude/
+/*.pptx
+/全局项目架构与三大工作区注册方案.md
+/report/*
+!/report/advisor-guidance.md
+!/report/verification/
+/report/verification/*
+!/report/verification/*.md
+!/report/format-check/
+/report/format-check/*
+!/report/format-check/合成稿预期表.md
+!/report/presentation/
+/report/presentation/*
+!/report/presentation/实现核对.md

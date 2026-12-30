@@ -68,7 +68,7 @@
 | FR-01 至 FR-08 | 分别与 REQ-001 至 REQ-008 相同 |
 | FR-09、FR-10 | 与 REQ-014、REQ-015 相同 |
 | FR-11、FR-12、FR-13 | 与 REQ-017 和 REQ-018、REQ-019 和 REQ-020、REQ-021 相同 |
-| EX-01 解析失败 | AC-204、AC-211、AC-214。扫描版的提示没有做，列为[已知偏差](../../../../../report/verification/checker-baseline.md#已知问题) |
+| EX-01 解析失败 | AC-204、AC-211、AC-214。扫描版的提示没有做，列为[已知偏差](../../report/verification/checker-baseline.md#已知问题) |
 | EX-02 传错文件 | AC-202、AC-209。“作废旧版本”取消：系统从来没有这个操作，重新上传就够了 |
 | EX-03 规范变更 | AC-111、AC-119 |
 | EX-04 导师未回复 | AC-504 |

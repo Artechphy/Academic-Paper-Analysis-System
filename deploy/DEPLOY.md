@@ -56,7 +56,7 @@ nano /opt/paper-analyzer/.env
 
 ## 4. 发布与验收
 
-1. **手动触发**：此流程说明适用于 `claude/v3-impl-7e13fd` 的[工作流](../.github/workflows/deploy.yml)。该分支仅手动触发，本地 main 的工作流仍监听推送，且含脱敏前历史，禁止推送。运行前先完成下方升级检查。在 GitHub 仓库 **Actions → Build and Deploy to Ubuntu** 点击 **Run workflow**，标签留空，`.github/workflows/deploy.yml` 会从所选分支的当前提交执行：
+1. **手动触发**：`main` 的[部署工作流](../.github/workflows/deploy.yml)仅支持手动触发。运行前先完成下方升级检查。在 GitHub 仓库 **Actions → Build and Deploy to Ubuntu** 点击 **Run workflow**，标签留空，`.github/workflows/deploy.yml` 会从所选分支的当前提交执行：
    - 前端构建校验（`pnpm build`）
    - 后端镜像构建，在容器内连接 `postgres:18-alpine` 与 `mongo:7.0` 执行迁移检查和 `pytest`（真实论文不进 CI，依赖它们的用例跳过）
    - 推送 `backend:sha-<7位>` / `web:sha-<7位>` 与 `latest` 到 GHCR
@@ -69,7 +69,7 @@ nano /opt/paper-analyzer/.env
    - 访问 `http://<服务器IP>/api/v1/health` 返回 `{"status":"ok","database":"connected","mongodb":"connected"}`；
    - 在隔离演示环境使用获准的本地测试材料。教秘发布任务，导师建班，学生认领并上传允许的 Word，确认可预览、自查且没有教师评价入口。
    - 选版提交，导师批量检查并下载交付包。核对原稿、报告与批注来自同一次提交，草稿与其结果不进包。教秘看板只能看到进度。
-   - 区分[部署版本已有能力](../../../../report/verification/checker-baseline.md)与[新版验收标准](../docs/requirements.md#验收标准)。尚未启用判定的版本不能显示合格结论。运行冒烟检查不等于完成产品验收。
+   - 区分[部署版本已有能力](../report/verification/checker-baseline.md)与[新版验收标准](../docs/requirements.md#验收标准)。尚未启用判定的版本不能显示合格结论。运行冒烟检查不等于完成产品验收。
 
 ### 数据库升级与回滚
 

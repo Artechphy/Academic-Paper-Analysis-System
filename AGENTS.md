@@ -4,9 +4,9 @@
 
 ## 工作区摘要
 
-两个检出共用主目录的 `.agents/`。进入项目先在主目录运行 `python3 harness/workspace_review.py` 检查两边的提交位置，再按任务阅读 `01-presentation.md`、`02-design.md` 或 `03-execution.md`。文件缺失或过时时，回查实现工作树的需求、设计、代码以及共享计划和验证证据。不要从摘要推导新决定。
+本地工作区摘要位于 `.agents/`。进入项目先在主目录运行 `python3 harness/workspace_review.py` 检查 main 的提交位置和未提交变化，再按任务阅读 `01-presentation.md`、`02-design.md` 或 `03-execution.md`。文件缺失或过时时，回查项目根目录的需求、设计、代码以及工程计划和验证证据。不要从摘要推导新决定。
 
-每次提交记录变化，每项任务结束时评估三个视角并增量同步，阶段交付时全面复核。恢复时检查外部提交和未提交变化，优先核实影响当前操作的事实。复核方法见[维护说明](../../../harness/README.md#工作区摘要复核)。只读时不改文件。三个摘要均为本地派生文件，不提交。
+每次提交记录变化，每项任务结束时评估三个视角并增量同步，阶段交付时全面复核。恢复时检查外部提交和未提交变化，优先核实影响当前操作的事实。复核方法见[维护说明](harness/README.md#工作区摘要复核)。只读时不改文件。三个摘要均为本地派生文件，不提交。
 
 ## 去哪里找
 
@@ -15,8 +15,9 @@
 | 产品决定、角色、范围、验收条件 | [需求](docs/requirements.md) |
 | 跨角色协作与十套具体流程 | [流程索引](docs/workflow.md)，按问题进入 `docs/design/` 对应文件 |
 | 技术取舍、停用边界、数据关系 | [架构](docs/architecture.md) · [数据模型](docs/data-model.md) |
-| 检测规则、定位、页面和批注渲染 | [06 格式检测](docs/design/06-format-check.md) |
-| 工程进度与验证 | [总体计划](../../../PLAN.md) · [测试环境](../../../harness/README.md) · [验证基线](../../../report/verification/checker-baseline.md) |
+| 每项检查查什么、什么情况不报 | [检测规则](docs/format-rules.md) |
+| 归组、判定、定位、页面和批注渲染 | [06 格式检测](docs/design/06-format-check.md) |
+| 工程进度与验证 | [总体计划](PLAN.md) · [测试环境](harness/README.md) · [验证基线](report/verification/checker-baseline.md) |
 | 接口与表定义 | 各流程末尾的实现入口、[路由](backend/app/api/v2/router.py)、[模型](backend/app/db/models.py)和[迁移](backend/alembic/versions/) |
 | 部署、导师意见、方向变化 | [部署](deploy/DEPLOY.md) · [导师意见](report/advisor-guidance.md) · [历史](history/README.md) |
 
@@ -51,7 +52,7 @@
 | `docs/` 只写应该是什么样 | 做到哪一步写在总体计划里，以前怎样写在 `history/` 里 |
 | 归档文档都有抬头 | 写明属于哪个阶段、哪些结论已推翻、现在看哪里 |
 | 编号不重名 | 产品决策 `D-3xx`，架构 `D-1xx`，设计 `D-2xx`，验收 `AC-nnn`，检查项 `C-n` 和 `F-n` |
-| 文件组织 | `docs/` 四份全局文档，`docs/design/` 一套流程一个英文编号文件，正文中文。按需组织章节，不拆子目录 |
+| 文件组织 | `docs/` 五份全局文档，`docs/design/` 一套流程一个英文编号文件，正文中文。按需组织章节，不拆子目录 |
 | 变更检查 | 复核流程、数据、验收和证据。验收条件改变就重新标待验收，历史证据不追溯改写 |
 
-当前工作树之外的本地主检出含脱敏前内容，不推送本地 main 或备份引用，不清理只存在于主检出的试跑材料。
+日常开发在根目录的 `main` 进行。禁止推送脱敏前历史或备份引用。保留 input/、material/、poc/、report/ 中的本地试跑材料。推送只触发持续集成，部署须单独授权并手动触发，前后端一起更新。

@@ -205,7 +205,13 @@ def test_draft_never_leaks(s4_runtime, monkeypatch):
     detail = f"{at.url}/comment-imports/{imported['id']}"
     assert _json(client.get(detail, headers=at.mentor)) == imported and imported["item_count"] == 2
     with sessions() as db:
-        assert db.scalar(text("SELECT count(*) FROM pg_trigger WHERE tgname='protect_comment_import'")) == 1
+        # The public schema can also be migrated. Check the table this session uses.
+        assert db.scalar(text("""
+            SELECT count(*) FROM pg_trigger
+            WHERE tgrelid = 'comment_imports'::regclass
+              AND tgname = 'protect_comment_import'
+              AND tgenabled IN ('O', 'A')
+        """)) == 1
 
     # Nobody else, not even another mentor of the same paper, can read or decide a draft.
     outsider, other_id = _make_mentor(sessions, "mentor_other", "同篇评审")

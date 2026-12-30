@@ -1,6 +1,6 @@
 # 校园论文分析与协作平台 · v3 任务拆分
 
-> **已归档，不作为依据。** 属于[第 4 阶段：Agent 中介](../README.md)。已推翻或失效：平台不做格式检测、平台作 Agent 中介。任务已在 2026-12-23 验收，不再是现行任务表；仍有效的约束已移到 [AGENTS](../../AGENTS.md)。现在看[工程计划](../../../../../PLAN.md)。
+> **已归档，不作为依据。** 属于[第 4 阶段：Agent 中介](../README.md)。已推翻或失效：平台不做格式检测、平台作 Agent 中介。任务已在 2026-12-23 验收，不再是现行任务表；仍有效的约束已移到 [AGENTS](../../AGENTS.md)。现在看[工程计划](../../PLAN.md)。
 
 > 更新日期：2026-12-23。原来的 12 项任务并成 7 项，因为检测改为一次删除（[ADR-008@v1](../5-batch-check/platform-v3.1/DESIGN.md#adr-008-v1)）
 > 依据：[PRD §14.3](../5-batch-check/PRD.md#143-v3检测退役与-agent-中介)、[ADR-009@v1](../5-batch-check/platform-v3.1/DESIGN.md#adr-009-v1)、[验收口径](../5-batch-check/CRITERIA.md)
