@@ -224,6 +224,21 @@ export default function App() {
       onCloseDrawer={() => drawerRef.current?.close()}
     />
   );
+  // Also at the foot of the drawer, which takes the place of the sidebar in a narrow window.
+  const accountNode = (
+    <div className="sidebar-foot">
+      <div className="user-chip">
+        <span className={`avatar ${user.role === 'mentor' ? 'avatar-mentor' : ''}`}>{user.display_name.slice(0, 1)}</span>
+        <div className="user-meta">
+          <div className="user-name">{user.display_name}</div>
+          <div className="user-sub">{ROLE_LABEL[user.role]}{user.student_no ? ` · ${user.student_no}` : ''}</div>
+        </div>
+      </div>
+      <button type="button" className="icon-btn" aria-label="退出登录" onClick={handleLogout}>
+        <LogOut size={15} strokeWidth={1.65} />
+      </button>
+    </div>
+  );
 
   return (
     <div
@@ -241,18 +256,7 @@ export default function App() {
           </button>
         </div>
         {sidebarNode}
-        <div className="sidebar-foot">
-          <div className="user-chip">
-            <span className={`avatar ${user.role === 'mentor' ? 'avatar-mentor' : ''}`}>{user.display_name.slice(0, 1)}</span>
-            <div className="user-meta">
-              <div className="user-name">{user.display_name}</div>
-              <div className="user-sub">{ROLE_LABEL[user.role]}{user.student_no ? ` · ${user.student_no}` : ''}</div>
-            </div>
-          </div>
-          <button type="button" className="icon-btn" aria-label="退出登录" onClick={handleLogout}>
-            <LogOut size={15} strokeWidth={1.65} />
-          </button>
-        </div>
+        {accountNode}
       </aside>
 
       <main className="ws-main">
@@ -373,6 +377,7 @@ export default function App() {
           </button>
         </div>
         <div className="ws-drawer-body scroller">{sidebarNode}</div>
+        {accountNode}
       </dialog>
 
       <AppDialogs

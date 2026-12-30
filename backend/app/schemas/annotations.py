@@ -20,6 +20,7 @@ class MarginNote(BaseModel):
     title: str
     text: str
     anchor: AnchorLocation
+    boxes: list[list[FiniteFloat]] = []  # Every place on the page that this card is about, each drawn with a frame.
 
 
 class AnnotatedPdfExportRequest(BaseModel):

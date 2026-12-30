@@ -239,6 +239,10 @@ def _page_overlay(notes, layout):
             rf"at ({_CARD_LEFT},{center:.2f}) {{\textcolor{{{color}}}{{\textbf{{{label}}}}} "
             + latex_escape(item.title[:title_limit]) + r"\\{} " + latex_escape(item.text[:note_limit]) + "};"
         )
+        for x0, y0, x1, y1 in item.boxes:
+            corners = [f"({left + pt_to_mm(x * scale) + dx:.2f},{top + pt_to_mm(y * scale) + dy:.2f})"
+                       for x, y, dx, dy in ((x0, y0, -.4, -.3), (x1, y1, .4, .3))]
+            leaders.append(rf"\draw[thin,{color}] {corners[0]} rectangle {corners[1]};")
         leaders.append(
             rf"\draw[-{{Stealth[length=1.8mm]}},semithick,{color}] "
             rf"({_CARD_LEFT},{center:.2f}) -- (212,{center:.2f}) -- ({x:.2f},{y:.2f});"
@@ -257,6 +261,7 @@ def preamble(geometry, packages):
         r"\IfFontExistsTF{Songti SC}{\setCJKmainfont{Songti SC}}{"
         r"\IfFontExistsTF{Noto Serif CJK SC}{\setCJKmainfont{Noto Serif CJK SC}}{"
         r"\IfFontExistsTF{FandolSong}{\setCJKmainfont{FandolSong}}{\setCJKmainfont{STSong}}}}",
+        r'\xeCJKDeclareCharClass{CJK}{"2460->"2473}',  # ① to ⑳. The Latin font does not have them.
         r"\pagestyle{empty}\parindent=0pt",
         r"\begin{document}",
     ]

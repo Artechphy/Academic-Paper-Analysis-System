@@ -129,6 +129,19 @@ class Numbering:
                 break
         return num_id, int(level or 0)
 
+    def listed(self, paragraph, style_id):
+        """Whether Word shows a number or a bullet, also one that cannot be worked out."""
+        return self._position(paragraph, style_id)[0] not in (None, "0")
+
+    def hangs(self, paragraph, style_id):
+        """Whether the list sets a hanging first line. None when its settings are missing."""
+        num_id, level = self._position(paragraph, style_id)
+        definition = self._definition(num_id)
+        if definition is None or level not in definition[1]:
+            return None
+        indent = definition[1][level].find(f"{qn('w:pPr')}/{qn('w:ind')}")
+        return indent is not None and any(indent.get(qn(f"w:{name}"), "0") != "0" for name in ("hanging", "hangingChars"))
+
     def label(self, paragraph, style_id):
         num_id, level = self._position(paragraph, style_id)
         if num_id in (None, "0"):

@@ -21,7 +21,7 @@ from app.db.models import (
     ClassGroup, ClassMembership, FormalSubmission, FormatCheckBatch, FormatCheckBatchItem, FormatCheckResult, Paper,
     PaperTask, PaperVersion, PaperWorkspace, User,
 )
-from app.format_check import CHECKER_VERSION
+from app.format_check import CHECKER_VERSION, TITLES
 from app.modules.auth.guidance import applicable
 
 logger = logging.getLogger(__name__)
@@ -36,26 +36,39 @@ FINAL_ONLY = "C-13"  # Missing parts are normal in a draft.
 
 def scope_note(mode: Mode) -> str:
     """Goes with every result, so nobody reads "no problems" or 100% as a judgement on fonts or margins."""
-    start, parts, rest = (("草稿只列问题，看 12 项固定检查", "页眉", "必备部分、") if mode == "draft"
-                          else ("格式正确率只看 13 项固定检查", "页眉、必备部分", ""))
-    return (f"{start}：引用与参考文献、图表公式编号、标题与目录、残留文字、关键词、{parts}。"
-            f"{rest}字体、行距、页边距和文献著录细节不在内。")
+    start, parts, rest = ((f"草稿只列问题，看 {len(TITLES) - 1} 项固定检查", "页眉", "必备部分、") if mode == "draft"
+                          else (f"格式正确率只看 {len(TITLES)} 项固定检查", "页眉、必备部分", ""))
+    return (f"{start}：引用与参考文献、图表公式编号、标题与目录、残留文字、关键词、{parts}，页面、页眉页码和各部分的顺序，以及封面、摘要、目录、正文、标题、题注、表内文字、公式、文献表、引用标注和脚注的排版，关键词的写法，摘要里的图和表，致谢的字数，文献类型标志。"
+            f"{rest}英文封面的排版，题目、姓名和专业等填得对不对，以及类型标志以外的文献著录细节不在内。")
 
 
 # Counting
 
 def summarize(items: list[dict], mode: Mode) -> dict:
     """The only place where problems and accuracy are counted, so every page and file shows the same numbers."""
-    shown = [item for item in items if mode == "final" or item["check"] != FINAL_ONLY]
+    # The names of today, also for older results.
+    shown = [item | {"title": TITLES.get(item["check"], item["title"]), "issues": [_with_spots(issue) for issue in item["issues"]]}
+             for item in items if mode == "final" or item["check"] != FINAL_ONLY]
     checked = [item for item in shown if item["status"] in {"passed", "issues"}]
     return {
         "remaining": sum(len(item["issues"]) for item in shown),
+        "spots": sum(len(issue["spots"]) for item in shown for issue in item["issues"]),
         "passed": sum(item["status"] == "passed" for item in checked),
         "checked": len(checked),
         "items": shown,
         # A check can find problems and still have parts it could not read.
         "not_checked": [{key: item[key] for key in ("check", "title", "reason")} for item in shown if item["reason"]],
     }
+
+
+def _with_spots(issue: dict) -> dict:
+    """Checkers up to 2026-12-29.1 saved one problem for each place. Their results stay as they were counted then."""
+    return issue if "spots" in issue else {"kind": issue["message"], "spots": [issue]}
+
+
+def count_note(summary: dict) -> str:
+    """Problems and places are always written together."""
+    return f"{summary['remaining']} 条，共 {summary['spots']} 处" if summary["remaining"] else "0 条"
 
 
 def percent(passed: int, checked: int) -> int | None:

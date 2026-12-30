@@ -281,6 +281,7 @@ export interface SubmissionPreview {
     status: 'running' | 'completed' | 'failed';
     error: string | null;
     remaining: number | null;
+    spots: number | null;
     problems: { title: string; count: number }[];
   } | null;
   next_sequence: number;
@@ -457,13 +458,20 @@ export interface FormatCheckPlace {
   bbox: NormalizedBbox;
 }
 
-export interface FormatCheckIssue {
+/** One place where something is wrong. */
+export interface FormatCheckSpot {
   message: string;
   evidence: string[];
   section: string | null;
   paragraph_index: number | null;
   /** Null when the place is not certain, or when there is no preview. */
   place?: FormatCheckPlace | null;
+}
+
+/** All places with the same kind of error. */
+export interface FormatCheckIssue {
+  kind: string;
+  spots: FormatCheckSpot[];
 }
 
 export interface FormatCheckItem {
@@ -475,7 +483,9 @@ export interface FormatCheckItem {
 }
 
 export interface FormatCheckCounts {
+  /** Kinds of errors, and the places where they are. */
   remaining: number | null;
+  spots: number | null;
   /** The next three are only given for what was formally submitted. */
   passed: number | null;
   checked: number | null;

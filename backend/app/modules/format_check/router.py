@@ -70,7 +70,7 @@ def _checked_version(db, workspace_id, version_id, actor):
 def _result_payload(result: FormatCheckResult, mode: Mode) -> dict:
     payload = {"status": result.status, "error": result.error, "mode": mode, "checker_version": result.checker_version,
                "finished_at": result.finished_at, "scope": scope_note(mode)}
-    empty = {"remaining": None, "passed": None, "checked": None, "percent": None, "items": [], "not_checked": []}
+    empty = {"remaining": None, "spots": None, "passed": None, "checked": None, "percent": None, "items": [], "not_checked": []}
     return payload | (_counts(result.items, mode) if result.status == "completed" else empty)
 
 
@@ -202,19 +202,19 @@ def _batch_payload(db, batch: FormatCheckBatch) -> dict:
             continue
         item, result = items[student_id]
         version, paper = versions.get(item.version_id, (None, None))
-        counts = _counts(result.items, item.mode) if result else dict.fromkeys(("remaining", "passed", "checked", "percent"))
+        counts = _counts(result.items, item.mode) if result else dict.fromkeys(("remaining", "spots", "passed", "checked", "percent"))
         rows.append({
             "student": {"id": student_id, "name": target.student.display_name, "student_no": target.student.student_no},
             "class_name": target.class_name, "submitted": item.submission_id is not None,
             "workspace_id": item.workspace_id, "version_id": item.version_id,
             "version_no": version.version_no if version else None, "file_name": paper.file_name if paper else None,
             "mode": item.mode, "outcome": item.outcome, "reason": item.reason,
-            **{key: counts[key] for key in ("remaining", "passed", "checked", "percent")},
+            **{key: counts[key] for key in ("remaining", "spots", "passed", "checked", "percent")},
             "not_checked": counts.get("not_checked", []),
             "stale": (item.version_id, item.submission_id) != target.key or batch.checker_version != CHECKER_VERSION,
         })
     order = {"checked": 0, "uncheckable": 1, "pending": 2, "no_paper": 3}
-    rows.sort(key=lambda row: (order[row["outcome"]], -(row["remaining"] or 0)))  # Stable: class list order otherwise.
+    rows.sort(key=lambda row: (order[row["outcome"]], -(row["spots"] or 0)))  # Stable: class list order otherwise.
     to_check = [item for item, _ in items.values() if item.outcome != "no_paper"]
     return {
         "id": batch.id, "task_id": batch.task_id, "checker_version": batch.checker_version, "created_at": batch.created_at,
@@ -332,7 +332,7 @@ def make_package(batch_id: UUID, actor: Actor, db: Database):
             reason=item.reason, summary=summarize(result.items, "final") if result else None))
         papers.append((names[key], target.student.display_name, submission.sha256, submission.file_ext,
                        _checked_paper(target.student, target.version, target.paper, result, "final") if result else None))
-    rows.sort(key=lambda row: (row.submission is None, row.summary is None, -(row.summary or {}).get("remaining", 0)))
+    rows.sort(key=lambda row: (row.submission is None, row.summary is None, -(row.summary or {}).get("spots", 0)))  # As on the page.
     report = {"title": task.title, "mentor": actor.display_name, "as_of": as_of, "checked_at": batch.created_at,
               "checker_version": batch.checker_version, "rows": rows}
     originals = settings.storage_dir / "formal-submissions"

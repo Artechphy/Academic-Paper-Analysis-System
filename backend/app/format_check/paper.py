@@ -53,6 +53,7 @@ class Heading:
     position: int = 0
     flagged: bool = False  # C-7 already reports this one.
     meant: tuple[int, ...] | None = None  # What the number would be if it followed the one before.
+    certain: bool = True  # False when only its number, not its title, agrees with the table of contents.
     second_line: str = ""  # The title, when it stands in a paragraph of its own under 第一章.
 
     @property
@@ -66,6 +67,7 @@ class Reference:
     number: int | None
     text: str
     shown: str
+    more: str = ""  # Lines without a number that follow: the rest of the entry, or a subtitle.
 
 
 @dataclass(eq=False)
@@ -210,6 +212,8 @@ class Paper:
             if para.toc or para.blank or para.source != "body":
                 continue
             text = self.plain[id(para)]
+            if (para.outline or 0) >= 4 and (para.drawn or CAPTION.match(text) or re.match(r"\s*\[\s*\d+\s*\]", text)):
+                continue  # The template keeps the styles of headings 5, 7 and 8 for figures, tables and references.
             key = part_key(text)
             if key == "appendix" and para.outline is None and not para.centered and same(text) not in entries:
                 key = None
@@ -227,6 +231,7 @@ class Paper:
             heading = Heading(para, level, position=position)
             read_number(heading, text)
             heading.unclear |= para.label_unknown
+            heading.certain = not by_hand or same(text) in entries
             if by_hand:
                 typed.append(heading)
             self.headings.append(heading)
@@ -326,6 +331,12 @@ class Paper:
                 elif text:
                     self.references.append(Reference(para, None, text, line.strip()))
         if any(item.number is not None for item in self.references):  # The rest are subtitles or wrapped lines.
+            entry = None
+            for item in self.references:
+                if item.number is not None:
+                    entry = item
+                elif entry is not None:
+                    entry.more += " " + item.text
             self.references = [item for item in self.references if item.number is not None]
 
     # Citations
@@ -365,10 +376,11 @@ class Paper:
         self.mentioned_numbers = set()  # (kind, chapter, number) of lines that might be captions. Never reported as missing.
         self.captions_unclear = False
         self.caption_paras = set()
+        self.caption_kinds = {}  # id of the paragraph: (图 or 表, "own", "more" for 续表 and 图 2.1(a), or "english")
         blocks = [para for para in self.paras if not para.blank or para.picture]
         for number, para in enumerate(blocks):
             part = self.part_of(para)
-            if para.toc or part not in ("body", "appendix") or para.outline is not None:
+            if para.toc or part not in ("body", "appendix") or para.outline is not None and para.outline < 4:
                 continue
             text = self.level_text(para)
             near = blocks[max(0, number - 2):number] + blocks[number + 1:number + 3]
@@ -399,6 +411,7 @@ class Paper:
             more = match["more"] or match["sub"] or re.search(r"续|continued", rest, re.I)
             if sure:
                 self.caption_paras.add(id(para))
+                self.caption_kinds[id(para)] = kind, "english" if match["kind"] not in "图表" else "more" if more else "own"
             if not sure or more:
                 sentence = NOT_CAPTION.match(rest) and re.search(r"[。;；]\s*$", text) and len(text) > 15
                 if sure or not sentence:
@@ -436,7 +449,7 @@ class Paper:
                 self.mentioned_numbers.add(entry)
             else:
                 self.captions.append(Caption(para, *entry, "", self.position[id(para)], self.chapter_of(para),
-                                             shown_number(f"式{match[0]}")))
+                                             shown_number("式" + match[0].lstrip("# "))))
             self.caption_paras.add(id(para))
 
 

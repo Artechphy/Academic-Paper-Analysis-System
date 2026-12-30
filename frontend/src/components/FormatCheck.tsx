@@ -4,9 +4,9 @@ import { ApiError, apiV2 } from '../api/v2';
 import type {
   FormatCheckBatch,
   FormatCheckCounts,
-  FormatCheckIssue,
   FormatCheckMode,
   FormatCheckResult,
+  FormatCheckSpot,
   PaperTask,
   PaperFocus,
   VersionDetail,
@@ -29,6 +29,8 @@ export function triggerBlobDownload(blob: Blob, filename: string) {
 function accuracy({ passed, checked, percent }: FormatCheckCounts) {
   return percent === null ? '没有可核对的检查项' : `${passed}/${checked}，${percent}%`;
 }
+
+const countOf = ({ remaining, spots }: FormatCheckCounts) => (remaining ? `${remaining} 条，共 ${spots} 处` : '0 条');
 
 const messageOf = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
@@ -74,11 +76,11 @@ const missing = (err: unknown) => {
 
 interface CheckFindingsProps {
   result: FormatCheckResult;
-  canLocate: (issue: FormatCheckIssue) => boolean;
-  onLocate: (issue: FormatCheckIssue) => void;
+  canLocate: (spot: FormatCheckSpot) => boolean;
+  onLocate: (spot: FormatCheckSpot) => void;
 }
 
-/** The problems, grouped by check. Choosing one shows its place in the paper. */
+/** The problems by check, each with all its places. Choosing a place shows it in the paper. */
 function CheckFindings({ result, canLocate, onLocate }: CheckFindingsProps) {
   const [current, setCurrent] = useState<string | null>(null);
   const passed = result.items.filter((item) => item.status === 'passed');
@@ -87,29 +89,34 @@ function CheckFindings({ result, canLocate, onLocate }: CheckFindingsProps) {
       {result.items.filter((item) => item.issues.length > 0).map((item) => (
         <section key={item.check} className="check-group">
           <h3>{item.title}<span className="cell-num">{item.issues.length} 条</span></h3>
-          <ul className="check-list">
-            {item.issues.map((issue, index) => {
-              const id = `${item.check}-${index}`;
-              const body = (
-                <>
-                  <span>{issue.message}{issue.section && `（${issue.section}）`}</span>
-                  {issue.evidence.map((text, i) => <q key={i}>{text}</q>)}
-                </>
-              );
-              return (
-                <li key={id}>
-                  {canLocate(issue) ? (
-                    <button type="button" className="check-issue" title="在论文里定位" aria-current={current === id || undefined}
-                      onClick={() => { setCurrent(id); onLocate(issue); }}>
-                      {body}
-                    </button>
-                  ) : (
-                    <div className="check-issue">{body}<small>这条没有定位</small></div>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          {item.issues.map((issue) => (
+            <div key={issue.kind}>
+              <p className="check-kind">{issue.kind}<span className="cell-num">{issue.spots.length} 处</span></p>
+              <ul className="check-list">
+                {issue.spots.map((spot, index) => {
+                  const id = `${item.check}-${issue.kind}-${index}`;
+                  const body = (
+                    <>
+                      <span>{spot.message}{spot.section && `（${spot.section}）`}</span>
+                      {spot.evidence.map((text, i) => <q key={i}>{text}</q>)}
+                    </>
+                  );
+                  return (
+                    <li key={id}>
+                      {canLocate(spot) ? (
+                        <button type="button" className="check-issue" title="在论文里定位" aria-current={current === id || undefined}
+                          onClick={() => { setCurrent(id); onLocate(spot); }}>
+                          {body}
+                        </button>
+                      ) : (
+                        <div className="check-issue">{body}<small>这一处没有定位</small></div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
         </section>
       ))}
       <details className="check-note">
@@ -228,7 +235,7 @@ export function PaperWithReport({
             {done && (
               <>
                 <p className="check-total">
-                  {MODE_LABEL[result.mode]} · 剩余问题 {result.remaining} 条
+                  {MODE_LABEL[result.mode]} · 剩余问题 {countOf(result)}
                   {result.mode === 'final' && ` · 格式正确率 ${accuracy(result)}`}
                 </p>
                 <div className="check-actions">
@@ -258,7 +265,7 @@ export function PaperWithReport({
                 <CheckFindings
                   key={result.mode}
                   result={result}
-                  canLocate={(issue) => (preview ? Boolean(issue.place) : issue.paragraph_index !== null)}
+                  canLocate={(spot) => (preview ? Boolean(spot.place) : spot.paragraph_index !== null)}
                   onLocate={({ paragraph_index, place = null }) => {
                     pdf.hide();
                     onLocate({ version_id: version.id, paragraph_index, place });
@@ -422,7 +429,7 @@ function BatchReport({ taskId, onOpenWorkspace, onNotify }: { taskId: string } &
                       </td>
                       {row.outcome === 'checked' ? (
                         <>
-                          <td data-label="剩余问题" className="cell-num">{row.remaining} 条</td>
+                          <td data-label="剩余问题" className="cell-num">{countOf(row)}</td>
                           <td data-label="格式正确率" className="cell-num">{row.mode === 'final' ? accuracy(row) : '草稿不计算'}</td>
                           <td data-label="没有核对" className="cell-num" title={row.not_checked.map((item) => `${item.title}：${item.reason}`).join('\n')}>
                             {row.not_checked.length} 项

@@ -23,7 +23,7 @@ from app.modules.auth.security import hash_password, issue_token
 from app.modules.format_check import jobs, pdf as check_pdf, router as check_router, service
 from app.parsers.preview_pdf import ensure_docx_preview_pdf
 from tests.fixtures_generator import make_pku_pdf
-from tests.format_check_samples import CLEAN, changed, make
+from tests.format_check_samples import CLEAN, changed, make, qn, reopen, save
 from tests.test_agent_exchange import _migrate
 from tests.test_api import _json
 from tests.test_format_check import SAMPLES, _sample, needs_samples
@@ -32,7 +32,7 @@ from tests.test_s0_platform_core import (  # noqa: F401
 )
 
 GOOD = make()
-# One wrong citation and one leftover phrase: C-1 and C-9, 11 of 13 checks without a problem.
+# One wrong citation and one leftover phrase: C-1 and C-9, 13 of 15 checks without a problem.
 BAD = make(changed(("本章给出了结果^[1-4]^。", "本章给出了结果^[1-4]^，另见文献[9]。"), ("问卷内容略。", "问卷内容略（此处待补充）。")))
 NO_COPYRIGHT = make([line for line in changed(("第二章 结果\t3", "第二章 结论\t3")) if line[1] not in {"本页为占位文字。", "版权声明"}])
 
@@ -161,7 +161,7 @@ def test_every_student_gets_one_row_with_a_clear_outcome(room, tmp_path):
     assert report["rows"][0]["student"]["name"] == "已提交"  # Most problems first.
     done = rows["已提交"]
     assert (done["mode"], done["outcome"], done["remaining"], done["passed"], done["checked"], done["percent"]) == (
-        "final", "checked", 2, 11, 13, 84)
+        "final", "checked", 2, 27, 29, 93)
     draft = rows["只有草稿"]
     assert (draft["mode"], draft["version_no"], draft["outcome"]) == ("draft", 2, "checked")
     assert draft["passed"] is draft["checked"] is draft["percent"] is None  # Accuracy is for what was submitted.
@@ -173,7 +173,7 @@ def test_every_student_gets_one_row_with_a_clear_outcome(room, tmp_path):
     for name in ("交PDF", "坏文件", "没上传", "没认领"):
         assert rows[name]["percent"] is rows[name]["remaining"] is None
     assert not any(row["stale"] for row in rows.values()) and report["total"] == report["done"] == 4
-    assert "字体" in report["scope"]
+    assert "文献表、引用标注和脚注的排版" in report["scope"] and "英文封面的排版" in report["scope"]
     assert [row["student"]["name"] for row in room.check_all(other)["rows"]] == ["别人的学生"]
 
 
@@ -234,11 +234,13 @@ def test_self_check_and_access(room, tmp_path):
     assert room.c.get(url, headers=who).status_code == 404
     assert room.preview(who, space, first)["format_check"] is None
     draft = room.self_check(who, space, first)
-    assert (draft["mode"], draft["remaining"]) == ("draft", 2) and "12 项" in draft["scope"]
+    assert (draft["mode"], draft["remaining"]) == ("draft", 2) and "28 项" in draft["scope"]
     assert draft["passed"] is draft["checked"] is draft["percent"] is None
     assert room.self_check(who, space, first, mode="final") == draft  # Asking for the other view changes nothing.
-    finding = next(item for item in draft["items"] if item["check"] == "C-1")["issues"][0]
-    assert set(finding) == {"message", "evidence", "section", "paragraph_index", "place"} and finding["section"] == "2.2 小结"
+    issue = next(item for item in draft["items"] if item["check"] == "C-1")["issues"][0]
+    assert issue["kind"] == "引用的文献序号不存在" and len(issue["spots"]) == 1
+    finding = issue["spots"][0]
+    assert set(finding) == {"message", "evidence", "section", "paragraph_index", "word_section", "part", "place"} and finding["section"] == "2.2 小结"
     paragraphs = _json(room.c.get(url.removesuffix("/format-check"), headers=who))["paragraphs"]
     assert "[9]" in next(p["text"] for p in paragraphs if p["index"] == finding["paragraph_index"])
     assert room.c.post(room.result_url(space, picture), headers=who).status_code == 409
@@ -277,8 +279,8 @@ def test_submitting_does_not_depend_on_the_check(room):
     who, space, (bad, good, broken, bare) = room.student("甲", BAD, GOOD, b"PK not a word file", NO_COPYRIGHT)
     room.self_check(who, space, bad)
     shown = room.preview(who, space, bad)
-    assert shown["format_check"] == {"status": "completed", "error": None, "remaining": 2, "problems": [
-        {"title": "引用的文献序号存在", "count": 1}, {"title": "没有残留文字", "count": 1}]}
+    assert shown["format_check"] == {"status": "completed", "error": None, "remaining": 2, "spots": 2, "problems": [
+        {"title": "引用的文献序号", "count": 1}, {"title": "残留文字", "count": 1}]}
     # A missing part counts only in what was submitted, and nobody is told before that.
     before = room.self_check(who, space, bare)
     assert before["remaining"] == room.preview(who, space, bare)["format_check"]["remaining"] == 1
@@ -288,8 +290,8 @@ def test_submitting_does_not_depend_on_the_check(room):
     assert failed["status"] == "failed" and failed["percent"] is None and failed["items"] == []
     room.submit(who, space, bare)
     after = _json(room.c.get(room.result_url(space, bare), headers=who))
-    assert (after["mode"], after["remaining"], after["passed"], after["checked"], after["percent"]) == ("final", 2, 11, 13, 84)
-    assert "13 项" in after["scope"]
+    assert (after["mode"], after["remaining"], after["passed"], after["checked"], after["percent"]) == ("final", 2, 27, 29, 93)
+    assert "29 项" in after["scope"]
     assert room.submit(who, space, bad)["version_id"] == bad  # Neither the newest version nor one without problems.
     with room.sessions.begin() as db:
         db.get(PaperTask, UUID(room.task["id"])).submit_deadline = datetime.now(UTC) - timedelta(hours=1)
@@ -300,12 +302,17 @@ def test_submitting_does_not_depend_on_the_check(room):
 
 def test_accuracy_counts():
     def item(check, status, issues=0, reason=None):
-        return {"check": check, "title": check, "status": status, "reason": reason, "issues": [{}] * issues}
+        return {"check": check, "title": check, "status": status, "reason": reason, "issues": [{"kind": "错", "spots": [{}, {}]}] * issues}
     items = [item("C-1", "passed"), item("C-2", "issues", 3), item("C-3", "unreadable", reason="读不出"),
              item("C-4", "not_applicable", reason="没有"), item("C-5", "issues", 1, "部分读不出"), item("C-13", "issues", 2)]
     final, draft = service.summarize(items, "final"), service.summarize(items, "draft")
-    assert (final["remaining"], final["passed"], final["checked"]) == (6, 1, 4)
-    assert (draft["remaining"], draft["passed"], draft["checked"]) == (4, 1, 3)
+    assert (final["remaining"], final["spots"], final["passed"], final["checked"]) == (6, 12, 1, 4)
+    assert (draft["remaining"], draft["spots"], draft["passed"], draft["checked"]) == (4, 8, 1, 3)
+    # As saved before places were grouped: one problem for each place, still counted that way.
+    old = {"message": "引用了 [9]，参考文献里没有这一条", "evidence": ["原文"], "section": "2.2 小结", "paragraph_index": 5}
+    earlier = service.summarize([item("C-1", "issues") | {"issues": [old, old]}], "final")
+    assert (earlier["remaining"], earlier["spots"]) == (2, 2)
+    assert earlier["items"][0]["issues"][0] == {"kind": old["message"], "spots": [old]}
     assert [row["check"] for row in final["not_checked"]] == ["C-3", "C-4", "C-5"]
     assert [service.percent(*pair) for pair in ((11, 13), (26, 29), (1, 8), (0, 0), (13, 13), (0, 5))] == [84, 89, 12, None, 100, 0]
 
@@ -390,17 +397,17 @@ def test_files_agree_and_nothing_else_changes(room, tmp_path):
     assert files["论文原稿/S001_甲.docx"] == BAD and files["论文原稿/S002_乙.pdf"] == picture
 
     report = "".join(words(files["整批报告.pdf"]))
-    assert "剩余问题2条" in report and "11/13，84%" in report and "13/13，100%" in report
-    assert "引用了[9]" in report and "只能检查Word稿" in report and "不判定论文是否合格" in report and "字体" in report
+    assert "剩余问题2条" in report and "27/29，93%" in report and "29/29，100%" in report
+    assert "引用了[9]" in report and "只能检查Word稿" in report and "不判定论文是否合格" in report and "英文封面的排版" in report
     row = report[report.index("丙草稿"):]
     assert row.startswith("丙草稿测试一班未正式提交") and "v1" not in row[:20]
 
     pages = words(files["批注版/S001_甲_批注版.pdf"])
-    assert "剩余问题2条" in pages[0] and "11/13，84%" in pages[0] and "不能当作最终论文上传" in pages[0]
+    assert "剩余问题2条" in pages[0] and "27/29，93%" in pages[0] and "不能当作最终论文上传" in pages[0]
     assert pages[0].count("（本文件第") == 2 and "没有核对" in pages[0]
     shown = [int(number) for number in re.findall(r"本文件第(\d+)页", pages[0])]
-    assert "另见文献[9]" in pages[shown[0] - 1] and "引用的文献序号存在" in pages[shown[0] - 1]
-    assert "（此处待补充）" in pages[shown[1] - 1] and "没有残留文字" in pages[shown[1] - 1]
+    assert "另见文献[9]" in pages[shown[0] - 1] and "引用的文献序号" in pages[shown[0] - 1]
+    assert "（此处待补充）" in pages[shown[1] - 1] and "残留文字" in pages[shown[1] - 1]
 
     url = room.result_url(space, version) + "/pdf"
     job, content = room.file(url, student)
@@ -486,16 +493,77 @@ def test_a_job_left_by_a_stopped_server_is_reported_as_failed(room):
     assert jobs.find("pdf:y", "abc") is None and jobs.find("pdf:x", "../abc") is None
 
 
+def test_places_on_one_page_share_a_card_and_each_has_a_frame():
+    place = {"message": "残留占位符", "evidence": ["原文"], "section": "", "paragraph_index": 1}
+    findings = [{"check": "C-9", "title": "残留文字", "kind": "残留占位符", "spots": [place] * 4},
+                {"check": "C-1", "title": "引用的文献序号", "kind": "引用的文献序号不存在", "spots": [place]}]
+    first, second, third, other = [1, 1, 2, 2], [3, 3, 4, 4], [5, 5, 6, 6], [7, 7, 8, 8]
+    notes, cards = check_pdf._notes(findings, [(2, first), (5, second), None, (2, third), (2, other)])
+    assert cards == [0, 1, None, 0, 2]
+    assert [(note.anchor.page, note.boxes) for note in notes] == [(2, [first, third]), (5, [second]), (2, [other])]
+    assert [note.text for note in notes] == ["本页 2 处。原文", "本页 1 处。原文", "原文"]
+    look = {"check": "F-1", "title": "正文排版", "kind": "正文行距不对", "spots": [
+        {"message": f"行距是 {number} 倍，应为固定值 20 磅", "evidence": ["原文"]} for number in ("1.5", "1.5", "2")]}
+    notes, _ = check_pdf._notes([look], [(2, first), (2, second), (2, third)])
+    assert [note.text for note in notes] == ["本页 3 处。行距是 1.5 倍，应为固定值 20 磅；行距是 2 倍，应为固定值 20 磅"]
+
+
+def test_names_of_checks_do_not_say_how_it_should_be():
+    """"引用的文献序号存在 1 条" would read as the opposite of what was found. Saved results get the names of today too."""
+    assert not [name for name in service.TITLES.values() if re.search("存在|没有|不|都|一致|只用|正确", name)]
+    old = {"check": "C-1", "title": "引用的文献序号存在", "status": "issues", "reason": "部分读不出", "issues": [{"kind": "错", "spots": [{}]}]}
+    shown = service.summarize([old], "final")
+    assert shown["items"][0]["title"] == shown["not_checked"][0]["title"] == "引用的文献序号"
+
+
+def test_the_report_has_the_students_in_the_order_of_the_page(room):
+    room.student("没有问题", GOOD, submit=True)
+    room.student("两条两处", BAD, submit=True)
+    room.student("一条三处", make(changed(("问卷内容略。", "甲（待补充）。", "乙（待补充）。", "丙（待补充）。"))), submit=True)
+    batch = room.check_all()
+    assert [(row["student"]["name"], row["remaining"], row["spots"]) for row in batch["rows"]] == [("一条三处", 1, 3), ("两条两处", 2, 2), ("没有问题", 0, 0)]
+    report = "".join(words(room.package(batch)[1]["整批报告.pdf"]))
+    table = report[:report.index("问题明细")]
+    assert table.index("一条三处") < table.index("两条两处") < table.index("没有问题")
+
+
+def test_quotes_are_joined_by_one_mark():
+    assert check_pdf._quotes({"evidence": ["已有讨论[34]。", "参考文献共 12 条"]}) == "已有讨论[34]；参考文献共 12 条"
+    assert check_pdf._quotes({"evidence": ["第一行；", "这里很长…", "最后一句。"]}) == "第一行；这里很长…；最后一句。"
+    assert check_pdf._quotes({"evidence": []}) == ""
+
+
+def test_no_heading_is_left_alone_at_the_foot_of_a_page(tmp_path):
+    """The cover with 30 to 79 places, so that every heading comes to the foot of a page at some length."""
+    paper = check_pdf.CheckedPaper("测试", None, 1, "论文.docx", "0", tmp_path, "final", UUID(int=1), "1", datetime.now(UTC), [])
+    spot = {"message": "行距是 1.5 倍", "evidence": [], "section": "", "paragraph_index": 1}
+    out = check_pdf.preamble("a4paper,margin=16mm", "xcolor")
+    for count_ in range(30, 80):
+        items = [{"check": "F-1", "title": "正文排版", "status": "issues", "reason": None, "issues": [{"kind": "正文行距不对", "spots": [spot] * count_}]},
+                 {"check": "F-2", "title": "标题排版", "status": "issues", "reason": "读不出", "issues": [{"kind": "标题字体不对", "spots": [spot]}]},
+                 {"check": "F-3", "title": "题注和表内文字", "status": "passed", "reason": None, "issues": []}]
+        summary = service.summarize(items, "final")
+        out += [r"\clearpage", *check_pdf._cover(paper, summary, check_pdf._findings(summary["items"]), [None] * (count_ + 1))([], [])]
+    pages = [re.sub(r"\d+$", "", page) for page in words(check_pdf.run_xelatex("\n".join([*out, r"\end{document}"]), tmp_path, 1).read_bytes())]
+    assert len(pages) > 70
+    assert not [page[-20:] for page in pages if re.search(r"(?:全部问题|已核对，没有问题|没有核对|标题字体不对，共1?处?)$", page)]
+
+
 def test_problems_that_do_not_fit_are_still_on_the_cover(room):
-    texts = [f"第{number}处内容（待补充）。" for number in range(101, 131)]
-    who, space, (version,) = room.student("甲", make(changed(("问卷内容略。", *texts))))
-    assert room.self_check(who, space, version)["remaining"] == 30
+    """Nine kinds of errors on one page, one of them in many places."""
+    texts = [f"第{number}处内容（待补充）。" for number in range(101, 121)]
+    others = ["参见图9.9。", "如所示。", "见错误！未找到引用源。", "共 XXX 个。", "单击此处输入文字。", "另见^[77]^。", "也有不同看法（测试甲，2020）。",
+              ("h3", "（一）来源"), ("h3", "（三）去向")]
+    first = "已有研究整理过这类数据^[1]^，后来又有补充^[2,3]^。"
+    who, space, (version,) = room.student("甲", make(changed((first, first, *others, *texts))))
+    result = room.self_check(who, space, version)
+    assert (result["remaining"], result["spots"]) == (9, 28)
     _, content = room.file(room.result_url(space, version) + "/pdf", who)
     pages = words(content)
     cover = "".join(pages[:next(number for number, page in enumerate(pages) if "示例课题的整理方法" in page)])
     marked = re.findall(r"本文件第(\d+)页", cover)
-    assert cover.count("（未标在页边）") == 30 - len(marked) > 0
-    assert max(map(marked.count, marked)) == 8  # As many as fit beside one page.
+    assert "剩余问题9条，共28处" in cover and "共20处" in cover
+    assert cover.count("（未标在页边）") == 28 - len(marked) > 0  # Nine cards, and eight fit beside one page.
     assert all(text in cover for text in texts)
 
 
@@ -516,7 +584,7 @@ def test_the_page_marks_the_words_that_are_wrong(room, tmp_path):
     who, space, (version,) = room.student("甲", BAD)
     room.self_check(who, space, version)
     items = _json(room.c.get(room.result_url(space, version), headers=who))["items"]
-    issues = {item["check"]: item["issues"][0] for item in items if item["issues"]}
+    issues = {item["check"]: item["issues"][0]["spots"][0] for item in items if item["issues"]}
     assert issues and all(issue["place"] for issue in issues.values())
     assert "[9]" in _marked_text(sha256(BAD).hexdigest(), issues["C-1"]["place"])
 
@@ -524,9 +592,9 @@ def test_the_page_marks_the_words_that_are_wrong(room, tmp_path):
 def test_a_result_without_a_preview_has_no_places(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "render_assets_dir", tmp_path)
     issue = {"message": "错", "evidence": ["原文"], "section": None, "paragraph_index": 1}
-    items = [{"check": "C-1", "issues": [issue]}, {"check": "C-2", "issues": []}]
+    items = [{"check": "C-1", "issues": [{"kind": "错", "spots": [issue]}]}, {"check": "C-2", "issues": []}]
     assert check_pdf.with_places(items, tmp_path / "missing.docx", "0" * 64) == [
-        {"check": "C-1", "issues": [issue | {"place": None}]}, {"check": "C-2", "issues": []}]
+        {"check": "C-1", "issues": [{"kind": "错", "spots": [issue | {"place": None}]}]}, {"check": "C-2", "issues": []}]
     assert "place" not in issue
 
 
@@ -541,17 +609,115 @@ def test_a_place_that_is_not_certain_is_not_guessed():
                       5: "A long unique paragraph of text", 6: "Results", 7: "same words", 8: "same words",
                       9: "Another long unique paragraph", 10: "Not on any page at all"}
         places = check_pdf.locate(pdf, paragraphs, [{"paragraph_index": index, "evidence": []} for index in (5, 6, 7, 9, 10, None)])
-    assert [place and place[0] for place in places] == [2, 3, None, 3, None, None]
+    assert [place and place[0] for place in places] == [2, 3, 3, 3, None, None]
+
+
+def test_words_that_occur_several_times_are_told_apart_only_by_a_matching_order():
+    """The contents, the page header and the heading all show the same title."""
+    spots = [{"paragraph_index": index, "evidence": []} for index in (0, 1, 2)]
+    paragraphs = {0: "Results 7", 1: "Results", 2: "Odd words"}
+    with pymupdf.open() as pdf:
+        for lines in ([(200, "Results"), (260, "7")], [(60, "Results"), (200, "Results"), (240, "Odd words"), (280, "Odd words")]):
+            page = pdf.new_page()
+            for height, line in lines:
+                page.insert_text((72, height), line)
+        contents, heading, odd = check_pdf.locate(pdf, paragraphs, spots)
+        assert contents[0] == 1 and heading[0] == 2 and heading[1][1] > 180  # Not the header.
+        assert odd is None  # Shown twice for one paragraph: nobody can tell which.
+
+
+def test_a_whole_section_is_marked_on_the_page_where_it_begins():
+    """At its header, at its page number, or in the corner. Never around the text."""
+    with pymupdf.open() as pdf:
+        for lines in ([(200, "The first words of the first section")], [(60, "Head"), (200, "The first words of the other section"), (800, "- 3 -")]):
+            page = pdf.new_page()
+            for height, line in lines:
+                page.insert_text((280, height), line)
+        paragraphs = {0: "The first words of the first section", 1: "The first words of the other section"}
+        spots = [{"paragraph_index": None, "evidence": list(evidence), "word_section": section, "part": part} for section, part, *evidence in (
+            (0, "header"), (1, "footer", "页脚：1"), (1, "page"), (1, "header", "页眉：Not shown", "页眉：Head"), (1, "header", "页眉：Not shown"), (5, "page"))]
+        empty, number, corner, head, *none = check_pdf.locate(pdf, paragraphs, spots, [(1, "Not shown", {1}), (1, "Head", {1})], {0: 0, 1: 1})
+        words = [pdf[place[0] - 1].get_text(clip=pymupdf.Rect(place[1])).strip() for place in (empty, number, corner, head)]
+    assert [place[0] for place in (empty, number, corner, head)] == [1, 2, 2, 2]
+    assert words == ["", "- 3 -", "", "Head"] and none == [None, None]
+
+
+def test_circled_numbers_are_printed(tmp_path, monkeypatch):
+    """The rules for footnotes speak of ①②③, which the Latin font of the annotated PDF does not have."""
+    monkeypatch.setattr(settings, "revisions_dir", tmp_path)
+    monkeypatch.setattr(settings, "render_assets_dir", tmp_path)
+    document = reopen(make())
+    document.settings.element.find(f"{qn('w:footnotePr')}/{qn('w:numFmt')}").set(qn("w:val"), "decimal")
+    path, data = tmp_path / "paper.docx", save(document)
+    path.write_bytes(data)
+    items = service._examine(path, sha256(data).hexdigest())["items"]
+    assert [item["check"] for item in items if item["issues"]] == ["F-11"]
+    pages = words(check_pdf.build_annotated_pdf(check_pdf.CheckedPaper(
+        "测试", None, 1, "论文.docx", sha256(data).hexdigest(), path, "final", UUID(int=1), "1", datetime.now(UTC), items)))
+    assert any("应该用①②③" in page for page in pages[1:])
+
+
+def test_a_footnote_is_marked_at_the_foot_of_the_page():
+    """Or at the paragraph that has its mark, when its words are not found there or stand in several places."""
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        for height, line in ((200, "The paragraph that has the mark"), (300, "Same words"), (760, "1 The words of the note"), (780, "2 Same words")):
+            page.insert_text((72, height), line)
+        spots = [{"paragraph_index": 0, "evidence": [words], "part": "footnote"} for words in ("The words of the note", "Same words", "Not shown")]
+        note, *hosts = check_pdf.locate(pdf, {0: "The paragraph that has the mark"}, spots)
+    assert note[1][1] > 700 and [place[1][1] < 210 for place in hosts] == [True, True]
+
+
+def test_a_formula_is_found_by_its_number_or_by_what_stands_around_it():
+    """The formula itself is not in the text of the paragraph. A line of a derivation cannot be told from the next."""
+    paragraphs = {0: "The words before the formula", 1: "\ufffc\t(2.1)", 2: "Formula (2.1) has a number.", 3: "\ufffc", 4: "",
+                  5: "These words come after it.", 6: "\ufffc", 7: "\ufffc", 8: "The last words of the page"}
+    with pymupdf.open() as pdf:
+        page = pdf.new_page()
+        for height, *line in ((100, (72, "The words before the formula")), (140, (72, "d = x - s"), (480, "(2.1)")), (180, (72, "Formula (2.1) has a number.")),
+                              (220, (90, "S = w + r")), (260, (72, "These words come after it.")), (300, (72, "a = b")), (340, (72, "= c")),
+                              (380, (72, "The last words of the page"))):
+            for left, text in line:
+                page.insert_text((left, height), text)
+        numbered, plain, *derivation = check_pdf.locate(pdf, paragraphs, [{"paragraph_index": index, "evidence": []} for index in (1, 3, 6, 7)])
+        shown = [check_pdf._normalized(page.get_text(clip=pymupdf.Rect(place[1]))) for place in (numbered, plain)]
+    assert shown == ["d=x-s(2.1)", "s=w+r"] and derivation == [None, None]
+
+
+def test_a_picture_is_found_between_the_lines_around_it():
+    """Also at the top of the next page. Two pictures cannot be told apart, and a mark in the page header is not one."""
+    paragraphs = {0: "The words before the picture", 1: "\ufffc", 2: "The words after the picture", 3: "\ufffc", 4: "The first line of page two",
+                  5: "\ufffc", 6: "The last line of page two"}
+    with pymupdf.open() as pdf:
+        dot = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 4, 4), False)
+        dot.clear_with(120)
+        pdf.new_page(), pdf.new_page()
+        first, second = pdf[0], pdf[1]  # A page made before another one is no longer valid.
+        for page, height, line in ((first, 100, paragraphs[0]), (first, 300, paragraphs[2]), (second, 300, paragraphs[4]), (second, 500, paragraphs[6])):
+            page.insert_text((72, height), line)
+        for page, *box in ((first, 72, 150, 172, 250), (second, 72, 20, 92, 40), (second, 72, 150, 172, 250), (second, 72, 320, 172, 380), (second, 72, 400, 172, 460)):
+            page.insert_image(pymupdf.Rect(box), pixmap=dot)
+        between, next_page, two = check_pdf.locate(pdf, paragraphs, [{"paragraph_index": index, "evidence": []} for index in (1, 3, 5)])
+    assert (between[0], round(between[1][1]), next_page[0], round(next_page[1][1]), two) == (1, 150, 2, 150, None)
+
+
+def test_a_paragraph_broken_by_a_note_mark_is_still_found():
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((72, 200), "The first words of it1 and what comes after")
+        place, = check_pdf.locate(pdf, {4: "The first words of it and what comes after"}, [{"paragraph_index": 4, "evidence": []}])
+    assert place[0] == 1
 
 
 @pytest.mark.parametrize("headers,marked", [
-    ({"*": "第一章 绪论", "第二章": "第一章 绪论"}, "本章给出了结果"),  # The same header is right in chapter 1.
-    ({"致谢": "北京大学博士学位论文"}, "致谢"),
+    ({"*": "第一章 绪论", "第二章": "第一章 绪论"}, "结果第"),  # The same header is right in chapter 1.
+    ({"致谢": "北京大学博士学位论文"}, "感谢第"),
 ])
 def test_a_wrong_header_is_marked_in_its_own_part(headers, marked, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "revisions_dir", tmp_path)
     monkeypatch.setattr(settings, "render_assets_dir", tmp_path)
-    data = make(changed(("第二章 结果", ("section", "第二章"), "第二章 结果"), ("附录A 补充材料", ("section", "附录"), "附录A 补充材料")),
+    data = make(changed(("第二章 结果", ("section", "第二章"), "第二章 结果"),
+                        ("本章给出了结果^[1-4]^。", "本章给出了结果^[1-4]^。", *[f"结果第{number}条，这一行要写得长一些。" for number in range(60)]),  # Two pages, so one is odd.
+                        ("感谢各位。", *[f"感谢第{number}位。" for number in range(60)])),
                 headers={"*": "第一章 绪论", "第二章": "第二章 结果"} | headers)
     path = tmp_path / "paper.docx"
     path.write_bytes(data)
@@ -560,7 +726,7 @@ def test_a_wrong_header_is_marked_in_its_own_part(headers, marked, tmp_path, mon
     pages = words(check_pdf.build_annotated_pdf(check_pdf.CheckedPaper(
         "测试", None, 1, "论文.docx", sha256(data).hexdigest(), path, "final", UUID(int=1), "1", datetime.now(UTC), items)))
     page = pages[int(re.search(r"本文件第(\d+)页", pages[0])[1]) - 1]
-    assert marked in page and "页眉与论文一致" in page
+    assert marked in page and "页眉内容" in page
 
 
 @needs_samples
@@ -575,14 +741,15 @@ def test_sample_problems_are_marked_where_they_are(name, unmarked, tmp_path, mon
     paper = check_pdf.CheckedPaper("测试", None, 1, "论文.docx", sha256(data).hexdigest(), path, "final", UUID(int=1), "1",
                                    datetime.now(UTC), items)
     pages = words(check_pdf.build_annotated_pdf(paper))
-    marks = re.findall(r"\d+\.(C-\d+).*?（(?:本文件第(\d+)页|未标在页边)）", pages[0])
+    marks = [(part[0], page) for part in re.findall(r"\d+\.([CF]-\d+)(.*?)(?=\d+\.[CF]-\d+|已核对，没有问题)", pages[0])
+             for page in re.findall(r"（(?:本文件第(\d+)页|未标在页边)）", part[1])]
     findings = {item["check"] for item in items if item["issues"]}
-    assert len(marks) == sum(len(item["issues"]) for item in items) and {check for check, page in marks if not page} == unmarked
+    assert len(marks) == service.summarize(items, "final")["spots"] and {check for check, page in marks if not page} == unmarked
     where = {check: int(page) for check, page in marks if page}
     assert set(where) == findings - unmarked
     for item in items:
         if item["check"] in where:
-            for finding in item["issues"]:
+            for finding in [spot for issue in item["issues"] for spot in issue["spots"]]:
                 # The paragraph itself stands on one of the marked pages. Titles in the contents are set apart from their numbers.
                 if finding["paragraph_index"] is None:
                     shown = check_pdf._normalized(finding["evidence"][0].removeprefix("页眉："))

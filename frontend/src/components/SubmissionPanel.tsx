@@ -114,7 +114,7 @@ export function FormalSubmitDialog({
                       : preview.format_check.status === 'failed'
                         ? `没有查成：${preview.format_check.error}`
                         : preview.format_check.remaining
-                          ? `已查到 ${preview.format_check.remaining} 条问题，仍可提交：${preview.format_check.problems
+                          ? `已查到 ${preview.format_check.remaining} 条问题，共 ${preview.format_check.spots} 处，仍可提交：${preview.format_check.problems
                               .map((item) => `${item.title} ${item.count} 条`).join('、')}`
                           : '目前没有查到问题。缺少的必备部分在提交后才检查'}
                 </span>

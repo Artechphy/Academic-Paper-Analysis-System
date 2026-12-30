@@ -414,6 +414,8 @@
 .check-group { margin-top: 16px; }
 .check-group h3 { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
 .check-group h3 .cell-num { flex-shrink: 0; font-weight: 400; color: var(--text-muted); }
+.check-kind { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 0; font-size: 12.5px; color: var(--text-primary); }
+.check-kind .cell-num { flex-shrink: 0; color: var(--text-muted); }
 .check-list { display: grid; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
 .check-list li { min-width: 0; }
 .check-issue {

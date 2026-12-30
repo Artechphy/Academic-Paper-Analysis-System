@@ -1,70 +1,35 @@
-"""The 13 checks. Each one reports only what the text itself proves, and says so when it could not tell (ADR-010)."""
+"""The checks: C-1 to C-13 here, F-1 and F-2 in `typesetting`, F-3, F-7, F-13 and F-15 in `objects`, F-5, F-10 and F-12 in `pages`, F-4, F-9, F-11 and F-16 in `sources`, F-6, F-8 and F-14 in `front`. Each one reports only what the text itself proves, and says so when it could not tell (ADR-010)."""
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
-from enum import StrEnum
 from itertools import groupby
 import re
 
+from app.format_check.front import KEYWORDS, Front
 from app.format_check.numbering import chinese_number
 from app.format_check.paper import (
-    ANY_BRACKET_NUMBER, FRONT, MARK, Paper, around, part_key, plain, same, shown_number,
+    FRONT, MARK, Paper, around, part_key, plain, same, shown_number,
 )
+from app.format_check.result import CheckResult, Issue, NotChecked, Spot, Status, skip as _skip, unread as _unread
 from app.format_check.word import Header, Para, read_word
 from app.parsers.utils import chapter_number
 
 # Change this whenever a check is changed, paused or resumed. Older results are kept but count as out of date.
-CHECKER_VERSION = "2026-12-29.1"
+CHECKER_VERSION = "2026-12-30.1"
 # A check that reported something wrong goes here until it is fixed, for example {"C-5"}.
 PAUSED: frozenset[str] = frozenset()
 
+# Each says what is looked at, never how it should be: "引用的文献序号存在 1 条" would read as the opposite.
 TITLES = {
-    "C-1": "引用的文献序号存在", "C-2": "列出的文献都被引用", "C-3": "文献没有重复", "C-4": "文献编号和顺序",
-    "C-5": "图、表、公式编号", "C-6": "提到的图、表、公式存在", "C-7": "标题编号", "C-8": "目录与正文标题一致",
-    "C-9": "没有残留文字", "C-10": "中英文关键词数量", "C-11": "只用一种引用方式", "C-12": "页眉与论文一致",
-    "C-13": "必备部分和封面项目",
+    "C-1": "引用的文献序号", "C-2": "文献的引用情况", "C-3": "文献是否重复", "C-4": "文献编号和顺序",
+    "C-5": "图、表、公式编号", "C-6": "提到的图、表、公式", "C-7": "标题编号", "C-8": "目录与正文标题",
+    "C-9": "残留文字", "C-10": "中英文关键词数量", "C-11": "引用方式", "C-12": "页眉内容",
+    "C-13": "必备部分和封面项目", "F-1": "正文排版", "F-2": "标题排版", "F-3": "题注和表内文字",
+    "F-4": "文献表排版", "F-5": "页面、页眉和页码", "F-6": "关键词",
+    "F-7": "公式后和两图间的空行", "F-8": "摘要和致谢的内容", "F-9": "引用标注写法", "F-10": "摘要和目录排版", "F-11": "脚注", "F-12": "各部分的顺序和另起页",
+    "F-13": "公式排版", "F-14": "封面排版", "F-15": "图、表、公式的编号写法", "F-16": "文献类型标志",
 }
 
 
-class Status(StrEnum):
-    PASSED = "passed"
-    ISSUES = "issues"
-    NOT_APPLICABLE = "not_applicable"
-    UNREADABLE = "unreadable"
-
-
-@dataclass(frozen=True)
-class Issue:
-    check: str
-    message: str
-    evidence: tuple[str, ...]  # Words from the paper that prove it.
-    section: str  # The nearest heading.
-    paragraph_index: int | None  # None when it is not about one paragraph, such as a page header.
-
-
-@dataclass
-class CheckResult:
-    check: str
-    title: str
-    status: Status
-    reason: str | None = None  # Why it was not checked, or which part was not.
-    issues: list[Issue] = field(default_factory=list)
-
-
-class NotChecked(Exception):
-    def __init__(self, status, reason):
-        super().__init__(reason)
-        self.status, self.reason = status, reason
-
-
-def _skip(reason):
-    raise NotChecked(Status.NOT_APPLICABLE, reason)
-
-
-def _unread(reason):
-    raise NotChecked(Status.UNREADABLE, reason)
-
-
-class _Checker:
+class _Checker(Front):
     def __init__(self, paper: Paper):
         self.paper = paper
         self.explained_references = set()  # Reference numbers whose absence C-4 already explains.
@@ -72,9 +37,9 @@ class _Checker:
         self.repeated_references = set()  # Entries C-3 already reports.
         self.partly = {}
 
-    def issue(self, check, message, para: Para | None, *evidence):
-        return Issue(check, message, tuple(item for item in evidence if item),
-                     self.paper.place(para) if para is not None else "", para.index if para is not None else None)
+    def spot(self, kind, message, para: Para, *evidence):
+        """What every check yields: the kind of error, which decides the grouping, and one place."""
+        return kind, Spot(message, tuple(item for item in evidence if item), self.paper.place(para), para.index)
 
     # References and citations
 
@@ -92,6 +57,9 @@ class _Checker:
             if self._author_years():
                 _skip("引用采用著者-出版年方式")
             _unread("参考文献没有序号")
+        # A bracket that is not surely a citation, such as an interval, does not make it a paper that cites by number.
+        if not any(item.sure for item in paper.citations) and len(self._author_years()) * 2 > len(paper.citations):
+            _skip("引用采用著者-出版年方式")
         return paper.references
 
     def c1(self):
@@ -100,16 +68,13 @@ class _Checker:
         numbers = {item.number for item in references}
         if not self.paper.citations:
             _unread("正文里没有认出方括号引用")
-        wrong = {}
         for citation in self.paper.citations:
-            for number in citation.numbers:
-                if citation.sure and number not in numbers | self.explained_references:
-                    wrong.setdefault(number, []).append(citation)
-        for number, places in wrong.items():
-            first = places[0]
-            more = f"，全文共 {len(places)} 处" if len(places) > 1 else ""
-            yield self.issue("C-1", f"引用了 [{number}]，参考文献里没有这一条{more}", first.para,
-                             around(first.para.text, first.start, first.end), f"参考文献共 {len(references)} 条")
+            wrong = [number for number in citation.numbers if number not in numbers | self.explained_references]
+            if citation.sure and wrong:
+                shown = "、".join(f"[{number}]" for number in wrong[:3]) + (f" 等 {len(wrong)} 个序号" if len(wrong) > 3 else "")
+                yield self.spot("引用的文献序号不存在", f"引用了 {shown}，参考文献里没有{'这一条' if len(wrong) == 1 else '这几条'}",
+                                citation.para, around(citation.para.text, citation.start, citation.end),
+                                f"参考文献共 {len(references)} 条")
 
     def c2(self):
         """An entry is never cited."""
@@ -121,7 +86,7 @@ class _Checker:
             _unread("一半以上的文献没有找到方括号引用，正文可能用了别的引用方式")
         for item in unused:
             if id(item) not in self.repeated_references:
-                yield self.issue("C-2", f"第 {item.number} 条文献在正文里没有引用", item.para, around(item.shown, width=80))
+                yield self.spot("列出的文献没有被引用", f"第 {item.number} 条文献在正文里没有引用", item.para, around(item.shown, width=80))
 
     def c3(self):
         """The same source is listed twice."""
@@ -137,7 +102,7 @@ class _Checker:
             if text in first:
                 earlier, place = first[text]
                 self.repeated_references.add(id(item))
-                yield self.issue("C-3", f"第 {item.number or order} 条与第 {earlier.number or place} 条是同一篇文献", item.para,
+                yield self.spot("同一文献列了两次", f"第 {item.number or order} 条与第 {earlier.number or place} 条是同一篇文献", item.para,
                                  around(earlier.shown, width=80), around(item.shown, width=80))
             else:
                 first[text] = item, order
@@ -152,7 +117,8 @@ class _Checker:
             expected = previous.number + 1 if previous else 1
             if item.number != expected:
                 before = f"第 {previous.number} 条之后是第 {item.number} 条" if previous else f"参考文献从第 {item.number} 条开始"
-                yield self.issue("C-4", before, item.para, previous and around(previous.shown), around(item.shown))
+                repeated = item.number in numbers[:references.index(item)]
+                yield self.spot("文献编号重复" if repeated else "文献编号不连续", before, item.para, previous and around(previous.shown), around(item.shown))
                 return
             previous = item
         if not self.paper.citations:
@@ -175,50 +141,55 @@ class _Checker:
             later = [other for other in later if first[other] is not first[number]]  # [3, 1] is one citation.
             if later:
                 early, late = first[number], first[min(later)]
-                yield self.issue("C-4", f"[{number}] 比 [{min(later)}] 先引用，文献没有按首次引用的顺序编号", early.para,
+                yield self.spot("文献没有按首次引用的顺序编号", f"[{number}] 比 [{min(later)}] 先引用，文献没有按首次引用的顺序编号", early.para,
                                  around(early.para.text, early.start, early.end), around(late.para.text, late.start, late.end))
                 return
 
-    AUTHOR_YEAR = re.compile(
-        r"(?P<author>[A-Z][A-Za-z'’\-]+|[\u4e00-\u9fff]{2,4}?)(?:\s*(?:et al\.?|等人?|(?:and|&|和|与)\s*[A-Z\u4e00-\u9fff][A-Za-z\u4e00-\u9fff'’\-]{1,15}))?"
-        r"\s*(?:[,，]\s*|\s*[(（]\s*|\s+)(?P<year>(?:19|20)\d{2})[a-z]?(?!\d|-\d|年)")
+    LEAD = re.compile(r"(?:[A-Z]\.[\s\-]*)*([A-Z][A-Za-z'’\-]+|[\u4e00-\u9fff·]{2,20})")
+    INITIALS = r"(?:\s+(?:[A-Z]\.?[\s\-]*){1,3}(?![A-Za-z]))?"
+    JOIN = r"\s*(?:[,、&]|和|与|及|\band\b)\s*"
+    MORE = (rf"{INITIALS}(?P<more>(?:{JOIN}(?:[\u4e00-\u9fff]{{2,4}}|[A-Z][A-Za-z'’\-]+{INITIALS})){{0,3}})"
+            r"(?:\s*,?\s*(?:et al\.?|等人?))?(?:\s*[,(]\s*|\s+)(?P<year>(?:19|20)\d{2})[a-z]?(?!\d|-\d|年)")
 
     def _author_years(self):
-        """Citations by author and year, each confirmed by an entry with that author and year."""
+        """Citations by author and year as (paragraph, start, end), one for each pair of brackets.
+
+        The names come from the reference list: the first author, any further author named and the year must be in one entry.
+        """
         if not hasattr(self, "_found_author_years"):
-            entries = [item.text for item in self.paper.references]
-            found = []
+            entries = []
+            for item in self.paper.references:
+                if lead := self.LEAD.match(item.text.lstrip()):
+                    name = re.escape(re.sub(r"等$", "", lead[1]))
+                    name = rf"(?<![A-Za-z])(?i:{name})" if lead[1].isascii() else name
+                    entries.append((re.compile(name + self.MORE), item.text.casefold()))
+            found = {}
             for para in self.paper.everything:
-                if para.toc or self.paper.part_of(para) != "body":
-                    continue
                 text = self.paper.plain[id(para)]
-                for match in self.AUTHOR_YEAR.finditer(text):
-                    opened = text.rfind("(", 0, match.end())
-                    if opened < 0 or ")" in text[opened:match.start("year")] or not re.match(r"[^()]*\)", text[match.end():]):
-                        continue
-                    # The author must open the entry. Any two words found somewhere in it prove nothing.
-                    if any(entry.lstrip().startswith(match["author"]) and match["year"] in entry for entry in entries):
-                        found.append((para, match.start(), match.end()))
-            self._found_author_years = found
+                if para.toc or self.paper.part_of(para) != "body" or not re.search(r"\([^()]*(?:19|20)\d{2}[^()]*\)", text):
+                    continue
+                for pattern, entry in entries:
+                    for match in pattern.finditer(text):
+                        opened = text.rfind("(", 0, match.start("year"))
+                        if opened < 0 or ")" in text[opened:match.start("year")] or not re.match(r"[^()]*\)", text[match.end():]):
+                            continue
+                        names = [re.sub(r"等人?$", "", name).split(" ")[0] for name in re.split(self.JOIN, match["more"])]
+                        if match["year"] in entry and all(name.casefold() in entry for name in names):
+                            _, start, end = found.get((id(para), opened), (para, match.start(), match.end()))
+                            found[id(para), opened] = para, min(start, match.start()), max(end, match.end())
+            self._found_author_years = sorted(found.values(), key=lambda item: (item[0].index or 0, item[1]))
         return self._found_author_years
 
     def c11(self):
-        """Numbers in one place, author and year in another."""
+        """Numbers in one place, author and year in another. The latter are listed, because the rules ask for numbers (D-216)."""
         numbered = [item for item in self.paper.citations if item.sure]
-        named = []
-        for para, start, end in self._author_years():
-            text = self.paper.plain[id(para)]
-            left = max(text.rfind(mark, 0, start) for mark in "。;!?") + 1
-            right = min((place for mark in "。;!?" if (place := text.find(mark, end)) >= 0), default=len(text))
-            if not ANY_BRACKET_NUMBER.search(text, left, right):
-                named.append((para, start, end))
+        named = self._named_only()
         if not numbered and not self._author_years():
             _skip("正文里没有认出引用")
-        if numbered and named:
-            number, name = numbered[0], named[0]
-            shown = around(number.para.text, number.start, number.end), around(name[0].text, name[1], name[2])
-            fewer = name[0] if len(named) <= len(numbered) else number.para
-            yield self.issue("C-11", f"顺序编号（{len(numbered)} 处）和著者-出版年（{len(named)} 处）两种引用方式混用", fewer, *shown)
+        for place, (para, start, end) in enumerate(named if numbered else []):
+            other = numbered[0]
+            yield self.spot("混用两种引用方式", "用了著者-出版年", para, around(para.text, start, end), None if place else
+                            f"另有 {len(numbered)} 处用顺序编号，如：{around(other.para.text, other.start, other.end)}")
 
     # Captions
 
@@ -272,12 +243,9 @@ class _Checker:
         for place, item in enumerate(items, 1):
             if item in foreign:
                 self.explained_captions.update({(kind, home, place, item.letter), (kind, home, item.number, item.letter)})
-        for chapter, run in groupby(items, key=lambda item: item.chapter if item in foreign else None):
-            run = list(run)
-            if chapter is not None:
-                more = f"，这一章共 {len(run)} 处" if len(run) > 1 else ""
-                yield self.issue("C-5", f"{run[0].shown} 在{self._chapter_name(heading)}，章号不符{more}",
-                                 run[0].para, around(run[0].para.text), heading.text)
+        for item in foreign:
+            yield self.spot("编号的章号与所在章不符", f"{item.shown} 在{self._chapter_name(heading)}，章号不符",
+                            item.para, around(item.para.text), heading.text)
         own = [item for item in items if item not in foreign]
         numbers = Counter(item.number for item in own)
         taken = set(numbers) | {item.number for item in foreign} | {
@@ -295,7 +263,7 @@ class _Checker:
         if paper.captions_unclear:
             # The caption that could not be read may explain a gap, but not a number that stands there twice.
             for first, item in repeated:
-                yield self.issue("C-5", f"{item.shown} 重复", item.para, around(first.para.text), around(item.para.text))
+                yield self.spot("编号重复", f"{item.shown} 重复", item.para, around(first.para.text), around(item.para.text))
             return
         for first, item in repeated:
             # The number this one should have had is missing for the same reason.
@@ -304,7 +272,7 @@ class _Checker:
             self.explained_captions.update((kind, item.chapter, number, item.letter) for number in (gap, place, item.number + 1) if number)
             if gap is not None:
                 missing.remove(gap)
-            yield self.issue("C-5", f"{item.shown} 重复", item.para, around(first.para.text), around(item.para.text))
+            yield self.spot("编号重复", f"{item.shown} 重复", item.para, around(first.para.text), around(item.para.text))
         for number in missing:
             self.explained_captions.add((kind, items[0].chapter, number, items[0].letter))
         for _, run in groupby(enumerate(missing), key=lambda pair: pair[1] - pair[0]):
@@ -312,7 +280,7 @@ class _Checker:
             after = min((item for item in own if item.number > run[-1]), key=lambda item: item.number)
             before = max((item for item in own if item.number < run[0]), key=lambda item: item.number, default=None)
             message = f"{before.shown} 之后是 {after.shown}" if before else f"{after.shown} 之前没有更小的编号"
-            yield self.issue("C-5", message, after.para, before and around(before.para.text), around(after.para.text))
+            yield self.spot("编号不连续", message, after.para, before and around(before.para.text), around(after.para.text))
 
     @staticmethod
     def _chapter_name(heading):
@@ -324,7 +292,7 @@ class _Checker:
                          and 0 < abs(item.position - english.position) <= 1), None)
             if pair and (pair.chapter, pair.number) != (english.chapter, english.number):
                 self.explained_captions.add((english.kind, english.chapter, english.number, english.letter))
-                yield self.issue("C-5", "中英文题注的编号不同", english.para, around(pair.para.text), around(english.para.text))
+                yield self.spot("中英文题注的编号不同", "中英文题注的编号不同", english.para, around(pair.para.text), around(english.para.text))
 
     MENTIONS = (
         ("图", re.compile(r"(?<![地试企意版蓝截贴视附拼草构])图\s*(?:(\d+|[A-Z])\s*(" + MARK + r")\s*)?(\d+)")),
@@ -383,13 +351,13 @@ class _Checker:
                 continue
             lost.setdefault(entry, []).append((para, start, end))
         for (kind, chapter, number, letter), places in lost.items():
-            para, start, end = places[0]
-            name = shown_number(paper.plain[id(para)][start:end])
             have = [item.shown for item in paper.captions if item.kind == kind and item.chapter == chapter and item.letter == letter]
             scope = "全文" if chapter is None else f"附录 {chr(64 + chapter)}" if letter else f"第 {chapter} 章"
             listed = "、".join(have[:3] + ["…"] * (len(have) > 6) + have[max(3, len(have) - 3):]) if have else "无"
-            more = f"，全文共提到 {len(places)} 处" if len(places) > 1 else ""
-            yield self.issue("C-6", f"提到了{name}，论文里没有这个编号{more}", para, around(para.text, start, end), f"{scope}已有的编号：{listed}")
+            for para, start, end in places:
+                name = shown_number(paper.plain[id(para)][start:end])
+                yield self.spot("提到的图、表、公式不存在", f"提到了{name}，论文里没有这个编号", para, around(para.text, start, end),
+                                f"{scope}已有的编号：{listed}")
         if unread:
             self.partly["C-6"] = f"没有认出带编号的{'、'.join('公式' if kind == '式' else kind for kind in dict.fromkeys(unread))}，提到它们的地方没有核对"
 
@@ -424,19 +392,19 @@ class _Checker:
                 parent = state[:len(item.path) - 1]
                 repeated = seen.get(item.path)
                 if repeated:
-                    message, first = f"{item.number} 重复", repeated.text
+                    kind, message, first = "标题编号重复", f"{item.number} 重复", repeated.text
                 elif item.path[:-1] != parent:
-                    message, first = f"{item.number} 与上级标题不符", before and before.text
+                    kind, message, first = "标题编号与上级标题不符", f"{item.number} 与上级标题不符", before and before.text
                     if self._parent_written(before, item):
                         message = None
                 else:
-                    message = f"{beside.number} 之后是 {item.number}" if beside else f"标题从 {item.number} 开始"
+                    kind, message = "标题编号不连续", f"{beside.number} 之后是 {item.number}" if beside else f"标题从 {item.number} 开始"
                     first = beside and beside.text
                     if self._written_elsewhere(beside, item):
                         message = None
                 if message:
                     item.flagged = True
-                    yield self.issue("C-7", message, item.para, first, item.text)
+                    yield self.spot(kind, message, item.para, first, item.text)
                 states = [item.path, item.meant]
             else:
                 states = [item.path]
@@ -493,15 +461,15 @@ class _Checker:
                 missing = range(before.local[1] + 1 if before else 1, number)  # Empty when the number goes back.
                 if before and number == before.local[1]:
                     item.flagged = True
-                    yield self.issue("C-7", f"{item.number} 重复", item.para, before.text, item.text)
+                    yield self.spot("标题编号重复", f"{item.number} 重复", item.para, before.text, item.text)
                 elif missing and not self._local_written(before, item, missing[0]):
                     item.flagged = True
                     message = f"{before.number} 之后是 {item.number}" if before else f"{item.number} 之前没有更小的编号"
-                    yield self.issue("C-7", message, item.para, before and before.text, item.text)
+                    yield self.spot("标题编号不连续", message, item.para, before and before.text, item.text)
                 elif not missing:
                     item.flagged = True
-                    yield self.issue("C-7", f"{before.number} 之后是 {item.number}" if before else f"从 {item.number} 开始",
-                                     item.para, before and before.text, item.text)
+                    yield self.spot("标题编号不连续", f"{before.number} 之后是 {item.number}" if before else f"从 {item.number} 开始",
+                                    item.para, before and before.text, item.text)
             last[key] = group[key] = item
 
     def _local_written(self, before, item, number):
@@ -518,7 +486,7 @@ class _Checker:
         for item in tops:
             if not item.letter and not (item is tops[0] and lettered):  # A cover page that only says 附录 is fine.
                 item.flagged = True
-                yield self.issue("C-7", "附录没有按 A、B、C 编号", item.para, item.text)
+                yield self.spot("附录没有按 A、B、C 编号", "附录没有按 A、B、C 编号", item.para, item.text)
         yield from self._paths(lettered)
 
     def c8(self):
@@ -544,9 +512,9 @@ class _Checker:
                 free.remove(match)
                 if match.flagged and self._split(match.text)[1] == title:
                     continue  # Only the heading's number is wrong, and C-7 reports that.
-                yield self.issue("C-8", "目录和正文标题不同", para, f"目录：{entry}", f"正文：{match.text}")
+                yield self.spot("目录和正文标题不同", "目录和正文标题不同", para, f"目录：{entry}", f"正文：{match.text}")
             elif title and not any(title in text for text in paragraphs):
-                yield self.issue("C-8", "目录里的标题在正文里找不到", para, f"目录：{entry}")
+                yield self.spot("目录里的标题在正文里找不到", "目录里的标题在正文里找不到", para, f"目录：{entry}")
 
     @staticmethod
     def _split(text):
@@ -589,16 +557,16 @@ class _Checker:
                     if quoted or self.DISCUSSING.search(near) and name != "引用处缺少编号":
                         continue
                     taken.append(match.span())
-                    yield self.issue("C-9", f"残留{name}" if name != "引用处缺少编号" else name,
-                                     para, around(para.text, *match.span()))
-        for header in self._unique_headers():
-            if match := self.LEFTOVERS[0][0].search(plain(header.text)):
-                yield self.issue("C-9", "页眉残留 Word 的报错文字", None, header.text.strip())
+                    kind = name if name == "引用处缺少编号" else f"残留{name}"
+                    yield self.spot(kind, kind, para, around(para.text, *match.span()))
+        for section, headers in groupby(self._shown_headers(), key=lambda header: header.section):
+            if header := next((item for item in headers if self.LEFTOVERS[0][0].search(plain(item.text))), None):
+                yield self._header_spot("残留 Word 的报错文字", "页眉残留 Word 的报错文字", header)
 
     def c10(self):
         """The numbers of Chinese and English keywords differ."""
-        chinese = self._keywords(r"\s*关\s*键\s*[词字]\s*[:：]?\s*", "abstract_cn")
-        english = self._keywords(r"\s*key\s*-?\s*words?\s*[:：]?\s*", "abstract_en")
+        chinese = self._keywords(*KEYWORDS["中文"])
+        english = self._keywords(*KEYWORDS["英文"])
         if chinese is None or english is None:
             missing = "中文" if chinese is None else "英文"
             _unread(f"没有找到{missing if chinese or english else '中英文'}关键词")
@@ -606,7 +574,7 @@ class _Checker:
         if not left or not right:
             _unread("分不清关键词之间的间隔")
         if not left & right:
-            yield self.issue("C-10", f"中文关键词 {min(left)} 个，英文 {min(right)} 个", english[0],
+            yield self.spot("中英文关键词数量不同", f"中文关键词 {min(left)} 个，英文 {min(right)} 个", english[0],
                              around(chinese[1], width=100), around(english[1], width=100))
 
     def _keywords(self, pattern, part):
@@ -640,21 +608,16 @@ class _Checker:
 
     # Page headers
 
-    def _unique_headers(self):
-        seen = set()
-        for header in self.paper.word.headers:
-            if header.text.strip() and same(header.text) not in seen:
-                seen.add(same(header.text))
-                yield header
+    def _shown_headers(self):
+        used = {para.section for para in self.paper.paras if not para.blank}
+        return [header for header in self.paper.word.headers if header.text.strip() and header.section in used]
 
     DEGREE = re.compile(r"(硕士|博士)\s*(?:专业学位|研究生)?\s*(?:学位)?\s*论\s*文")
 
     def c12(self):
-        """The page header names another chapter, or another degree."""
+        """A page header names another chapter or degree, or even pages show the chapter instead of the thesis line (D-214)."""
         paper = self.paper
-        headers = [header for header in paper.word.headers if header.text.strip()]
-        used = {para.section for para in paper.paras if not para.blank}
-        headers = [header for header in headers if header.section in used]
+        headers = self._shown_headers()
         if not headers:
             _skip("没有页眉")
         cover = " ".join(re.sub(r"\s+", "", para.text) for para in self._cover())
@@ -662,24 +625,44 @@ class _Checker:
         degrees = [(header, match[1]) for header in headers if (match := self.DEGREE.search(re.sub(r"\s+", "", header.text)))]
         count = Counter(degree for _, degree in degrees)
         right = stated[1] if stated else count.most_common(1)[0][0] if degrees else None
-        reported = set()
+        found = []
         for header, degree in degrees:
-            if degree != right and same(header.text) not in reported:
-                reported.add(same(header.text))
+            if degree != right:
                 other = stated[0] if stated else next(item.text.strip() for item, value in degrees if value == right)
-                yield self._header_issue(f"页眉写“{degree}”，{'封面' if stated else '其他页眉'}写“{right}”", header,
-                                         f"{'封面' if stated else '其他页眉'}：{other}")
+                found.append(self._header_spot("页眉的学位前后不一", f"页眉写“{degree}”，{'封面' if stated else '其他页眉'}写“{right}”", header,
+                                               f"{'封面' if stated else '其他页眉'}：{other}"))
         for header in headers:
-            if same(header.text) in reported or any(re.match(r"STYLEREF", item, re.I) for item in header.fields):
-                continue  # STYLEREF copies the heading, so it always agrees.
-            if issue := self._wrong_chapter(header):
-                reported.add(same(header.text))
-                yield issue
+            if any(header is item for item, degree in degrees if degree != right):
+                continue
+            if header.kind == "even":
+                if self._shows_chapter(header):
+                    found.append(self._header_spot("偶数页页眉写成章名", f"偶数页页眉写成章名，应为“北京大学{right or '硕士'}学位论文”", header))
+            elif not any(re.match(r"STYLEREF", item, re.I) for item in header.fields):  # It copies the heading, so it agrees.
+                if issue := self._wrong_chapter(header):
+                    found.append(issue)
+        if not paper.word.even_pages and (header := next((item for item in headers if self._shows_chapter(item)), None)):
+            found.append(self._header_spot("没有启用奇偶页不同", f"没有启用奇偶页不同，偶数页也显示章名，应为“北京大学{right or '硕士'}学位论文”", header))
+        reported = set()
+        for kind, spot in found:  # One section of the Word file is one place (D-216).
+            if (kind, spot.word_section) not in reported:
+                reported.add((kind, spot.word_section))
+                yield kind, spot
 
-    def _header_issue(self, message, header: Header, *evidence):
-        first = next((item for item in self.paper.headings if item.para.section == header.section), None)
-        section = first.text if first else ""
-        return Issue("C-12", message, (f"页眉：{re.sub(chr(10), ' ', header.text).strip()}", *evidence), section, None)
+    def _header_spot(self, kind, message, header: Header, *evidence):
+        return self._section_spot(kind, message, header.section, "header", f"页眉：{re.sub(chr(10), ' ', header.text).strip()}", *evidence)
+
+    @staticmethod
+    def _header_lines(header: Header):
+        """Its lines without page numbers."""
+        lines = [re.sub(r"\s*[-—]?\s*\d*\s*[-—]?\s*$", "", line.strip()) for line in header.text.split("\n")]
+        return [line for line in lines if line]
+
+    def _shows_chapter(self, header: Header):
+        """Whether it is the name of a chapter or part. Not when the thesis line is there too, or a field picks the text by page."""
+        if self.DEGREE.search(re.sub(r"\s+", "", header.text)) or any(re.match(r"IF\b", item.strip(), re.I) for item in header.fields):
+            return False
+        titles = {same(item.text) for item in self.paper.headings if item.level == 0}
+        return any(chapter_number(line) is not None or part_key(line) or same(line) in titles for line in self._header_lines(header))
 
     def _wrong_chapter(self, header: Header):
         paper = self.paper
@@ -689,9 +672,7 @@ class _Checker:
             return None
         if not inside or inside[0].position > first:  # The section starts in the middle of an earlier part.
             inside = [item for item in [paper.heading_of(paper.paras[first])] if item] + inside
-        lines = [line.strip() for line in header.text.split("\n") if line.strip()]
-        for line in lines:
-            line = re.sub(r"\s*[-—]?\s*\d*\s*[-—]?\s*$", "", line)
+        for line in self._header_lines(header):
             value, title = self._split(line)
             chapters = [item for item in inside if item.level == 0 and item.path]
             if chapter_number(line) is not None:
@@ -701,11 +682,11 @@ class _Checker:
                     continue
                 wrong = next((item for item in chapters if not self._short_for(value, title, item)), None)
                 if wrong is not None:
-                    return self._header_issue("页眉与章名不同", header, f"正文：{wrong.text}")
+                    return self._header_spot("页眉与所在的章或部分不同", "页眉与章名不同", header, f"正文：{wrong.text}")
             elif (key := part_key(line)) and inside:
                 keys = {part_key(item.para.text) for item in inside}
                 if key not in keys and None not in keys:
-                    return self._header_issue("页眉与所在部分不同", header, f"正文：{inside[-1].text}")
+                    return self._header_spot("页眉与所在的章或部分不同", "页眉与所在部分不同", header, f"正文：{inside[-1].text}")
         return None
 
     def _short_for(self, value, title, heading):
@@ -742,14 +723,14 @@ class _Checker:
             if any(para.picture for para in cover):
                 self.partly["C-13"] = "封面是图片，封面项目没有核对"
             else:
-                yield Issue("C-13", "缺少封面", (), "", None)
+                yield "缺少必备部分", Spot("缺少封面", (), "", None)
         else:
             yield from self._cover_items(cover)
             if not self._english_cover():
                 if self._picture_after_cover_items():
                     self.partly["C-13"] = "没有读到英文封面的文字，它可能是图片，没有核对"
                 else:
-                    yield Issue("C-13", "缺少英文封面", (), "", None)
+                    yield "缺少必备部分", Spot("缺少英文封面", (), "", None)
         found = {
             "版权声明": "copyright" in keys or any("版权声明" in text for text in texts),
             "中文摘要": "abstract_cn" in keys or any(re.match(r"(?:中文)?摘要[:：]?", text) for text in texts),
@@ -759,7 +740,7 @@ class _Checker:
         }
         for name, present in found.items():
             if not present:
-                yield Issue("C-13", f"缺少{name}", (), "", None)
+                yield "缺少必备部分", Spot(f"缺少{name}", (), "", None)
 
     ENGLISH_LINE = re.compile(r"[A-Za-z]{3,}[^A-Za-z\u4e00-\u9fff]+[A-Za-z]{2,}")
     ENGLISH_COVER = re.compile(r"peking university|candidate|thesis|dissertation|submitted|fulfil", re.I)
@@ -824,35 +805,42 @@ class _Checker:
         written = "".join(re.sub(r"[\s()/、]+", "", line) for _, line in lines)
         for name, pattern in self.COVER_ITEMS:
             if name not in names and not re.search(pattern, written):  # Otherwise it is there, only laid out differently.
-                yield self.issue("C-13", f"封面没有“{name}”", cover[0])
+                yield self.spot("封面缺少项目", f"封面没有“{name}”", cover[0])
         for place, (name, value) in labels.items():
             para, line = lines[place]
             if not value and place + 1 < len(lines) and place + 1 not in labels:
                 value = lines[place + 1][1]
             if not value.strip("_＿:： "):
-                yield self.issue("C-13", f"封面的“{name}”空着", para, line)
+                yield self.spot("封面项目没有填", f"封面的“{name}”空着", para, line)
             elif self.TEMPLATE.search(value):
-                yield self.issue("C-13", f"封面的“{name}”还是模板文字", para, around(value))
+                yield self.spot("封面项目没有填", f"封面的“{name}”还是模板文字", para, around(value))
 
 
 # C-7 comes before C-5 and C-8, C-5 before C-6, C-4 before C-1 and C-3 before C-2: the cause is reported, not what follows from it.
-ORDER = ("C-7", "C-5", "C-6", "C-8", "C-4", "C-3", "C-1", "C-2", "C-9", "C-10", "C-11", "C-12", "C-13")
+ORDER = ("C-7", "C-5", "C-6", "C-8", "C-4", "C-3", "C-1", "C-2", "C-9", "C-10", "C-11", "C-12", "C-13", "F-1", "F-2",
+         "F-3", "F-4", "F-5", "F-6", "F-7", "F-8", "F-9", "F-10", "F-11", "F-12", "F-13", "F-14", "F-15", "F-16")
+
+
+# Each place is judged by itself, so places that could not be read do not put the others in doubt (D-205).
+BY_PLACE = {"F-1", "F-2", "F-3", "F-4", "F-5", "F-6", "F-7", "F-8", "F-9", "F-10", "F-11", "F-13", "F-14", "F-16"}
 
 
 def check_docx(content: bytes) -> list[CheckResult]:
-    """All 13 results, C-1 first. Raises ParseError when the file cannot be read as a Word document."""
+    """One result for each check in TITLES, in that order. Raises ParseError when the file cannot be read as a Word document."""
     checker = _Checker(Paper(read_word(content)))
     results = {}
     for check in ORDER:
-        result = CheckResult(check, TITLES[check], Status.PASSED)
+        result, kinds = CheckResult(check, TITLES[check], Status.PASSED), defaultdict(list)
         try:
-            for issue in getattr(checker, f"c{check[2:]}")():
-                result.issues.append(issue)
+            for kind, spot in getattr(checker, check.lower().replace("-", ""))():
+                kinds[kind].append(spot)
         except NotChecked as stopped:
             result.status, result.reason = stopped.status, stopped.reason
+        result.issues = sorted((Issue(kind, tuple(sorted(spots, key=lambda spot: spot.order))) for kind, spots in kinds.items()),
+                               key=lambda issue: issue.spots[0].order)
         if result.issues:
             result.status = Status.ISSUES
-        elif check in checker.partly:
+        elif check in checker.partly and check not in BY_PLACE:
             result.status = Status.UNREADABLE
         result.reason = checker.partly.get(check, result.reason)
         if check in PAUSED:

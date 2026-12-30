@@ -7,11 +7,7 @@ from app.format_check.checks import check_docx
 from app.parsers.base import ParseError
 
 try:
-    items = [asdict(result) for result in check_docx(sys.stdin.buffer.read())]
-    for item in items:
-        for issue in item["issues"]:
-            del issue["check"]  # Every issue sits under its check.
-    answer = {"items": items}
+    answer = {"items": [asdict(result) for result in check_docx(sys.stdin.buffer.read())]}
 except ParseError as exc:
     answer = {"error": str(exc)}
 sys.stdout.buffer.write(json.dumps(answer, ensure_ascii=False).encode())

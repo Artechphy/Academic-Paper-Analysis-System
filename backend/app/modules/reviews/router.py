@@ -232,9 +232,9 @@ def _self_check(db, version: PaperVersion) -> dict | None:
     result = find_result(db, version.id)
     if result is None:
         return None
-    summary = summarize(result.items, "draft") if result.status == "completed" else {"remaining": None, "items": []}
-    return {"status": result.status, "error": result.error, "remaining": summary["remaining"], "problems": [
-        {"title": item["title"], "count": len(item["issues"])} for item in summary["items"] if item["issues"]]}
+    summary = summarize(result.items, "draft") if result.status == "completed" else {"remaining": None, "spots": None, "items": []}
+    return {"status": result.status, "error": result.error, "remaining": summary["remaining"], "spots": summary["spots"],
+            "problems": [{"title": item["title"], "count": len(item["issues"])} for item in summary["items"] if item["issues"]]}
 
 
 @router.get("/workspaces/{workspace_id}/submissions/preview")

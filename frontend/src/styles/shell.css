@@ -1166,12 +1166,14 @@
     align-items: center;
     justify-content: space-between;
     height: var(--topbar-h);
+    flex-shrink: 0;
     padding: 0 10px 0 14px;
     border-bottom: 1px solid var(--border-hairline);
   }
 
   .ws-drawer-title { font-size: 13px; font-weight: 600; }
-  .ws-drawer-body { padding: 8px; height: calc(100dvh - var(--topbar-h)); overflow-y: auto; }
+  .ws-drawer[open] { display: flex; flex-direction: column; }
+  .ws-drawer-body { padding: 8px; flex: 1; min-height: 0; overflow-y: auto; }
 
   .toast-region {
     position: fixed;
