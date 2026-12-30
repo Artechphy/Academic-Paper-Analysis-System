@@ -89,11 +89,11 @@ class Room:
     def result_url(self, space, version):
         return f"{API}/workspaces/{space['id']}/versions/{version}/format-check"
 
-    def self_check(self, who, space, version, mode="draft"):
+    def self_check(self, who, space, version, **asked):
         url = self.result_url(space, version)
-        started = self.c.post(url, headers=who, params={"mode": mode})
+        started = self.c.post(url, headers=who, params=asked)
         assert started.status_code in {200, 202}, started.text
-        return wait(lambda: _json(self.c.get(url, headers=who, params={"mode": mode})), lambda got: got["status"] != "running")
+        return wait(lambda: _json(self.c.get(url, headers=who, params=asked)), lambda got: got["status"] != "running")
 
     def file(self, url, who, body=None):
         """Ask for a file, wait for it and return (job, content)."""
@@ -161,9 +161,10 @@ def test_every_student_gets_one_row_with_a_clear_outcome(room, tmp_path):
     assert report["rows"][0]["student"]["name"] == "已提交"  # Most problems first.
     done = rows["已提交"]
     assert (done["mode"], done["outcome"], done["remaining"], done["passed"], done["checked"], done["percent"]) == (
-        "final", "checked", 2, 11, 13, 85)
+        "final", "checked", 2, 11, 13, 84)
     draft = rows["只有草稿"]
-    assert (draft["mode"], draft["version_no"], draft["outcome"], draft["checked"]) == ("draft", 2, "checked", 12)
+    assert (draft["mode"], draft["version_no"], draft["outcome"]) == ("draft", 2, "checked")
+    assert draft["passed"] is draft["checked"] is draft["percent"] is None  # Accuracy is for what was submitted.
     assert draft["remaining"] == 1  # The missing copyright page is not a problem in a draft.
     assert (rows["交PDF"]["outcome"], rows["交PDF"]["reason"]) == ("uncheckable", service.PDF_ONLY)
     assert rows["坏文件"]["outcome"] == "uncheckable" and "打不开" in rows["坏文件"]["reason"]
@@ -233,11 +234,10 @@ def test_self_check_and_access(room, tmp_path):
     assert room.c.get(url, headers=who).status_code == 404
     assert room.preview(who, space, first)["format_check"] is None
     draft = room.self_check(who, space, first)
-    assert (draft["remaining"], draft["passed"], draft["checked"], draft["percent"]) == (2, 10, 12, 83)
-    final = room.self_check(who, space, first, "final")
-    assert (final["remaining"], final["passed"], final["checked"], final["percent"]) == (2, 11, 13, 85)
-    assert "13 项" in final["scope"] and "12 项" in draft["scope"]
-    finding = next(item for item in final["items"] if item["check"] == "C-1")["issues"][0]
+    assert (draft["mode"], draft["remaining"]) == ("draft", 2) and "12 项" in draft["scope"]
+    assert draft["passed"] is draft["checked"] is draft["percent"] is None
+    assert room.self_check(who, space, first, mode="final") == draft  # Asking for the other view changes nothing.
+    finding = next(item for item in draft["items"] if item["check"] == "C-1")["issues"][0]
     assert set(finding) == {"message", "evidence", "section", "paragraph_index", "place"} and finding["section"] == "2.2 小结"
     paragraphs = _json(room.c.get(url.removesuffix("/format-check"), headers=who))["paragraphs"]
     assert "[9]" in next(p["text"] for p in paragraphs if p["index"] == finding["paragraph_index"])
@@ -253,7 +253,7 @@ def test_self_check_and_access(room, tmp_path):
     assert _json(room.c.get(seen, headers=room.mentor)) == _json(room.c.get(seen, headers=who))
 
     batch = room.latest()["id"]
-    refusals = [("get", seen, None), ("post", seen, None), ("post", f"{seen}/pdf", {"mode": "final"}),
+    refusals = [("get", seen, None), ("post", seen, None), ("post", f"{seen}/pdf", None),
                 ("get", f"{seen}/pdf/jobs/x", None), ("get", f"{seen}/pdf/jobs/x/download", None)]
     batches = [("post", room.url, None), ("get", f"{room.url}/latest", None),
                ("post", f"{API}/format-check-batches/{batch}/package", None),
@@ -274,14 +274,22 @@ def test_self_check_and_access(room, tmp_path):
 
 
 def test_submitting_does_not_depend_on_the_check(room):
-    who, space, (bad, good, broken) = room.student("甲", BAD, GOOD, b"PK not a word file")
+    who, space, (bad, good, broken, bare) = room.student("甲", BAD, GOOD, b"PK not a word file", NO_COPYRIGHT)
     room.self_check(who, space, bad)
     shown = room.preview(who, space, bad)
-    assert shown["format_check"] == {"status": "completed", "error": None, "remaining": 2, "passed": 11, "checked": 13}
+    assert shown["format_check"] == {"status": "completed", "error": None, "remaining": 2, "problems": [
+        {"title": "引用的文献序号存在", "count": 1}, {"title": "没有残留文字", "count": 1}]}
+    # A missing part counts only in what was submitted, and nobody is told before that.
+    before = room.self_check(who, space, bare)
+    assert before["remaining"] == room.preview(who, space, bare)["format_check"]["remaining"] == 1
     assert "format_check" not in shown["snapshot"]
     assert room.preview(who, space, good)["format_check"] is None
     failed = room.self_check(who, space, broken)
     assert failed["status"] == "failed" and failed["percent"] is None and failed["items"] == []
+    room.submit(who, space, bare)
+    after = _json(room.c.get(room.result_url(space, bare), headers=who))
+    assert (after["mode"], after["remaining"], after["passed"], after["checked"], after["percent"]) == ("final", 2, 11, 13, 84)
+    assert "13 项" in after["scope"]
     assert room.submit(who, space, bad)["version_id"] == bad  # Neither the newest version nor one without problems.
     with room.sessions.begin() as db:
         db.get(PaperTask, UUID(room.task["id"])).submit_deadline = datetime.now(UTC) - timedelta(hours=1)
@@ -299,7 +307,7 @@ def test_accuracy_counts():
     assert (final["remaining"], final["passed"], final["checked"]) == (6, 1, 4)
     assert (draft["remaining"], draft["passed"], draft["checked"]) == (4, 1, 3)
     assert [row["check"] for row in final["not_checked"]] == ["C-3", "C-4", "C-5"]
-    assert [service.percent(*pair) for pair in ((11, 13), (1, 8), (0, 0), (13, 13), (0, 5))] == [85, 13, None, 100, 0]
+    assert [service.percent(*pair) for pair in ((11, 13), (26, 29), (1, 8), (0, 0), (13, 13), (0, 5))] == [84, 89, 12, None, 100, 0]
 
 
 def test_interrupted_checks_continue_on_the_next_click(room, monkeypatch):
@@ -382,27 +390,66 @@ def test_files_agree_and_nothing_else_changes(room, tmp_path):
     assert files["论文原稿/S001_甲.docx"] == BAD and files["论文原稿/S002_乙.pdf"] == picture
 
     report = "".join(words(files["整批报告.pdf"]))
-    assert "剩余问题2条" in report and "11/13，85%" in report and "13/13，100%" in report
+    assert "剩余问题2条" in report and "11/13，84%" in report and "13/13，100%" in report
     assert "引用了[9]" in report and "只能检查Word稿" in report and "不判定论文是否合格" in report and "字体" in report
     row = report[report.index("丙草稿"):]
     assert row.startswith("丙草稿测试一班未正式提交") and "v1" not in row[:20]
 
     pages = words(files["批注版/S001_甲_批注版.pdf"])
-    assert "剩余问题2条" in pages[0] and "11/13，85%" in pages[0] and "不能当作最终论文上传" in pages[0]
+    assert "剩余问题2条" in pages[0] and "11/13，84%" in pages[0] and "不能当作最终论文上传" in pages[0]
     assert pages[0].count("（本文件第") == 2 and "没有核对" in pages[0]
     shown = [int(number) for number in re.findall(r"本文件第(\d+)页", pages[0])]
     assert "另见文献[9]" in pages[shown[0] - 1] and "引用的文献序号存在" in pages[shown[0] - 1]
     assert "（此处待补充）" in pages[shown[1] - 1] and "没有残留文字" in pages[shown[1] - 1]
 
     url = room.result_url(space, version) + "/pdf"
-    job, content = room.file(url, student, {"mode": "final"})
+    job, content = room.file(url, student)
     assert job is None and content == files["批注版/S001_甲_批注版.pdf"]  # Already made for the package.
-    job, content = room.file(room.result_url(hidden_space, hidden_version) + "/pdf", room.mentor, {"mode": "draft"})
-    assert job["status"] == "completed" and "10/12，83%" in words(content)[0] and "按中途稿检查" in words(content)[0]
+    job, content = room.file(room.result_url(hidden_space, hidden_version) + "/pdf", room.mentor)
+    assert job["status"] == "completed" and "剩余问题2条" in words(content)[0] and "按草稿检查" in words(content)[0]
+    assert "正确率" not in "".join(words(content))
     other_job = f"{url}/jobs/{job['job_id']}"
     assert room.c.get(other_job, headers=student).status_code == 404
     assert _exports(room) == board  # The secretary's exports know nothing about the checks.
     assert _table_rows(room.sessions) == before
+
+
+def test_a_package_is_refused_once_a_student_in_it_has_moved(room):
+    who, space, _ = room.student("甲", GOOD, submit=True)
+    room.student("乙", BAD, submit=True)
+    batch = room.check_all()
+    package = f"{API}/format-check-batches/{batch['id']}/package"
+    state, _ = room.file(package, room.mentor)
+    old = f"{package}/jobs/{state['job_id']}/download"
+    assert room.c.get(old, headers=room.mentor).status_code == 200
+
+    student_id = by_name(batch)["甲"]["student"]["id"]
+    _json(room.c.delete(f"{API}/classes/{room.group['id']}/members/{student_id}", headers=room.mentor))
+    assert room.c.get(f"{API}/workspaces/{space['id']}", headers=room.mentor).status_code == 403
+    refused = room.c.get(old, headers=room.mentor)
+    assert refused.status_code == 403 and "重新打包" in refused.json()["detail"]
+
+    # The other students are not held up: the same batch makes a new package, without the one who left.
+    state, files = room.package(batch)
+    assert state["total"] == 1 and set(files) == {"整批报告.pdf", "论文原稿/S002_乙.docx", "批注版/S002_乙_批注版.pdf"}
+    assert "甲" not in "".join(words(files["整批报告.pdf"]))
+
+    other = room.person("另一位导师", role="mentor")
+    _json(_join(room.c, who, _class(room.c, other, name="测试二班")))
+    assert room.c.get(f"{API}/workspaces/{space['id']}", headers=other).status_code == 200
+    assert [room.c.get(old, headers=mentor).status_code for mentor in (room.mentor, other)] == [403, 403]
+
+
+def test_a_package_that_does_not_say_whose_papers_it_holds_is_refused(room):
+    room.student("甲", GOOD, submit=True)
+    batch = room.check_all()
+    package = f"{API}/format-check-batches/{batch['id']}/package"
+    state, _ = room.file(package, room.mentor)
+    path = jobs._folder() / f"{state['job_id']}.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["workspace_ids"]  # As written before packages kept this record.
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    assert room.c.get(f"{package}/jobs/{state['job_id']}/download", headers=room.mentor).status_code == 403
 
 
 def test_no_package_without_submissions_or_when_a_file_cannot_be_made(room, monkeypatch):
@@ -443,7 +490,7 @@ def test_problems_that_do_not_fit_are_still_on_the_cover(room):
     texts = [f"第{number}处内容（待补充）。" for number in range(101, 131)]
     who, space, (version,) = room.student("甲", make(changed(("问卷内容略。", *texts))))
     assert room.self_check(who, space, version)["remaining"] == 30
-    _, content = room.file(room.result_url(space, version) + "/pdf", who, {"mode": "draft"})
+    _, content = room.file(room.result_url(space, version) + "/pdf", who)
     pages = words(content)
     cover = "".join(pages[:next(number for number, page in enumerate(pages) if "示例课题的整理方法" in page)])
     marked = re.findall(r"本文件第(\d+)页", cover)

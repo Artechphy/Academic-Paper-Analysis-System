@@ -42,6 +42,8 @@ export interface SpecTemplate {
   description: string | null;
   degree_level: DegreeLevel;
   is_default: boolean;
+  /** Whether a task may use it. The format checks follow the master's specification only. */
+  publishable: boolean;
   is_active: boolean;
   manual_checklist: string[];
   agent_constraints: string;
@@ -279,8 +281,7 @@ export interface SubmissionPreview {
     status: 'running' | 'completed' | 'failed';
     error: string | null;
     remaining: number | null;
-    passed: number | null;
-    checked: number | null;
+    problems: { title: string; count: number }[];
   } | null;
   next_sequence: number;
   confirmation: string;
@@ -475,6 +476,7 @@ export interface FormatCheckItem {
 
 export interface FormatCheckCounts {
   remaining: number | null;
+  /** The next three are only given for what was formally submitted. */
   passed: number | null;
   checked: number | null;
   percent: number | null;

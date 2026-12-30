@@ -12,7 +12,7 @@ import type {
   VersionDetail,
 } from '../types/v2';
 
-const MODE_LABEL: Record<FormatCheckMode, string> = { draft: '中途稿', final: '定稿' };
+const MODE_LABEL: Record<FormatCheckMode, string> = { draft: '草稿', final: '正式稿' };
 const TASK_STORAGE_KEY = 'paper_platform_v2_format_task';
 
 export function triggerBlobDownload(blob: Blob, filename: string) {
@@ -81,6 +81,7 @@ interface CheckFindingsProps {
 /** The problems, grouped by check. Choosing one shows its place in the paper. */
 function CheckFindings({ result, canLocate, onLocate }: CheckFindingsProps) {
   const [current, setCurrent] = useState<string | null>(null);
+  const passed = result.items.filter((item) => item.status === 'passed');
   return (
     <>
       {result.items.filter((item) => item.issues.length > 0).map((item) => (
@@ -113,9 +114,9 @@ function CheckFindings({ result, canLocate, onLocate }: CheckFindingsProps) {
       ))}
       <details className="check-note">
         <summary>
-          没有问题 {result.passed} 项 · 没有核对 {result.not_checked.length} 项
+          没有问题 {passed.length} 项 · 没有核对 {result.not_checked.length} 项
         </summary>
-        <p>没有问题：{result.items.filter((item) => item.status === 'passed').map((item) => item.title).join('、') || '无'}</p>
+        <p>没有问题：{passed.map((item) => item.title).join('、') || '无'}</p>
         <p>没有核对：{result.not_checked.map((item) => `${item.title}（${item.reason}）`).join('、') || '无'}</p>
       </details>
     </>
@@ -123,7 +124,7 @@ function CheckFindings({ result, canLocate, onLocate }: CheckFindingsProps) {
 }
 
 /** The annotated PDF of one version: made when first asked for, then kept until the page is left. */
-function useAnnotatedPdf(workspaceId: string, versionId: string, mode: FormatCheckMode, onNotify: (msg: string) => void) {
+function useAnnotatedPdf(workspaceId: string, versionId: string, submitted: boolean, onNotify: (msg: string) => void) {
   const [busy, setBusy] = useState(false);
   const [shown, setShown] = useState(false);
   const [file, setFile] = useState<{ blob: Blob; filename: string; url: string } | null>(null);
@@ -134,7 +135,7 @@ function useAnnotatedPdf(workspaceId: string, versionId: string, mode: FormatChe
     setBusy(false);
     setShown(false);
     setFile(null);
-  }, [workspaceId, versionId, mode]);
+  }, [workspaceId, versionId, submitted]);
   useEffect(() => () => { if (file) URL.revokeObjectURL(file.url); }, [file]);
 
   async function show() {
@@ -143,7 +144,7 @@ function useAnnotatedPdf(workspaceId: string, versionId: string, mode: FormatChe
     abort.current = controller;
     setBusy(true);
     try {
-      const made = await apiV2.makeFormatCheckPdf(workspaceId, versionId, mode, controller.signal);
+      const made = await apiV2.makeFormatCheckPdf(workspaceId, versionId, controller.signal);
       if (controller.signal.aborted) return;
       setFile({ ...made, url: URL.createObjectURL(made.blob) });
       setShown(true);
@@ -161,7 +162,7 @@ interface PaperWithReportProps {
   workspaceId: string;
   version: VersionDetail;
   student: boolean;
-  /** Whether this version was formally submitted. A mentor's check reads such a version as final. */
+  /** Whether this version was formally submitted. The server then reads it as final, so the result is loaded again. */
   submitted: boolean;
   onLocate: (anchor: PaperFocus) => void;
   onNotify: (msg: string) => void;
@@ -176,19 +177,17 @@ interface PaperWithReportProps {
 export function PaperWithReport({
   workspaceId, version, student, submitted, onLocate, onNotify, onBackToBatch, children,
 }: PaperWithReportProps) {
-  const [chosenMode, setMode] = useState<FormatCheckMode | null>(null);
-  const mode = chosenMode ?? (!student && submitted ? 'final' : 'draft');
   const [starting, setStarting] = useState(false);
   const paperRef = useRef<HTMLDivElement | null>(null);
   const isWord = version.file_ext === 'docx';
   const preview = Boolean(version.preview_pdf_ready);
   // Loaded again when the preview becomes ready, because the places are found in it.
   const load = useCallback(
-    async () => (isWord ? apiV2.getFormatCheck(workspaceId, version.id, mode).catch(missing) : null),
-    [workspaceId, version.id, mode, isWord, preview],
+    async () => (isWord ? apiV2.getFormatCheck(workspaceId, version.id).catch(missing) : null),
+    [workspaceId, version.id, submitted, isWord, preview],
   );
   const { value: result, error, loading, setValue, reload } = usePolled(load, (r: FormatCheckResult) => r.status === 'running');
-  const pdf = useAnnotatedPdf(workspaceId, version.id, mode, onNotify);
+  const pdf = useAnnotatedPdf(workspaceId, version.id, submitted, onNotify);
 
   useEffect(() => {
     if (pdf.shown) paperRef.current?.scrollIntoView({ behavior: 'instant', block: 'start' });
@@ -197,7 +196,7 @@ export function PaperWithReport({
   async function start() {
     setStarting(true);
     try {
-      setValue(await apiV2.startFormatCheck(workspaceId, version.id, mode));
+      setValue(await apiV2.startFormatCheck(workspaceId, version.id));
       reload();
     } catch (err) {
       onNotify(messageOf(err, '没有开始检查，请重试'));
@@ -218,22 +217,20 @@ export function PaperWithReport({
               <h2>{student ? '格式自查' : '格式检查结果'} · v{version.version_no}</h2>
               {onBackToBatch && <button type="button" className="check-link" onClick={onBackToBatch}>回到整批报告</button>}
             </div>
-            <div className="check-actions">
-              {(['draft', 'final'] as const).map((value) => (
-                <button key={value} type="button" className="btn-subtle" aria-pressed={mode === value} onClick={() => setMode(value)}>
-                  按{MODE_LABEL[value]}
-                </button>
-              ))}
-              {student && !done && (
+            {student && !done && (
+              <div className="check-actions">
                 <button type="button" className="cta-primary" disabled={running || loading} onClick={() => void start()}>
                   {running && <Loader2 size={13} className="spin-icon" aria-hidden="true" />}
                   <span>{running ? '正在检查…' : result?.status === 'failed' ? '重新检查' : '检查这一版'}</span>
                 </button>
-              )}
-            </div>
+              </div>
+            )}
             {done && (
               <>
-                <p className="check-total">剩余问题 {result.remaining} 条 · 格式正确率 {accuracy(result)}</p>
+                <p className="check-total">
+                  {MODE_LABEL[result.mode]} · 剩余问题 {result.remaining} 条
+                  {result.mode === 'final' && ` · 格式正确率 ${accuracy(result)}`}
+                </p>
                 <div className="check-actions">
                   <button type="button" className="btn-subtle" disabled={pdf.busy} onClick={() => (pdf.shown ? pdf.hide() : void pdf.show())}>
                     {pdf.busy ? <Loader2 size={13} className="spin-icon" aria-hidden="true" /> : <FileCheck2 size={13} strokeWidth={1.65} />}
@@ -259,7 +256,7 @@ export function PaperWithReport({
               <>
                 <p className="check-note">{result.scope}</p>
                 <CheckFindings
-                  key={mode}
+                  key={result.mode}
                   result={result}
                   canLocate={(issue) => (preview ? Boolean(issue.place) : issue.paragraph_index !== null)}
                   onLocate={({ paragraph_index, place = null }) => {
@@ -426,7 +423,7 @@ function BatchReport({ taskId, onOpenWorkspace, onNotify }: { taskId: string } &
                       {row.outcome === 'checked' ? (
                         <>
                           <td data-label="剩余问题" className="cell-num">{row.remaining} 条</td>
-                          <td data-label="格式正确率" className="cell-num">{accuracy(row)}</td>
+                          <td data-label="格式正确率" className="cell-num">{row.mode === 'final' ? accuracy(row) : '草稿不计算'}</td>
                           <td data-label="没有核对" className="cell-num" title={row.not_checked.map((item) => `${item.title}：${item.reason}`).join('\n')}>
                             {row.not_checked.length} 项
                           </td>

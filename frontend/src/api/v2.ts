@@ -4,7 +4,6 @@ import type {
   FileJob,
   FormalSubmission,
   FormatCheckBatch,
-  FormatCheckMode,
   FormatCheckResult,
   GraceGrant,
   RoleTodosResponse,
@@ -80,7 +79,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 /** Ask for a file. It comes back at once if it was made before, otherwise after its job is done. */
-async function makeFile(path: string, body: object | null, signal: AbortSignal, onProgress?: (job: FileJob) => void) {
+async function makeFile(path: string, signal: AbortSignal, onProgress?: (job: FileJob) => void) {
   const get = (target: string, init?: RequestInit) =>
     fetch(`/api/v2${target}`, {
       ...init, signal, headers: { Authorization: `Bearer ${getStoredToken()}`, 'Content-Type': 'application/json' },
@@ -90,7 +89,7 @@ async function makeFile(path: string, body: object | null, signal: AbortSignal, 
     const problem = await response.json().catch(() => null);
     throw new ApiError(response.status, typeof problem?.detail === 'string' ? problem.detail : `生成失败 (${response.status})`);
   };
-  let response = await check(await get(path, { method: 'POST', body: body && JSON.stringify(body) }));
+  let response = await check(await get(path, { method: 'POST' }));
   if (response.status === 202) {
     let job = (await response.json()) as FileJob;
     while (job.status === 'queued' || job.status === 'running') {
@@ -109,14 +108,14 @@ const formatCheckPath = (workspaceId: string, versionId: string) =>
   `/workspaces/${workspaceId}/versions/${versionId}/format-check`;
 
 export const apiV2 = {
-  startFormatCheck(workspaceId: string, versionId: string, mode: FormatCheckMode) {
-    return request<FormatCheckResult>(`${formatCheckPath(workspaceId, versionId)}?mode=${mode}`, { method: 'POST' });
+  startFormatCheck(workspaceId: string, versionId: string) {
+    return request<FormatCheckResult>(formatCheckPath(workspaceId, versionId), { method: 'POST' });
   },
-  getFormatCheck(workspaceId: string, versionId: string, mode: FormatCheckMode) {
-    return request<FormatCheckResult>(`${formatCheckPath(workspaceId, versionId)}?mode=${mode}`);
+  getFormatCheck(workspaceId: string, versionId: string) {
+    return request<FormatCheckResult>(formatCheckPath(workspaceId, versionId));
   },
-  makeFormatCheckPdf(workspaceId: string, versionId: string, mode: FormatCheckMode, signal: AbortSignal) {
-    return makeFile(`${formatCheckPath(workspaceId, versionId)}/pdf`, { mode }, signal);
+  makeFormatCheckPdf(workspaceId: string, versionId: string, signal: AbortSignal) {
+    return makeFile(`${formatCheckPath(workspaceId, versionId)}/pdf`, signal);
   },
   startFormatCheckBatch(taskId: string) {
     return request<FormatCheckBatch>(`/tasks/${taskId}/format-check-batches`, { method: 'POST' });
@@ -125,7 +124,7 @@ export const apiV2 = {
     return request<FormatCheckBatch>(`/tasks/${taskId}/format-check-batches/latest`);
   },
   makeFormatCheckPackage(batchId: string, signal: AbortSignal, onProgress: (job: FileJob) => void) {
-    return makeFile(`/format-check-batches/${batchId}/package`, null, signal, onProgress);
+    return makeFile(`/format-check-batches/${batchId}/package`, signal, onProgress);
   },
   issueSetup(data: {
     action: 'create' | 'reset'; role: 'student' | 'mentor'; username: string;
@@ -134,6 +133,11 @@ export const apiV2 = {
     return request<{code: string; expires_at: string}>('/auth/setup-codes', {
       method: 'POST', body: JSON.stringify(data),
     });
+  },
+  setAccountActive(data: {
+    active: boolean; role: 'student' | 'mentor'; username: string; student_no: string | null; display_name: string;
+  }) {
+    return request<{active: boolean}>('/auth/account-state', { method: 'POST', body: JSON.stringify(data) });
   },
   setPassword(username: string, code: string, password: string) {
     return request<{updated: boolean}>('/auth/set-password', {
@@ -194,7 +198,6 @@ export const apiV2 = {
     code: string;
     version: string;
     name: string;
-    degree_level: DegreeLevel;
     source_rule_set_id: string;
   }) {
     return request<SpecTemplate>('/spec-templates', {

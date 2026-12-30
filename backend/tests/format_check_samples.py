@@ -21,6 +21,7 @@ CLEAN = [
     ("cover", "北京大学硕士学位论文"), ("cover", "示例课题的整理方法"), ("cover", "姓名：测试作者"), ("cover", "学号：0000000000"),
     ("cover", "院系：测试学院"), ("cover", "专业：测试专业"), ("cover", "研究方向：示例方向"), ("cover", "导师姓名：测试导师 教授"),
     ("cover", "二〇二六年十二月"),
+    ("cover", "Sorting Methods for a Sample Topic"), ("cover", "Test Author"), ("cover", "Supervised by Prof. Test Mentor"),
     ("section", "版权声明"), ("title", "版权声明"), ("text", "本页为占位文字。"),
     ("section", "摘要"), ("title", "摘要"), ("text", "本文整理示例数据。"), ("text", "关键词：示例，整理，方法"),
     ("section", "ABSTRACT"), ("title", "ABSTRACT"), ("text", "This is a sample."), ("text", "KEY WORDS: Sample, Sorting, Method"),

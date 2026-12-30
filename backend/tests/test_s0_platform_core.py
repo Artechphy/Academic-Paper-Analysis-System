@@ -21,7 +21,7 @@ from sqlalchemy.orm import sessionmaker
 from app import main
 from app.config import Settings, settings
 from app.db.models import (
-    CheckRun, ClassMembership, Paper, PaperTask, PaperVersion, PaperWorkspace, RuleSet, SpecSnapshot, User,
+    CheckRun, ClassGroup, ClassMembership, Paper, PaperTask, PaperVersion, PaperWorkspace, RuleSet, SpecSnapshot, User,
 )
 from app.db.seed import seed_builtin_templates, seed_s0_demo_users
 from app.db.session import get_db
@@ -151,19 +151,37 @@ def test_snapshot_immutable_and_generic_templates(s0_client, s0_db):
     secretary, _ = login(client, "sec_lin")
     templates_url = f"{API}/spec-templates"
     body = {"name": "自定义通用格式", "manual_checklist": ["附数据来源说明"]}
-    for degree in ("bachelor", "course"):
-        template = _json(client.post(templates_url, headers=secretary, json=body | {
-            "code": f"other_{degree}", "degree_level": degree}), 201)
-        assert template["degree_level"] == degree and template["manual_checklist"] == body["manual_checklist"]
+    builtin = {item["code"]: item for item in _json(client.get(templates_url, headers=secretary))}
+    assert {code for code, item in builtin.items() if item["publishable"]} == {"pku_master_2026"}
+    master, general = builtin["pku_master_2026"], builtin["general_academic_v1"]
+    _json(client.post(templates_url, headers=secretary, json=body | {"code": "from_nothing"}), 422)
+    body["source_rule_set_id"] = master["id"]
+    _json(client.post(templates_url, headers=secretary, json=body | {"code": "other_degree", "degree_level": "course"}), 422)
     _json(client.post(templates_url, headers=secretary, json=body | {"code": "with_rules", "rule_items": []}), 422)
-    _json(client.post(templates_url, headers=secretary, json=body | {"code": "other_course"}), 409)
+    template = _json(client.post(templates_url, headers=secretary, json=body | {"code": "own"}), 201)
+    assert template["publishable"] and template["manual_checklist"] == body["manual_checklist"]
+    _json(client.post(templates_url, headers=secretary, json=body | {"code": "own"}), 409)
     copied = _json(client.post(templates_url, headers=secretary, json={
         "code": "copied", "name": "沿用", "source_rule_set_id": template["id"]}), 201)
-    assert (copied["degree_level"], copied["manual_checklist"]) == ("course", body["manual_checklist"])
+    assert (copied["degree_level"], copied["manual_checklist"]) == ("master", body["manual_checklist"])
     assert _json(client.get(f"{templates_url}/{template['id']}", headers=secretary)) == template
     _json(client.get(f"{templates_url}/{template['id']}"), 401)
 
+    # Papers are only checked against the master's specification, so no task may ask for another one, copied or not.
+    other = _json(client.post(templates_url, headers=secretary, json=body | {
+        "code": "general_copy", "source_rule_set_id": general["id"]}), 201)
+    draft = {"title": "其他规范", "degree_level": "master", "submit_deadline": (datetime.now(UTC) + timedelta(days=7)).isoformat()}
+    for source in (general["id"], builtin["pku_doctor_2026"]["id"], other["id"]):
+        refused = client.post(f"{API}/tasks", headers=secretary, json=draft | {"source_rule_set_id": source})
+        assert refused.status_code == 409 and "硕士学位论文规范" in refused.json()["detail"]
+    old = _task(client, secretary)  # A draft from before this rule.
+    with s0_db.begin() as db:
+        db.get(PaperTask, UUID(old["id"])).source_rule_set_id = UUID(general["id"])
+    _json(client.post(f"{API}/tasks/{old['id']}/publish", headers=secretary, json=CONSTRAINTS), 409)
+
     task = _publish(client, secretary, _task(client, secretary, source=template["id"]))
+    _json(client.post(f"{API}/tasks/{task['id']}/spec-upgrades", headers=secretary, json=CONSTRAINTS | {
+        "version": "2.0", "summary": "换规范", "base": "template", "source_rule_set_id": general["id"]}), 409)
     url = f"{API}/spec-snapshots/{task['active_spec_snapshot_id']}"
     initial = _json(client.get(url, headers=secretary))
     assert initial["rules_payload"] == []
@@ -188,8 +206,11 @@ def test_independent_class_join_and_import(s0_client, s0_db):
     assert _json(_join(client, student, group))["member_count"] == 1
     _json(_join(client, student, group), 409)
     _json(_join(client, student, {"invite_code": "unknown"}), 404)
-    expired = _class(client, mentor, "过期组", invite_expires_at=(datetime.now(UTC) - timedelta(days=1)).isoformat())
-    _json(_join(client, student, expired), 422)
+    again = client.post(f"{API}/classes", headers=mentor, json={"name": "第二个班"})
+    assert again.status_code == 409 and group["name"] in again.json()["detail"]
+    with s0_db.begin() as db:
+        db.get(ClassGroup, UUID(group["id"])).invite_expires_at = datetime.now(UTC) - timedelta(days=1)
+    _json(_join(client, login(client, "stu_li")[0], group), 422)
     url = f"{API}/classes/{group['id']}/members"
     _json(client.get(url, headers=student), 403)
     _json(client.post(f"{url}/import", headers=mentor, json={"students": [{"username": "bad"}]}), 422)

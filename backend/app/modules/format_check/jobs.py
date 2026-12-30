@@ -90,12 +90,16 @@ def output(state: dict) -> Path:
     return _folder() / f"{state['job_id']}.out"
 
 
-def start(owner: str, *, export_name: str, media_type: str, total: int, work, package=False) -> dict:
-    """Run `work(target, progress)` in the background. It writes the file to `target`."""
+def start(owner: str, *, export_name: str, media_type: str, total: int, work, package=False, workspace_ids=()) -> dict:
+    """Run `work(target, progress)` in the background. It writes the file to `target`.
+
+    `workspace_ids` records whose papers a package holds, so that access can be checked again on download.
+    """
     _folder().mkdir(parents=True, exist_ok=True)
     prune()
     state = {"job_id": uuid4().hex, "owner": owner, "export_name": export_name, "media_type": media_type,
-             "status": "queued", "error": None, "done": 0, "total": total}
+             "status": "queued", "error": None, "done": 0, "total": total,
+             "workspace_ids": [str(key) for key in workspace_ids]}
     lock = (_folder() / f"{state['job_id']}.lock").open("wb")
     fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
     _write(state)

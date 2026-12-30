@@ -168,7 +168,7 @@ export function SpecUpgradeDialog({
                 onChange={(e) => handleSource(e.target.value)}
               >
                 <option value="">沿用当前规范</option>
-                {templates.map((t) => (
+                {templates.filter((t) => t.publishable).map((t) => (
                   <option key={t.id} value={t.id}>换用：{t.name} (v{t.version})</option>
                 ))}
               </select>

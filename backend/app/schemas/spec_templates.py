@@ -4,10 +4,15 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
 
 DegreeLevel = Literal["bachelor", "master", "doctor", "course", "general"]
 MAX_CONSTRAINTS = 10000
+
+
+def is_publishable(degree_level: str) -> bool:
+    """The checks follow one template, for master's theses (D-306, D-312). A copy keeps the degree of its source."""
+    return degree_level == "master"
 
 
 class TemplateCreate(BaseModel):
@@ -17,11 +22,10 @@ class TemplateCreate(BaseModel):
     version: str = Field(default="1.0.0", min_length=1, max_length=32)
     name: str = Field(min_length=1, max_length=128)
     description: str | None = None
-    degree_level: DegreeLevel = "master"
     is_active: bool = True
     manual_checklist: list[str] = Field(default_factory=list)
     agent_constraints: str = Field(default="", max_length=MAX_CONSTRAINTS)
-    source_rule_set_id: UUID | None = None
+    source_rule_set_id: UUID
 
     @field_validator("agent_constraints")
     @classmethod
@@ -46,3 +50,8 @@ class TemplateResponse(BaseModel):
     agent_constraints: str
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def publishable(self) -> bool:
+        return is_publishable(self.degree_level)

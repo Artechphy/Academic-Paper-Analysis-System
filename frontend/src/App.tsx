@@ -266,7 +266,7 @@ export default function App() {
           onExpandSidebar={() => setSidebarCollapsed(false)}
           onOpenJoin={() => setJoinOpen(true)}
           onOpenUpload={() => setUploadOpen(true)}
-          onOpenCreateClass={() => setCreateClassOpen(true)}
+          onOpenCreateClass={session.classes.some((group) => group.status === 'active') ? undefined : () => setCreateClassOpen(true)}
           onOpenCreateTask={() => setCreateTaskOpen(true)}
           onOpenCloneSpec={() => setCloneSpecOpen(true)}
         />

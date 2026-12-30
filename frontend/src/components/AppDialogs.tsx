@@ -10,7 +10,6 @@ import { UploadVersionDialog } from './UploadVersionDialog';
 import type {
   Account,
   ClassGroup,
-  DegreeLevel,
   PaperTask,
   SpecSnapshot,
   SpecTemplate,
@@ -110,10 +109,11 @@ export function AppDialogs({
   const [inviteCode, setInviteCode] = useState('');
   const [newClassName, setNewClassName] = useState('');
   const [importText, setImportText] = useState('');
-  const [cloneSourceId, setCloneSourceId] = useState(templates[0]?.id ?? '');
+  const [cloneSourceId, setCloneSourceId] = useState('');
   const [cloneCode, setCloneCode] = useState('');
   const [cloneName, setCloneName] = useState('');
-  const [cloneDegree, setCloneDegree] = useState<DegreeLevel>('bachelor');
+
+  const publishable = templates.filter((template) => template.publishable);
 
   async function handleJoinClass(e: FormEvent) {
     e.preventDefault();
@@ -172,14 +172,13 @@ export function AppDialogs({
 
   async function handleCloneTemplate(e: FormEvent) {
     e.preventDefault();
-    const srcId = cloneSourceId || templates[0]?.id;
+    const srcId = cloneSourceId || publishable[0]?.id;
     if (!cloneCode.trim() || !cloneName.trim() || !srcId) return;
     try {
       const created = await apiV2.cloneSpecTemplate({
         code: cloneCode.trim(),
         version: '1.0.0',
         name: cloneName.trim(),
-        degree_level: cloneDegree,
         source_rule_set_id: srcId,
       });
       onCloseCloneSpec();
@@ -257,7 +256,7 @@ export function AppDialogs({
 
       <ModalDialog open={createTaskOpen} title="新建论文任务" onClose={onCloseCreateTask}>
         <CreateTaskForm
-          templates={templates}
+          templates={publishable}
           classes={classes}
           onCancel={onCloseCreateTask}
           onSubmit={async (payload) => {
@@ -281,11 +280,11 @@ export function AppDialogs({
             <select
               id="clone-source"
               className="form-input"
-              value={cloneSourceId || templates[0]?.id || ''}
+              value={cloneSourceId || publishable[0]?.id || ''}
               onChange={(e) => setCloneSourceId(e.target.value)}
               required
             >
-              {templates.map((t) => (
+              {publishable.map((t) => (
                 <option key={t.id} value={t.id}>{t.name} (v{t.version})</option>
               ))}
             </select>
@@ -295,7 +294,7 @@ export function AppDialogs({
             <input
               id="clone-code"
               className="form-input mono"
-              placeholder="例如：cs-bachelor-2027"
+              placeholder="例如：cs-master-2027"
               value={cloneCode}
               onChange={(e) => setCloneCode(e.target.value)}
               required
@@ -306,26 +305,11 @@ export function AppDialogs({
             <input
               id="clone-name"
               className="form-input"
-              placeholder="例如：计算机学院 2027 本科论文规范"
+              placeholder="例如：计算机学院 2027 硕士论文规范"
               value={cloneName}
               onChange={(e) => setCloneName(e.target.value)}
               required
             />
-          </div>
-          <div className="form-field">
-            <label htmlFor="clone-degree">适用论文类型</label>
-            <select
-              id="clone-degree"
-              className="form-input"
-              value={cloneDegree}
-              onChange={(e) => setCloneDegree(e.target.value as DegreeLevel)}
-            >
-              <option value="bachelor">本科毕业论文</option>
-              <option value="master">硕士学位论文</option>
-              <option value="doctor">博士学位论文</option>
-              <option value="course">课程论文</option>
-              <option value="general">通用规范</option>
-            </select>
           </div>
           <div className="dialog-actions">
             <button type="button" className="btn-subtle" onClick={onCloseCloneSpec}>取消</button>

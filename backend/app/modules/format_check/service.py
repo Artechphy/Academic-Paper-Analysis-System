@@ -35,10 +35,11 @@ FINAL_ONLY = "C-13"  # Missing parts are normal in a draft.
 
 
 def scope_note(mode: Mode) -> str:
-    """Goes with every accuracy figure, so nobody reads 100% as a judgement on fonts or margins."""
-    count, parts = (12, "页眉") if mode == "draft" else (13, "页眉、必备部分")
-    return (f"格式正确率只看 {count} 项固定检查：引用与参考文献、图表公式编号、标题与目录、残留文字、关键词、{parts}。"
-            "字体、行距、页边距和文献著录细节不在内。")
+    """Goes with every result, so nobody reads "no problems" or 100% as a judgement on fonts or margins."""
+    start, parts, rest = (("草稿只列问题，看 12 项固定检查", "页眉", "必备部分、") if mode == "draft"
+                          else ("格式正确率只看 13 项固定检查", "页眉、必备部分", ""))
+    return (f"{start}：引用与参考文献、图表公式编号、标题与目录、残留文字、关键词、{parts}。"
+            f"{rest}字体、行距、页边距和文献著录细节不在内。")
 
 
 # Counting
@@ -58,7 +59,14 @@ def summarize(items: list[dict], mode: Mode) -> dict:
 
 
 def percent(passed: int, checked: int) -> int | None:
-    return (200 * passed + checked) // (2 * checked) if checked else None
+    """Rounded down, so that 26/29 does not read 90% (D-207)."""
+    return 100 * passed // checked if checked else None
+
+
+def mode_of(db, version_id: UUID) -> Mode:
+    """Only a version that was formally submitted is read as final. Nobody can ask for the other view (D-311)."""
+    submitted = db.scalar(select(FormalSubmission.id).where(FormalSubmission.version_id == version_id).limit(1))
+    return "final" if submitted else "draft"
 
 
 # Checking one version

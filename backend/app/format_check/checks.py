@@ -13,7 +13,7 @@ from app.format_check.word import Header, Para, read_word
 from app.parsers.utils import chapter_number
 
 # Change this whenever a check is changed, paused or resumed. Older results are kept but count as out of date.
-CHECKER_VERSION = "2026-12-25.1"
+CHECKER_VERSION = "2026-12-29.1"
 # A check that reported something wrong goes here until it is fixed, for example {"C-5"}.
 PAUSED: frozenset[str] = frozenset()
 
@@ -225,9 +225,9 @@ class _Checker:
     def c5(self):
         """Figure, table and formula numbers repeat, skip, or belong to another chapter."""
         paper = self.paper
-        if paper.captions_unclear:
-            _unread("读不出图题或表题的编号")
         if not paper.captions:
+            if paper.captions_unclear:
+                _unread("读不出图题或表题的编号")
             if self._mentions():
                 _unread("正文提到了图、表或公式，但没有认出带编号的题注")
             _skip("没有带编号的图、表或公式")
@@ -246,6 +246,8 @@ class _Checker:
                     groups[id(item.heading)].append(item)
             for group in groups.values():
                 yield from self._sequence(group, group[0].heading)
+        if paper.captions_unclear:
+            _unread("有图题或表题的编号读不出，跳号和中英文题注是否一致没有核对")
         yield from self._two_languages()
 
     def _sequence(self, items, heading):
@@ -290,6 +292,11 @@ class _Checker:
                     repeated.append((earlier[item.number], item))
             else:
                 earlier[item.number] = item
+        if paper.captions_unclear:
+            # The caption that could not be read may explain a gap, but not a number that stands there twice.
+            for first, item in repeated:
+                yield self.issue("C-5", f"{item.shown} 重复", item.para, around(first.para.text), around(item.para.text))
+            return
         for first, item in repeated:
             # The number this one should have had is missing for the same reason.
             gap = next((number for number in missing if number > item.number), None)
@@ -738,6 +745,11 @@ class _Checker:
                 yield Issue("C-13", "缺少封面", (), "", None)
         else:
             yield from self._cover_items(cover)
+            if not self._english_cover():
+                if self._picture_after_cover_items():
+                    self.partly["C-13"] = "没有读到英文封面的文字，它可能是图片，没有核对"
+                else:
+                    yield Issue("C-13", "缺少英文封面", (), "", None)
         found = {
             "版权声明": "copyright" in keys or any("版权声明" in text for text in texts),
             "中文摘要": "abstract_cn" in keys or any(re.match(r"(?:中文)?摘要[:：]?", text) for text in texts),
@@ -748,6 +760,51 @@ class _Checker:
         for name, present in found.items():
             if not present:
                 yield Issue("C-13", f"缺少{name}", (), "", None)
+
+    ENGLISH_LINE = re.compile(r"[A-Za-z]{3,}[^A-Za-z\u4e00-\u9fff]+[A-Za-z]{2,}")
+    ENGLISH_COVER = re.compile(r"peking university|candidate|thesis|dissertation|submitted|fulfil", re.I)
+
+    def _before_body(self):
+        end = next((item.position for item in self.paper.headings if item.part == "body"), len(self.paper.paras))
+        return [para for para in self.paper.paras[:end] if not para.toc]
+
+    def _english_cover(self):
+        """Whether anything before the first chapter can be the English cover.
+
+        One line in English is enough, wherever it stands. A title in two languages on the Chinese cover therefore hides a
+        missing English cover, but a cover laid out in an unusual way is never called missing. Only the English abstract
+        has lines of its own: there, and in the few lines above it, the words of a cover are needed.
+        """
+        above = self._above_english_abstract()
+        for para in self._before_body():
+            of_abstract = id(para) in above or self.paper.part_of(para) == "abstract_en"
+            for line in self.paper.plain[id(para)].split("\n"):
+                if re.search(r"[\u4e00-\u9fff]", line) or not self.ENGLISH_LINE.search(line):
+                    continue
+                if not of_abstract or len(line) <= 120 and self.ENGLISH_COVER.search(line):
+                    return True
+        return False
+
+    def _above_english_abstract(self):
+        """Title, author and "Directed by" between the Chinese abstract and the word ABSTRACT. More lines may be a cover."""
+        heading = next((item for item in self.paper.headings if item.part == "abstract_en"), None)
+        found = set()
+        for para in reversed(self.paper.paras[:heading.position] if heading else []):
+            text = self.paper.plain[id(para)]
+            if re.search(r"[\u4e00-\u9fff]", text) or self.paper.part_of(para) != "abstract_cn":
+                break
+            if text.strip():
+                found.add(id(para))
+        return found if len(found) <= 5 else set()
+
+    def _picture_after_cover_items(self):
+        """A picture above the author's name is the emblem of the university. One further down may be a scanned cover."""
+        started = False
+        for para in self._before_body():
+            started |= re.search(r"姓名|作者|学号", re.sub(r"\s", "", para.text)) is not None
+            if started and para.picture:
+                return True
+        return False
 
     def _cover_items(self, cover):
         lines = []  # A label and what is filled in may be in one line, two cells or two paragraphs.

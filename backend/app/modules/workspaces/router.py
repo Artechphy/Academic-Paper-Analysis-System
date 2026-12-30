@@ -28,7 +28,7 @@ from app.db.mongo_store import DocumentStoreError, read_render_asset, render_sum
 from app.db.models import Issue, IssueEvent, Paper, PaperTask, PaperVersion, PaperWorkspace, User
 from app.db.session import get_db
 from app.modules.auth.router import Actor, Database, active_student_classes, current_user, require_role
-from app.modules.auth.guidance import applicable, assign_group, lock_student
+from app.modules.auth.guidance import applicable, assign_group, lock_user
 from app.modules.issues.anchor import normalize_pt_bbox, page_dimensions_pt
 from app.modules.issues.service import match_responses, parse_responses, record_responses
 from app.modules.tasks.router import get_task
@@ -125,7 +125,7 @@ def _versions(db, workspace_id):
 @router.post("/tasks/{task_id}/claim", status_code=201)
 def claim(task_id: UUID, actor: Actor, db: Database):
     require_role(actor, "student")
-    lock_student(db, actor.id)
+    lock_user(db, actor.id)
     task = get_task(db, task_id)
     if db.scalar(select(PaperWorkspace.id).where(PaperWorkspace.task_id == task.id, PaperWorkspace.student_id == actor.id)):
         raise HTTPException(409, "已认领该任务")

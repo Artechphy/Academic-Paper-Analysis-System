@@ -24,9 +24,9 @@ from app.parsers.preview_pdf import has_preview_pdf, preview_pdf_path
 from app.schemas.annotations import AnchorLocation, MarginNote
 
 logger = logging.getLogger(__name__)
-LAYOUT_VERSION = "2"  # Change it with the layout, so that older cached files are not used.
+LAYOUT_VERSION = "3"  # Change it with the layout, so that older cached files are not used.
 BEIJING = timezone(timedelta(hours=8))
-MODE_LABEL = {"draft": "中途稿", "final": "定稿"}
+MODE_LABEL = {"draft": "草稿", "final": "正式稿"}
 
 
 def shown_time(value: datetime) -> str:
@@ -245,6 +245,9 @@ def _finding_lines(number, finding, place=""):
 
 
 def _cover(paper: CheckedPaper, summary, findings):
+    # Accuracy is for what was formally submitted. A draft only gets its problems.
+    share = rf"\qquad 格式正确率 {latex_escape(accuracy(summary))}" if paper.mode == "final" else ""
+
     def lines(notes, selected):
         drawn = {id(note) for note in selected}
         out = [
@@ -252,7 +255,7 @@ def _cover(paper: CheckedPaper, summary, findings):
             r"{\Large " + latex_escape(" ".join(filter(None, (paper.student_name, paper.student_no)))) + r"}\par\vspace{2mm}",
             latex_escape(f"{paper.file_name}（v{paper.version_no}，按{MODE_LABEL[paper.mode]}检查）") + r"\par",
             latex_escape(f"检查时间 {shown_time(paper.finished_at)}，检查项版本 {paper.checker_version}") + r"\par\vspace{5mm}",
-            rf"{{\Large\textbf{{剩余问题 {summary['remaining']} 条}}\qquad 格式正确率 {latex_escape(accuracy(summary))}}}\par\vspace{{2mm}}",
+            rf"{{\Large\textbf{{剩余问题 {summary['remaining']} 条}}{share}}}\par\vspace{{2mm}}",
             latex_escape(scope_note(paper.mode)) + r"\par",
             r"这份 PDF 由 Word 稿转换而来，分页和字体可能与 Word 里不同，只用来查看，不能当作最终论文上传。\par\vspace{6mm}",
             r"{\large\textbf{全部问题}}\par\vspace{2mm}",

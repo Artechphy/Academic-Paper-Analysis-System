@@ -4,29 +4,28 @@ from hashlib import sha256
 import logging
 from pathlib import Path
 import time
-from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 from app.db.models import (
-    FormatCheckBatch, FormatCheckBatchItem, FormatCheckResult, Paper, PaperTask, PaperVersion, User,
+    FormatCheckBatch, FormatCheckBatchItem, FormatCheckResult, Paper, PaperTask, PaperVersion, PaperWorkspace, User,
 )
 from app.format_check import CHECKER_VERSION
-from app.modules.auth.router import Actor, Database, RequestModel, require_role
+from app.modules.auth.router import Actor, Database, require_role
 from app.modules.format_check import jobs
 from app.modules.format_check.pdf import (
     BEIJING, CheckedPaper, ReportRow, build_annotated_pdf, build_report, cached_pdf, safe_name, with_places,
 )
 from app.modules.format_check.service import (
     INTERRUPTED, Mode, begin, check_version, create_batch, find_result, find_targets, is_running, latest_batch,
-    percent, run_batch, scope_note, summarize,
+    mode_of, percent, run_batch, scope_note, summarize,
 )
 from app.modules.tasks.router import _access_context, _task_visible, get_task
 from app.modules.workspaces.router import _version_query, _workspace
@@ -37,12 +36,11 @@ logger = logging.getLogger(__name__)
 PACKAGE_LOCK_TIMEOUT = 600.0  # Uploads and single papers take turns with a package.
 
 
-class PdfRequest(RequestModel):
-    mode: Literal["draft", "final"]
-
-
 def _counts(items, mode: Mode) -> dict:
+    """A draft only gets its problems. Accuracy is for what was formally submitted."""
     summary = summarize(items, mode)
+    if mode == "draft":
+        return summary | {"passed": None, "checked": None, "percent": None}
     return summary | {"percent": percent(summary["passed"], summary["checked"])}
 
 
@@ -78,7 +76,7 @@ def _result_payload(result: FormatCheckResult, mode: Mode) -> dict:
 
 @router.post("/workspaces/{workspace_id}/versions/{version_id}/format-check")
 def check_own_version(workspace_id: UUID, version_id: UUID, request: Request, response: Response, actor: Actor,
-                      db: Database, mode: Mode = "draft"):
+                      db: Database):
     require_role(actor, "student")
     version, paper, _ = _checked_version(db, workspace_id, version_id, actor)
     if version.is_void:
@@ -86,7 +84,7 @@ def check_own_version(workspace_id: UUID, version_id: UUID, request: Request, re
     if paper.file_ext != "docx":
         raise HTTPException(409, "只能检查 Word 稿，这个版本是 PDF")
     result = begin(db, version, paper)
-    payload = _result_payload(result, mode)
+    payload = _result_payload(result, mode_of(db, version_id))
     db.commit()
     if result.status != "completed":
         request.app.state.format_check_executor.submit(check_version, sessionmaker(bind=db.get_bind()), version_id)
@@ -95,11 +93,11 @@ def check_own_version(workspace_id: UUID, version_id: UUID, request: Request, re
 
 
 @router.get("/workspaces/{workspace_id}/versions/{version_id}/format-check")
-def version_result(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database, mode: Mode = "draft"):
+def version_result(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database):
     _, paper, result = _checked_version(db, workspace_id, version_id, actor)
     if result is None:
         raise HTTPException(404, "这个版本还没有检查过")
-    payload, path, digest = _result_payload(result, mode), Path(paper.storage_path), paper.sha256
+    payload, path, digest = _result_payload(result, mode_of(db, version_id)), Path(paper.storage_path), paper.sha256
     db.close()  # Finding the places reads two files, which needs no connection.
     return payload | {"items": with_places(payload["items"], path, digest)}
 
@@ -148,11 +146,12 @@ def _pdf_owner(workspace_id, version_id):
 
 
 @router.post("/workspaces/{workspace_id}/versions/{version_id}/format-check/pdf")
-def make_annotated_pdf(workspace_id: UUID, version_id: UUID, data: PdfRequest, actor: Actor, db: Database):
+def make_annotated_pdf(workspace_id: UUID, version_id: UUID, actor: Actor, db: Database):
     version, paper, result = _checked_version(db, workspace_id, version_id, actor)
     if result is None or result.status != "completed":
         raise HTTPException(404, "这个版本还没有检查结果")
-    checked = _checked_paper(db.get(User, _workspace(db, workspace_id, actor).student_id), version, paper, result, data.mode)
+    checked = _checked_paper(db.get(User, _workspace(db, workspace_id, actor).student_id), version, paper, result,
+                             mode_of(db, version_id))
     db.close()
     name = f"{safe_name(Path(checked.file_name).stem)}_v{checked.version_no}_格式检查.pdf"
     if path := cached_pdf(checked):
@@ -222,7 +221,7 @@ def _batch_payload(db, batch: FormatCheckBatch) -> dict:
         "running": any(item.outcome == "pending" for item in to_check), "total": len(to_check),
         "done": sum(item.outcome != "pending" for item in to_check), "rows": rows,
         "added_students": [target.student.display_name for key, target in targets.items() if key not in items],
-        "scope": scope_note("final") + "中途稿不看必备部分。",
+        "scope": scope_note("final") + "草稿只列问题，不看必备部分，也不计算正确率。",
     }
 
 
@@ -274,6 +273,15 @@ def _own_batch(db, batch_id, actor) -> FormatCheckBatch:
 
 def _package_owner(batch_id):
     return f"package:{batch_id}"
+
+
+def _require_package_access(db, state, actor):
+    """Every student in the package must still be guided by this mentor. The batch alone does not show that."""
+    packed = state.get("workspace_ids")
+    guided = db.scalar(select(func.count()).select_from(PaperWorkspace).where(
+        PaperWorkspace.id.in_([UUID(key) for key in packed or []]), PaperWorkspace.mentor_id == actor.id))
+    if not packed or guided != len(packed):
+        raise HTTPException(403, "包里有学生已经不由你指导，这个材料包不能再下载，请重新打包")
 
 
 def _entry_names(students: list[User]) -> dict[UUID, str]:
@@ -328,6 +336,7 @@ def make_package(batch_id: UUID, actor: Actor, db: Database):
     report = {"title": task.title, "mentor": actor.display_name, "as_of": as_of, "checked_at": batch.created_at,
               "checker_version": batch.checker_version, "rows": rows}
     originals = settings.storage_dir / "formal-submissions"
+    workspace_ids = [target.workspace.id for target in submitted.values()]
     db.close()
 
     def work(target_file, progress):
@@ -352,7 +361,8 @@ def make_package(batch_id: UUID, actor: Actor, db: Database):
             archive.writestr("整批报告.pdf", build_report(**report, lock_timeout=PACKAGE_LOCK_TIMEOUT))
 
     state = jobs.start(_package_owner(batch_id), export_name=f"{safe_name(task.title)}_格式检查_{as_of.astimezone(BEIJING):%Y%m%d}.zip",
-                       media_type="application/zip", total=len(papers), work=work, package=True)
+                       media_type="application/zip", total=len(papers), work=work, package=True,
+                       workspace_ids=workspace_ids)
     return JSONResponse(_job_payload(state), 202, headers={"Cache-Control": "no-store"})
 
 
@@ -365,5 +375,6 @@ def package_job(batch_id: UUID, job_id: str, actor: Actor, db: Database):
 @router.get("/format-check-batches/{batch_id}/package/jobs/{job_id}/download")
 def download_package(batch_id: UUID, job_id: str, actor: Actor, db: Database):
     _own_batch(db, batch_id, actor)
+    _require_package_access(db, _find_job(_package_owner(batch_id), job_id), actor)
     db.close()
     return _job_file(_package_owner(batch_id), job_id)

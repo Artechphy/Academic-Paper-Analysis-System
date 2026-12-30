@@ -17,7 +17,7 @@ from app.db.models import (
     ClassGroup, FormalSubmission, PaperTask, PaperVersion, PaperWorkspace, RuleSet, SpecSnapshot, TaskSpecUpgrade,
 )
 from app.modules.auth.router import Actor, Database, RequestModel, active_student_classes, require_role
-from app.schemas.spec_templates import MAX_CONSTRAINTS, DegreeLevel, TemplateCreate, TemplateResponse
+from app.schemas.spec_templates import MAX_CONSTRAINTS, DegreeLevel, TemplateCreate, TemplateResponse, is_publishable
 
 router = APIRouter(tags=["任务与规范"])
 
@@ -138,6 +138,14 @@ def _template(db, template_id, *, lock=False):
     return template
 
 
+def publishable_template(db, template_id, *, lock=False):
+    """A task must not ask for one standard while the papers are checked against another."""
+    template = _template(db, template_id, lock=lock)
+    if not is_publishable(template.degree_level):
+        raise HTTPException(409, f"“{template.name}”不能用于论文任务。格式检查只对照硕士学位论文规范，请选用它或它的克隆")
+    return template
+
+
 @router.get("/spec-templates")
 def list_templates(actor: Actor, db: Database) -> list[TemplateResponse]:
     return [TemplateResponse.model_validate(row) for row in db.scalars(
@@ -149,11 +157,11 @@ def list_templates(actor: Actor, db: Database) -> list[TemplateResponse]:
 def create_template(request: TemplateCreate, actor: Actor, db: Database) -> TemplateResponse:
     require_role(actor, "secretary")
     fields = request.model_dump(exclude={"source_rule_set_id"})
-    if request.source_rule_set_id is not None:
-        source = _template(db, request.source_rule_set_id, lock=True)
-        for key in ("description", "degree_level", "manual_checklist", "agent_constraints"):
-            if key not in request.model_fields_set:
-                fields[key] = getattr(source, key)
+    source = _template(db, request.source_rule_set_id, lock=True)
+    fields["degree_level"] = source.degree_level
+    for key in ("description", "manual_checklist", "agent_constraints"):
+        if key not in request.model_fields_set:
+            fields[key] = getattr(source, key)
     try:
         template = RuleSet(**fields, is_default=False)
         db.add(template)
@@ -277,7 +285,7 @@ def get_snapshot(snapshot_id: UUID, actor: Actor, db: Database):
 @router.post("/tasks", status_code=201)
 def create_task(request: TaskCreate, actor: Actor, db: Database):
     require_role(actor, "secretary")
-    _template(db, request.source_rule_set_id)
+    publishable_template(db, request.source_rule_set_id)
     if request.target_class_ids:
         actual = set(db.scalars(select(ClassGroup.id).where(ClassGroup.id.in_(request.target_class_ids))))
         if actual != set(request.target_class_ids):
@@ -302,7 +310,7 @@ def publish_task(task_id: UUID, request: ConfirmedConstraints, actor: Actor, db:
     task = get_task(db, task_id, lock=True)
     if task.status != "draft" or task.active_spec_snapshot_id is not None:
         raise HTTPException(409, "该任务已经发布或不再是草稿")
-    template = _template(db, task.source_rule_set_id, lock=True)
+    template = publishable_template(db, task.source_rule_set_id, lock=True)
     snapshot = freeze_snapshot(
         db, actor, source_rule_set_id=template.id, code=template.code, version=template.version, name=template.name,
         degree_level=template.degree_level, manual_checklist=template.manual_checklist,

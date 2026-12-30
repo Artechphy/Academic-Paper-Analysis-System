@@ -38,7 +38,8 @@ interface AppTopbarProps {
   onExpandSidebar: () => void;
   onOpenJoin: () => void;
   onOpenUpload: () => void;
-  onOpenCreateClass: () => void;
+  /** Left out once the mentor has a class, because each mentor manages one. */
+  onOpenCreateClass?: () => void;
   onOpenCreateTask: () => void;
   onOpenCloneSpec: () => void;
 }
@@ -114,7 +115,7 @@ export function AppTopbar({
             <span className="cta-label-text">上传新版本</span>
           </button>
         )}
-        {view === 'mentor-classes' && (
+        {view === 'mentor-classes' && onOpenCreateClass && (
           <button type="button" className="cta-primary" aria-label="新建班级" onClick={onOpenCreateClass}>
             <Plus size={13} strokeWidth={1.65} />
             <span className="cta-label-text">新建班级</span>

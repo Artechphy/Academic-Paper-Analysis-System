@@ -1,10 +1,11 @@
 """Current guidance belongs to the workspace, never to a copy of the student's draft."""
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
 
-from app.db.models import PaperWorkspace, User
+from app.db.models import PaperTask, PaperWorkspace, User
 from app.modules.auth.security import issue_token
 from tests.test_s0_platform_core import (
     API, _analysis, _claim, _class, _join, _json, _publish, _task, _upload, login, s0_client, s0_db,
@@ -39,9 +40,9 @@ def test_late_membership(s0_client, via):
     assert _json(client.get(f"{API}/workspaces", headers=mentor)) == [current]
 
 
-def second_mentor(db_factory):
+def second_mentor(db_factory, username="mentor_other"):
     with db_factory.begin() as db:
-        other = User(username="mentor_other", role="mentor", display_name="第二导师", password_hash="disabled")
+        other = User(username=username, role="mentor", display_name="第二导师", password_hash="disabled")
         db.add(other)
         db.flush()
         return {"Authorization": "Bearer " + issue_token(other.id)}
@@ -53,7 +54,7 @@ def test_secretary_assigns_ambiguous_guidance(s0_client, s0_db):
     mentor, _ = login(client, "mentor_chen")
     other = second_mentor(s0_db)
     sec, _ = login(client, "sec_lin")
-    first, second, excluded = _class(client, mentor), _class(client, other, "乙班"), _class(client, mentor, "丙班")
+    first, second, excluded = _class(client, mentor), _class(client, other, "乙班"), _class(client, second_mentor(s0_db, "mentor_third"), "丙班")
     for group in (first, second, excluded):
         _json(_join(client, student, group))
     task = _publish(client, sec, _task(client, sec, targets=[first["id"], second["id"]]))
@@ -144,3 +145,80 @@ def test_independent_reviewer_preserved(s0_client, s0_db):
     _json(client.get(url, headers=mentor), 403)
     _json(client.put(f"{QUEUE}/{ws['id']}", headers=sec, json={"class_id": group["id"]}))
     assert _json(client.get(url, headers=mentor))["reviewer_id"] == reviewer["id"]
+
+
+@pytest.mark.parametrize("status", ["closed", "completed"])
+def test_a_student_can_change_mentor_after_the_deadline(s0_client, s0_db, status):
+    client = s0_client
+    student, account = login(client, "stu_zhang")
+    mentor, _ = login(client, "mentor_chen")
+    other, third = second_mentor(s0_db), second_mentor(s0_db, "mentor_third")
+    sec, _ = login(client, "sec_lin")
+    group = _class(client, mentor)
+    _json(_join(client, student, group))
+    task = _publish(client, sec, _task(client, sec))
+    ws = _json(_claim(client, student, task), 201)
+    url = f"{API}/workspaces/{ws['id']}"
+    with s0_db.begin() as db:
+        db.get(PaperTask, UUID(task["id"])).status = status
+    _json(client.delete(f"{API}/classes/{group['id']}/members/{account['id']}", headers=mentor))
+    _json(client.get(url, headers=mentor), 403)
+    waiting, = _json(client.get(QUEUE, headers=sec))
+    assert waiting["workspace_id"] == ws["id"] and waiting["candidates"] == []
+    assert "sec:pending-guidance" in {item["id"] for item in _json(client.get(f"{API}/todos", headers=sec))["items"]}
+
+    # One class settles it. When there are two, the secretary chooses, as before the deadline.
+    replacement = _class(client, other, "乙班")
+    _json(_join(client, student, replacement))
+    assert _json(client.get(url, headers=other))["class_id"] == replacement["id"]
+    assert _json(client.get(QUEUE, headers=sec)) == []
+    chosen = _class(client, third, "丙班")
+    _json(_join(client, student, group))
+    _json(_join(client, student, chosen))
+    _json(client.delete(f"{API}/classes/{replacement['id']}/members/{account['id']}", headers=other))
+    waiting, = _json(client.get(QUEUE, headers=sec))
+    assert {item["id"] for item in waiting["candidates"]} == {group["id"], chosen["id"]}
+    _json(client.put(f"{QUEUE}/{ws['id']}", headers=sec, json={"class_id": chosen["id"]}))
+    assert _json(client.get(url, headers=third))["class_id"] == chosen["id"]
+
+
+def test_an_archived_task_asks_nobody_for_a_mentor(s0_client, s0_db):
+    client = s0_client
+    student, _ = login(client, "stu_zhang")
+    sec, _ = login(client, "sec_lin")
+    task = _publish(client, sec, _task(client, sec))
+    _json(_claim(client, student, task), 201)
+    assert len(_json(client.get(QUEUE, headers=sec))) == 1
+    with s0_db.begin() as db:
+        db.get(PaperTask, UUID(task["id"])).status = "archived"
+    assert _json(client.get(QUEUE, headers=sec)) == []
+
+
+def test_two_requests_at_once_make_one_class(s0_client):
+    mentor, _ = login(s0_client, "mentor_chen")
+    with ThreadPoolExecutor(2) as pool:
+        answers = list(pool.map(lambda name: s0_client.post(f"{API}/classes", headers=mentor, json={"name": name}), ("甲班", "乙班")))
+    assert sorted(answer.status_code for answer in answers) == [201, 409]
+    assert len(_json(s0_client.get(f"{API}/classes", headers=mentor))) == 1
+
+
+def test_board_of_a_task_for_every_class_lists_who_has_not_claimed(s0_client, s0_db):
+    client = s0_client
+    zhang, _ = login(client, "stu_zhang")
+    li, account = login(client, "stu_li")
+    mentor, _ = login(client, "mentor_chen")
+    other = second_mentor(s0_db)
+    sec, _ = login(client, "sec_lin")
+    first, second = _class(client, mentor), _class(client, other, "乙班")
+    for who, group in ((zhang, first), (li, first), (li, second)):
+        _json(_join(client, who, group))
+    task = _publish(client, sec, _task(client, sec))
+    _json(_claim(client, zhang, task), 201)
+    board = f"{API}/tasks/{task['id']}/dashboard"
+    rows = {row["student_name"]: row for row in _json(client.get(board, headers=sec))["rows"]}
+    assert {name: row["submission_status"] for name, row in rows.items()} == {"张明": "not_submitted", "李华": "unclaimed"}
+    assert rows["李华"]["class_name"] == first["name"]  # Counted once, though the student is in two classes.
+    left, = _json(client.get(board, headers=sec, params={"stage": "unclaimed"}))["rows"]
+    assert left["student_id"] == account["id"]
+    exported = client.get(f"{board}/export", headers=sec, params={"format": "csv"})
+    assert exported.text.count("未认领") == 1

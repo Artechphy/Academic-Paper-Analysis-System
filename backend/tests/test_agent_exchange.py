@@ -189,7 +189,7 @@ def test_constraints_confirmed(s4_runtime):
 
     # The template keeps a draft that a new template copies. Only confirmation puts it into force.
     source = _json(client.post(f"{API}/spec-templates", headers=secretary, json={
-        "code": "with_constraints", "name": "带约束", "agent_constraints": "模板草稿"}), 201)
+        "code": "with_constraints", "name": "带约束", "agent_constraints": "模板草稿", "source_rule_set_id": first["source_rule_set_id"]}), 201)
     copy = _json(client.post(f"{API}/spec-templates", headers=secretary, json={
         "code": "copied_constraints", "name": "沿用", "source_rule_set_id": source["id"]}), 201)
     assert copy["agent_constraints"] == "模板草稿"

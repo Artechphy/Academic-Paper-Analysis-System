@@ -7,9 +7,9 @@ from sqlalchemy.orm import Session
 from app.db.models import ClassGroup, ClassMembership, GuidanceHistory, PaperTask, PaperWorkspace, User
 
 
-def lock_student(db: Session, student_id: UUID):
-    # Serialize claims, changes of membership and secretary decisions per student.
-    db.execute(select(User.id).where(User.id == student_id).with_for_update(key_share=True)).one_or_none()
+def lock_user(db: Session, user_id: UUID):
+    # Serialize claims, changes of membership and secretary decisions per student, and new classes per mentor.
+    db.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True)).one_or_none()
 
 
 def active_student_classes(student_id: UUID):
@@ -22,11 +22,15 @@ def applicable(groups, task):
     return [g for g in groups if not task.target_class_ids or str(g.id) in task.target_class_ids]
 
 
+# Closing or completing a task only stops submissions. Students may still change class and need a mentor.
+OPEN_TASKS = ("published", "closed", "completed")
+
+
 def pending_guidance():
     return select(PaperWorkspace, PaperTask).join(PaperTask, PaperTask.id == PaperWorkspace.task_id).where(
         PaperWorkspace.class_id.is_(None), PaperWorkspace.mentor_id.is_(None),
         PaperWorkspace.status.in_(("in_progress", "submitted", "revision_requested")),
-        PaperTask.status == "published",
+        PaperTask.status.in_(OPEN_TASKS),
     )
 
 

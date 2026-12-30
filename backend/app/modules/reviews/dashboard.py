@@ -177,6 +177,8 @@ def _build_dashboard(
 
     # Collect class / user names in bulk.
     target_uuids = [UUID(cid) for cid in (task.target_class_ids or [])]
+    if not target_uuids:  # A task without target classes is for every class.
+        target_uuids = list(db.scalars(select(ClassGroup.id).where(ClassGroup.status == "active")))
     class_ids = set(target_uuids) | {ws.class_id for ws, _, _, _ in ws_rows if ws.class_id}
     classes = {g.id: g for g in db.scalars(select(ClassGroup).where(ClassGroup.id.in_(class_ids))).all()} if class_ids else {}
 

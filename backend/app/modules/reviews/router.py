@@ -225,13 +225,16 @@ def _build_preview(
 
 
 def _self_check(db, version: PaperVersion) -> dict | None:
-    """What the student is told before submitting. Not part of the confirmation, and never a reason to refuse."""
+    """The problems already known, read as a draft: how a final paper would fare is not shown before submitting (D-311).
+
+    Not part of the confirmation, and never a reason to refuse.
+    """
     result = find_result(db, version.id)
     if result is None:
         return None
-    summary = summarize(result.items, "final") if result.status == "completed" else {}
-    return {"status": result.status, "error": result.error} | {
-        key: summary.get(key) for key in ("remaining", "passed", "checked")}
+    summary = summarize(result.items, "draft") if result.status == "completed" else {"remaining": None, "items": []}
+    return {"status": result.status, "error": result.error, "remaining": summary["remaining"], "problems": [
+        {"title": item["title"], "count": len(item["issues"])} for item in summary["items"] if item["issues"]]}
 
 
 @router.get("/workspaces/{workspace_id}/submissions/preview")

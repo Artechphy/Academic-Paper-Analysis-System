@@ -564,7 +564,7 @@ export function SecretarySpecsView({ templates }: { templates: SpecTemplate[] })
         </div>
         <h1 className="doc-title">论文规范配置库</h1>
         <p className="page-subtitle">
-          每套规范包含名称、版本和提交前清单。可克隆已有规范建立新的一套；任务发布时冻结当时的规范，之后不受影响。
+          每套规范包含名称、版本和提交前清单。可克隆硕士规范建立新的一套；任务发布时冻结当时的规范，之后不受影响。
         </p>
       </header>
 
@@ -577,6 +577,7 @@ export function SecretarySpecsView({ templates }: { templates: SpecTemplate[] })
                 <span className="mono">{tpl.code}</span>
                 <span className="mono">v{tpl.version}</span>
                 <span>{DEGREE_LABEL[tpl.degree_level] || tpl.degree_level}</span>
+                {!tpl.publishable && <span>格式检查不支持，不能用来发布任务</span>}
               </div>
               <details>
                 <summary>提交前清单 {tpl.manual_checklist.length} 项</summary>
@@ -648,7 +649,6 @@ interface CreateTaskFormProps {
 export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: CreateTaskFormProps) {
   const [title, setTitle] = useState('');
   const [term, setTerm] = useState('2026-2027学年春季');
-  const [degreeLevel, setDegreeLevel] = useState<DegreeLevel>('bachelor');
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
   const [selectedClasses, setSelectedClasses] = useState<string[]>([]);
   const [deadline, setDeadline] = useState('2027-05-20');
@@ -657,18 +657,18 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
   const [resubmit, setResubmit] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
-  const effectiveTemplateId = templateId || templates[0]?.id || '';
+  const template = templates.find((item) => item.id === templateId) ?? templates[0];
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!title.trim() || !effectiveTemplateId) return;
+    if (!title.trim() || !template) return;
     setSubmitting(true);
     try {
       await onSubmit({
         title: title.trim(),
         academic_term: term.trim(),
-        degree_level: degreeLevel,
-        source_rule_set_id: effectiveTemplateId,
+        degree_level: template.degree_level,
+        source_rule_set_id: template.id,
         target_class_ids: selectedClasses,
         description: description.trim(),
         submit_deadline: new Date(`${deadline}T23:59:59`).toISOString(),
@@ -686,33 +686,18 @@ export function CreateTaskForm({ templates, classes, onSubmit, onCancel }: Creat
         <input
           id="task-title"
           className="form-input"
-          placeholder="例如：2027 届本科毕业论文格式自检任务"
+          placeholder="例如：2027 届硕士学位论文提交"
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           required
         />
       </div>
       <div className="form-field">
-        <label htmlFor="task-degree">论文类型</label>
-        <select
-          id="task-degree"
-          className="form-input"
-          value={degreeLevel}
-          onChange={(e) => setDegreeLevel(e.target.value as DegreeLevel)}
-        >
-          <option value="bachelor">本科毕业论文</option>
-          <option value="master">硕士学位论文</option>
-          <option value="doctor">博士学位论文</option>
-          <option value="course">课程论文</option>
-          <option value="general">通用规范</option>
-        </select>
-      </div>
-      <div className="form-field">
-        <label htmlFor="task-tpl">基础规范模板（发布时将冻结为不可变快照）</label>
+        <label htmlFor="task-tpl">规范模板（格式检查只对照硕士学位论文规范，发布时冻结）</label>
         <select
           id="task-tpl"
           className="form-input"
-          value={effectiveTemplateId}
+          value={template?.id ?? ''}
           onChange={(e) => setTemplateId(e.target.value)}
           required
         >

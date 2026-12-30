@@ -113,7 +113,10 @@ export function FormalSubmitDialog({
                       ? '正在检查，仍可提交'
                       : preview.format_check.status === 'failed'
                         ? `没有查成：${preview.format_check.error}`
-                        : `按定稿还有 ${preview.format_check.remaining} 条问题，${preview.format_check.checked} 项里 ${preview.format_check.passed} 项没有问题`}
+                        : preview.format_check.remaining
+                          ? `已查到 ${preview.format_check.remaining} 条问题，仍可提交：${preview.format_check.problems
+                              .map((item) => `${item.title} ${item.count} 条`).join('、')}`
+                          : '目前没有查到问题。缺少的必备部分在提交后才检查'}
                 </span>
               </div>
               {preview.is_overdue && (

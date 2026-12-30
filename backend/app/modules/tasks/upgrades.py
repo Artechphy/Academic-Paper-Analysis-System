@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.db.models import SpecSnapshot, TaskAuditLog, TaskSpecUpgrade, User
 from app.modules.auth.router import Actor, Database, require_role
 from app.modules.tasks.router import (
-    ConfirmedConstraints, _access_context, _task_visible, _template, freeze_snapshot, get_task,
+    ConfirmedConstraints, _access_context, _task_visible, freeze_snapshot, get_task, publishable_template,
 )
 
 router = APIRouter(tags=["规范升版"])
@@ -99,7 +99,7 @@ def upgrade_task_spec(task_id: UUID, request: SpecUpgradeRequest, actor: Actor, 
     source_rule_set_id = previous.source_rule_set_id or task.source_rule_set_id
     if request.source_rule_set_id is not None or request.base == "template":
         tpl_id = request.source_rule_set_id or task.source_rule_set_id
-        template = _template(db, tpl_id, lock=True)
+        template = publishable_template(db, tpl_id, lock=True)
         source_rule_set_id = template.id
         checklist = list(template.manual_checklist or [])
         code, name, degree_level = template.code, template.name, template.degree_level

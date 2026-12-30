@@ -48,6 +48,8 @@ def test_clean_thesis_passes_every_check(generated):
     assert [result.check for result in checked] == ALL
     assert {result.check: (result.status, result.reason) for result in checked} == {check: (Status.PASSED, None) for check in ALL}
 
+NO_ENGLISH_COVER = [("Sorting Methods for a Sample Topic",), ("Test Author",), ("Supervised by Prof. Test Mentor",)]
+
 
 REPORTED = [
     # C-1
@@ -125,6 +127,12 @@ REPORTED = [
      [("C-11", "顺序编号（4 处）和著者-出版年（1 处）两种引用方式混用")]),
     # C-13
     ("no copyright page", [(("title", "版权声明"), ("text", "占位"))], [("C-13", "缺少版权声明")]),
+    ("no English cover", NO_ENGLISH_COVER, [("C-13", "缺少英文封面")]),
+    ("no English cover, emblem on the Chinese one", [("北京大学硕士学位论文", ("picture", ""), "北京大学硕士学位论文"), *NO_ENGLISH_COVER],
+     [("C-13", "缺少英文封面")]),
+    ("no English cover, but lines above the English abstract", [
+        *NO_ENGLISH_COVER, ("关键词：示例，整理，方法", "关键词：示例，整理，方法", "Sorting Methods for a Sample Topic", "Test Author (Test Major)",
+                            "Directed by Prof. Test Mentor")], [("C-13", "缺少英文封面")]),
     ("item missing from the cover", [("研究方向：示例方向",)], [("C-13", "封面没有“研究方向”")]),
     ("item left empty", [("专业：测试专业", "专业：")], [("C-13", "封面的“专业”空着")]),
     ("item left as underscores", [("专业：测试专业", "专业：________")], [("C-13", "封面的“专业”空着")]),
@@ -191,6 +199,12 @@ UNREPORTED = [
     ("cover labels written another way", [
         ("院系：测试学院", "所在院（系）：测试学院"), ("导师姓名：测试导师 教授", "指 导 教 师　测试导师 教授"), ("学号：0000000000", "研究生学号 0000000000")]),
     ("cover items in a text box", [("研究方向：示例方向", "{box:研究方向：示例方向}")]),
+    ("English cover after the copyright page", [*NO_ENGLISH_COVER, ("本页为占位文字。", "本页为占位文字。", "Peking University\nMaster's Thesis")]),
+    ("English cover in a text box", [*NO_ENGLISH_COVER, ("二〇二六年十二月", "二〇二六年十二月", "{box:Sorting Methods|Test Author}")]),
+    ("English cover behind the English abstract", [*NO_ENGLISH_COVER, ("This is a sample.", "This is a sample.", "Submitted to Peking University")]),
+    ("English cover between the abstracts", [
+        *NO_ENGLISH_COVER, ("关键词：示例，整理，方法", "关键词：示例，整理，方法", "Sorting Methods for a Sample Topic", "Test Author",
+                            "Dissertation Submitted to Peking University")]),
     ("cover items on two lines", [("专业：测试专业", "专业：", "测试专业")]),
 ]
 
@@ -209,6 +223,8 @@ NOT_CHECKED = [
      {"C-1": Status.UNREADABLE, "C-2": Status.UNREADABLE, "C-3": Status.UNREADABLE, "C-4": Status.UNREADABLE}),
     ("most entries cited some other way", [(CITED, "已有研究^[1]^。"), (RESULT, "结果见图2.1。"), (SUMMARY, "略。")], {"C-2": Status.UNREADABLE}),
     ("chapter in Chinese inside a caption", [("图2.1 数据分布", "图二-1 数据分布")], {"C-5": Status.UNREADABLE, "C-6": Status.UNREADABLE}),
+    ("English cover that may be a picture", [*NO_ENGLISH_COVER, ("二〇二六年十二月", "二〇二六年十二月", ("picture", ""))],
+     {"C-13": Status.UNREADABLE}),
     ("no English keywords", [("KEY WORDS: Sample, Sorting, Method",)], {"C-10": Status.UNREADABLE}),
     ("keywords divided by single spaces", [("关键词：示例，整理，方法", "关键词：示例 整理 方法")], {"C-10": Status.UNREADABLE}),
     ("section number runs into the title", [("2.1 数据", "2.13D数据")],
@@ -223,6 +239,18 @@ def test_says_what_was_not_checked(edits, expected):
     assert skipped == expected
     assert all(checked[check].reason for check in expected)
     assert not [issue for result in checked.values() for issue in result.issues if issue.check != "C-13"]
+
+
+def test_certain_figure_problems_stand_next_to_a_caption_that_cannot_be_read():
+    unread = ("图1.2 检查点", "图一-2 检查点"), ("流程中的检查点见图1.2。", "略。")
+    figures = results(make(changed(*unread, (RESULT, RESULT, ("picture", ""), ("figure", "图2.1 另一组数据")))))["C-5"]
+    assert (figures.status, [issue.message for issue in figures.issues]) == (Status.ISSUES, ["图 2.1 重复"])
+    assert "没有核对" in figures.reason
+    # The unread caption may be the number that seems to be skipped.
+    gap = results(make(changed(*unread, (RESULT, RESULT, ("picture", ""), ("figure", "图2.3 另一组数据")))))["C-5"]
+    assert (gap.status, gap.issues) == (Status.UNREADABLE, [])
+    wrong = results(make(changed(*unread, ("图2.1 数据分布", "图1.3 数据分布"), (RESULT, "略。"))))["C-5"]
+    assert [issue.message for issue in wrong.issues] == ["图 1.3 在第 2 章，章号不符"]
 
 
 def test_draft_without_figures_or_contents():
@@ -429,12 +457,13 @@ needs_samples = pytest.mark.skipif(SAMPLES is None, reason="没有合成稿 inpu
 
 
 def _sample(name, version):
-    """The samples have no copyright page and no 研究方向 on the cover. Both are added here, in memory only."""
+    """The samples have no copyright page, no English cover and no 研究方向. All are added here, in memory only."""
     document = reopen((Path(SAMPLES) / name / f"{name}-{version}版.docx").read_bytes())
     originals = [paragraph._p for paragraph in document.paragraphs]
     teacher = next(paragraph for paragraph in document.paragraphs if paragraph.text.startswith("导师姓名"))
     teacher.insert_paragraph_before("研究方向：测试方向", teacher.style)
     abstract = next(paragraph for paragraph in document.paragraphs if paragraph.text.strip() == "摘要")
+    abstract.insert_paragraph_before("Sorting Methods for a Sample Topic", teacher.style)
     abstract.insert_paragraph_before("版权声明", abstract.style)
     abstract.insert_paragraph_before("本页为占位文字。")
     index = {element: number for number, element in paragraph_elements(document)}

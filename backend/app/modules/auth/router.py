@@ -19,7 +19,7 @@ from starlette.datastructures import UploadFile
 from app.db.models import ClassGroup, ClassMembership, PaperWorkspace, User
 from app.db.session import get_db
 from app.modules.auth.guidance import (
-    active_student_classes, applicable, assign_group, detach_group, lock_student, pending_guidance, reconcile_guidance,
+    active_student_classes, applicable, assign_group, detach_group, lock_user, pending_guidance, reconcile_guidance,
 )
 from app.modules.auth.security import hash_password, issue_token, token_identity, verify_password
 
@@ -129,7 +129,7 @@ def assign_guidance(workspace_id: UUID, request: GuidanceChoice, actor: Actor, d
     student_id = db.scalar(select(PaperWorkspace.student_id).where(PaperWorkspace.id == workspace_id))
     if student_id is None:
         raise HTTPException(404, "待分配记录不存在")
-    lock_student(db, student_id)
+    lock_user(db, student_id)
     row = db.execute(pending_guidance().where(PaperWorkspace.id == workspace_id)
                      .with_for_update(of=PaperWorkspace)).one_or_none()
     if row is None:
@@ -178,6 +178,11 @@ def me(actor: Actor) -> Account:
 @router.post("/classes", status_code=201)
 def create_class(request: ClassCreate, actor: Actor, db: Database):
     require_role(actor, "mentor")
+    lock_user(db, actor.id)  # Two requests at the same moment must not both find no class.
+    current = db.scalar(select(ClassGroup.name).where(
+        ClassGroup.mentor_id == actor.id, ClassGroup.status == "active").order_by(ClassGroup.created_at).limit(1))
+    if current is not None:
+        raise HTTPException(409, f"你已经有班级“{current}”，每位导师只管理一个班级")
     group = ClassGroup(name=request.name, mentor_id=actor.id, invite_code=secrets.token_urlsafe(12),
                        invite_expires_at=request.invite_expires_at)
     db.add(group)
@@ -225,7 +230,7 @@ def reset_invite(class_id: UUID, actor: Actor, db: Database):
 @router.delete("/classes/{class_id}/members/{student_id}")
 def remove_member(class_id: UUID, student_id: UUID, actor: Actor, db: Database):
     _managed_class(db, class_id, actor)
-    lock_student(db, student_id)
+    lock_user(db, student_id)
     membership = db.scalar(select(ClassMembership).where(
         ClassMembership.class_id == class_id, ClassMembership.student_id == student_id,
         ClassMembership.status == "active",
@@ -239,7 +244,7 @@ def remove_member(class_id: UUID, student_id: UUID, actor: Actor, db: Database):
 
 
 def _add_member(db, class_id, student_id):
-    lock_student(db, student_id)
+    lock_user(db, student_id)
     membership = db.scalar(select(ClassMembership).where(
         ClassMembership.class_id == class_id, ClassMembership.student_id == student_id,
     ))
